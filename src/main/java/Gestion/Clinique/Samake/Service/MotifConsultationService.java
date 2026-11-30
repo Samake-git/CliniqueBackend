@@ -17,6 +17,7 @@ public class MotifConsultationService {
     private MotifConsultationRepository motifConsultationRepository;
 
     public MotifConsultation ajouterMotifConsultation(MotifConsultation motif) {
+        motif.setId(0);
         return motifConsultationRepository.save(motif);
     }
 

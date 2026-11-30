@@ -11,6 +11,7 @@ import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.text.SimpleDateFormat;
 import java.util.*;
@@ -46,14 +47,23 @@ public class TicketService {
                 .orElseThrow(() -> new RuntimeException("Ticket non trouvé"));
     }
 
+    private Ticket getTicketForUpdate(Long id) {
+        return ticketRepository.findForUpdateById(id)
+                .orElseThrow(() -> new RuntimeException("Ticket non trouvé"));
+    }
+
     public Ticket ajouterTicket(Ticket ticket) throws Exception {
         // Récupérer l'utilisateur connecté
         Utilisateur utilisateur = getUtilisateurConnecte(); // Utiliser la méthode déjà décrite
 
         // Assigner l'utilisateur authentifié au ticket
+        ticket.setId(null);
         ticket.setUser(utilisateur);
+        ticket.setMedecin(null);
         ticket.setDateCreation(new Date());
         ticket.setEtat("En Attente");
+        ticket.setEstPaye(false);
+        ticket.setDatePaiement(null);
 
         // Si le motif de consultation est fourni dans le ticket, le lier
         if (ticket.getMotifConsultation() != null) {
@@ -71,8 +81,9 @@ public class TicketService {
     }
 
 
+    @Transactional
     public Ticket prendreEnChargeTicket(Long id) throws Exception {
-        Ticket ticket = getTicketById(id);
+        Ticket ticket = getTicketForUpdate(id);
         Utilisateur medecin = getUtilisateurConnecte();  // Récupérer le médecin connecté
 
         ticket.setMedecin(medecin);  // Assigner le médecin au ticket
@@ -80,8 +91,9 @@ public class TicketService {
         return ticketRepository.save(ticket);
     }
 
+    @Transactional
     public Ticket traiterTicket(Long id) throws Exception {
-        Ticket ticket = getTicketById(id);
+        Ticket ticket = getTicketForUpdate(id);
         Utilisateur medecin = getUtilisateurConnecte();  // Récupérer le médecin connecté
 
         ticket.setMedecin(medecin);  // Assigner le médecin au ticket
@@ -89,8 +101,9 @@ public class TicketService {
         return ticketRepository.save(ticket);
     }
 
+    @Transactional
     public Ticket modifierTicket(Long id, Ticket ticketDetails) {
-        Ticket ticket = getTicketById(id);
+        Ticket ticket = getTicketForUpdate(id);
         ticket.setEtat(ticketDetails.getEtat());
         return ticketRepository.save(ticket);
     }
@@ -135,9 +148,10 @@ public class TicketService {
 
     // Méthode pour payer un ticket
 
+    @Transactional
     public String payerTicket(Long ticketId) throws Exception {
         Utilisateur utilisateur = getUtilisateurConnecte();
-        Optional<Ticket> ticketOptional = ticketRepository.findById(ticketId);
+        Optional<Ticket> ticketOptional = ticketRepository.findForUpdateById(ticketId);
 
         if (ticketOptional.isPresent()) {
             Ticket ticket = ticketOptional.get();

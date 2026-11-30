@@ -22,6 +22,7 @@ public interface UtilisateurRepository extends JpaRepository<Utilisateur, Long> 
     boolean existsByEmail(String email);
 
     boolean existsByUsername(String username);
+    boolean existsByUsernameAndIdNot(String username, Long id);
 
     List<Utilisateur> findAllByRoleType(Optional<RoleType> patientRole);
 

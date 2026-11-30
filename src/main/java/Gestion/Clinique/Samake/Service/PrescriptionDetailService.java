@@ -28,6 +28,7 @@ public class PrescriptionDetailService {
         }
 
         // Associer le détail à la prescription
+        prescriptionDetail.setId(0);
         prescriptionDetail.setPrescription(prescriptionOpt.get());
         return prescriptionDetailRepository.save(prescriptionDetail);
     }

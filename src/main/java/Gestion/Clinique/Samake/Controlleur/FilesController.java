@@ -2,25 +2,27 @@ package Gestion.Clinique.Samake.Controlleur;
 
 
 import Gestion.Clinique.Samake.Model.FileInfo;
+import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.FilesStorageService;
 import Gestion.Clinique.Samake.messags.ResponseMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Controller
-@CrossOrigin(origins = {"http://localhost:8080"})
 public class FilesController {
 
     @Autowired
@@ -32,10 +34,9 @@ public class FilesController {
         try {
             List<String> fileNames = new ArrayList<>();
 
-            Arrays.asList(files).stream().forEach(file -> {
-                storageService.save(file);
-                fileNames.add(file.getOriginalFilename());
-            });
+            for (MultipartFile file : files) {
+                fileNames.add(storageService.save(file));
+            }
 
             message = "Uploaded the files successfully: " + fileNames;
             return ResponseEntity.status(HttpStatus.OK).body(new ResponseMessage(message));
@@ -47,23 +48,36 @@ public class FilesController {
 
     @GetMapping("/files")
     public ResponseEntity<List<FileInfo>> getListFiles() {
-        List<FileInfo> fileInfos = storageService.loadAll().map(path -> {
-            String filename = path.getFileName().toString();
-            String url = MvcUriComponentsBuilder
-                    .fromMethodName(FilesController.class, "getFile", path.getFileName().toString()).build().toString();
-            FileInfo fileInfo = new FileInfo();
-            fileInfo.setName(filename);
-            fileInfo.setUrl(url);
-            return fileInfo;
-        }).collect(Collectors.toList());
-
-        return ResponseEntity.status(HttpStatus.OK).body(fileInfos);
+        try (var paths = storageService.loadAll()) {
+            return ResponseEntity.ok(paths.map(path -> {
+                String filename = path.getFileName().toString();
+                String url = MvcUriComponentsBuilder
+                        .fromMethodName(FilesController.class, "getFile", filename, null).build().encode().toUriString();
+                FileInfo fileInfo = new FileInfo();
+                fileInfo.setName(filename);
+                fileInfo.setUrl(url);
+                return fileInfo;
+            }).toList());
+        }
     }
 
     @GetMapping("/files/{filename:.+}")
-    public ResponseEntity<Resource> getFile(@PathVariable String filename) {
+    public ResponseEntity<Resource> getFile(@PathVariable String filename,
+                                            @AuthenticationPrincipal Utilisateur utilisateur) {
+        if (utilisateur == null || (!utilisateur.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))
+                && (utilisateur.getPhotos() == null || !filename.equals(utilisateur.getPhotos().getName())))) {
+            return ResponseEntity.notFound().build();
+        }
+
         Resource file = storageService.load(filename);
+        if (file == null) {
+            return ResponseEntity.notFound().build();
+        }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.getFilename() + "\"").body(file);
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(file.getFilename(), StandardCharsets.UTF_8).build().toString())
+                .body(file);
     }
 }

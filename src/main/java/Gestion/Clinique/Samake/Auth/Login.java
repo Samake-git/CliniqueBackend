@@ -2,19 +2,21 @@ package Gestion.Clinique.Samake.Auth;
 
 
 import Gestion.Clinique.Samake.DTO.ReqRep;
+import Gestion.Clinique.Samake.Model.RoleType;
 import Gestion.Clinique.Samake.Model.Utilisateur;
-import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import Gestion.Clinique.Samake.SecurityConfig.JwtUtile;
 import lombok.AllArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
+import java.util.List;
 
-@CrossOrigin(origins = "http://localhost:4200")
 @RestController
 @RequestMapping("/api/auth")
 @AllArgsConstructor
@@ -22,20 +24,17 @@ public class Login {
 
     private AuthenticationManager authenticationManager;
 
-    private PasswordEncoder passwordEncoder;
-    private UtilisateurRepository utilisateurRepository;
     private JwtUtile jwtUtile;
 
     @PostMapping("/login")
     public ReqRep login(@RequestBody ReqRep loginRequest) {
         ReqRep response = new ReqRep();
         try {
-            authenticationManager.authenticate(
+            var authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword())
             );
 
-            Utilisateur user = utilisateurRepository.findByEmail(loginRequest.getEmail())
-                    .orElseThrow(() -> new RuntimeException("User not found"));
+            Utilisateur user = (Utilisateur) authentication.getPrincipal();
 
             String jwt = jwtUtile.generateToken(user);
             String refreshToken = jwtUtile.generateRefreshToken(new HashMap<>(), user);
@@ -44,6 +43,7 @@ public class Login {
             response.setStatusCode(200);
             response.setToken(jwt);
             response.setRoleType(user.getRoleType());
+            response.setPermissions(user.permissionsEffectives());
             response.setRefreshToken(refreshToken);
             response.setExpirationTime("24Hrs");
             response.setNom(user.getNom());
@@ -56,11 +56,17 @@ public class Login {
             response.setMessage("Successfully Logged In");
 
 
-        } catch (Exception e) {
-            e.printStackTrace();  // Afficher l'erreur dans la console
-            response.setStatusCode(500);
-            response.setMessage("Authentication failed: " + e.getMessage());
+        } catch (AuthenticationException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identifiants incorrects.");
         }
         return response;
+    }
+
+    @GetMapping("/permissions")
+    public PermissionsSession permissions(@AuthenticationPrincipal Utilisateur utilisateur) {
+        return new PermissionsSession(utilisateur.permissionsEffectives(), utilisateur.getRoleType());
+    }
+
+    public record PermissionsSession(List<String> permissions, RoleType roleType) {
     }
 }

@@ -6,6 +6,7 @@ import Gestion.Clinique.Samake.Repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 
 import java.util.Date;
@@ -56,6 +57,8 @@ public class AnalyseService {
             }
         }
 
+        analyse.setId(0);
+        analyse.setEstPaye(false);
         analyse.setEtat("En Attente");
         analyse.setUser(utilisateur);
         analyse.setDateAnalyse(new Date());
@@ -77,8 +80,9 @@ public class AnalyseService {
     }
 
     // Mettre à jour une analyse existante
+    @Transactional
     public Analyse updateAnalyse(int id, Analyse updatedAnalyse) {
-        Optional<Analyse> existingAnalyse = analyseRepository.findById(id);
+        Optional<Analyse> existingAnalyse = analyseRepository.findForUpdateById(id);
         if (existingAnalyse.isPresent()) {
             Analyse analyse = existingAnalyse.get();
             analyse.setAppareilUtilise(updatedAnalyse.getAppareilUtilise());
@@ -113,9 +117,13 @@ public class AnalyseService {
 
     // Méthode pour payer une analyse
     // Méthode pour payer une analyse
+    @Transactional
     public String payerAnalyse(Long analyseId) throws Exception {
         Utilisateur utilisateur = getUtilisateurConnecte();
-        Optional<Analyse> analyseOptional = analyseRepository.findById(analyseId);
+        if (analyseId < Integer.MIN_VALUE || analyseId > Integer.MAX_VALUE) {
+            return "Analyse introuvable.";
+        }
+        Optional<Analyse> analyseOptional = analyseRepository.findForUpdateById(analyseId.intValue());
 
         if (analyseOptional.isPresent()) {
             Analyse analyse = analyseOptional.get();

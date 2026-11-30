@@ -21,18 +21,10 @@ public class FileInfoService {
 
     @Transactional(Transactional.TxType.REQUIRED)
     public FileInfo creerFileInfo(MultipartFile file) {
-        // Vérifier si le fichier existe déjà
-        FileInfo existingFileInfo = fileInfoRepository.findByName(file.getOriginalFilename());
-        if (existingFileInfo != null) {
-            // Si le fichier existe déjà, retourner l'info existante
-            return existingFileInfo;
-        }
-
-        // Sinon, sauvegarder le nouveau fichier
-        String fileUrl = filesStorageService.save(file); // Obtenir l'URL du fichier
+        String filename = filesStorageService.save(file);
         FileInfo fileInfo = new FileInfo();
-        fileInfo.setName(file.getOriginalFilename());
-        fileInfo.setUrl(fileUrl); // Définir l'URL du fichier
+        fileInfo.setName(filename);
+        fileInfo.setUrl("/files/" + filename);
         return this.fileInfoRepository.save(fileInfo);
     }
 

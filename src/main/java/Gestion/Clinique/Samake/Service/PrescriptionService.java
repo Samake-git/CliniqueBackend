@@ -50,8 +50,15 @@ public class PrescriptionService {
         }
 
         // Assigner l'utilisateur connecté comme médecin et initialiser la date
+        prescription.setId(0);
         prescription.setMedecin(utilisateur);
         prescription.setDatePrescription(new Date());
+        if (prescription.getPrescriptionDetails() != null) {
+            for (PrescriptionDetail detail : prescription.getPrescriptionDetails()) {
+                detail.setId(0);
+                detail.setPrescription(prescription);
+            }
+        }
 
         // Sauvegarder la prescription
         return prescriptionRepository.save(prescription);

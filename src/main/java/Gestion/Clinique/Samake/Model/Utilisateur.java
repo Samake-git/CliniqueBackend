@@ -1,15 +1,24 @@
 package Gestion.Clinique.Samake.Model;
 
+import Gestion.Clinique.Samake.SecurityConfig.Permission;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @Entity
 @Inheritance(strategy = InheritanceType.JOINED)
@@ -25,6 +34,8 @@ public class Utilisateur implements UserDetails {
     private String email;
     private String phone;
     private String username;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @ToString.Exclude
     private String password;
     private String sexe;
     private  String adresse;
@@ -40,14 +51,60 @@ public class Utilisateur implements UserDetails {
     @JoinColumn(name = "departement_id")
     private Departement departement;
 
+    @Column(name = "permissions_personnalisees")
+    @Getter(lombok.AccessLevel.NONE)
+    @Setter(lombok.AccessLevel.NONE)
+    private Boolean permissionsPersonnalisees;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "utilisateur_permission", joinColumns = @JoinColumn(name = "utilisateur_id"))
+    @Column(name = "permission", nullable = false, length = 32)
+    @Getter(lombok.AccessLevel.NONE)
+    @Setter(lombok.AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private Set<String> droitsEnregistres = new HashSet<>();
+
+    public boolean hasPermissionsPersonnalisees() {
+        return Boolean.TRUE.equals(permissionsPersonnalisees)
+                && roleType != null
+                && !"ADMIN".equals(roleType.getNom())
+                && !"PATIENT".equals(roleType.getNom());
+    }
+
+    public void appliquerPermissions(Set<String> permissions) {
+        droitsEnregistres.clear();
+        permissionsPersonnalisees = permissions != null;
+        if (permissions != null) {
+            droitsEnregistres.addAll(permissions);
+        }
+    }
+
+    public List<String> permissionsEffectives() {
+        String nomRole = roleType == null ? null : roleType.getNom();
+        if (nomRole == null) {
+            return List.of();
+        }
+        if (hasPermissionsPersonnalisees()) {
+            return droitsEnregistres.stream()
+                    .filter(code -> Permission.fromCode(code).isPresent())
+                    .sorted()
+                    .toList();
+        }
+        return Permission.defaultsForRole(nomRole).stream().map(Permission::code).sorted().toList();
+    }
+
     @JsonIgnore
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        if (this.getRoleType() != null) {
-            return Collections.singleton(new SimpleGrantedAuthority("ROLE_" + this.getRoleType().getNom()));
-        } else {
-            return Collections.emptyList();
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        if (roleType != null && roleType.getNom() != null) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_" + roleType.getNom()));
         }
+        for (String permission : permissionsEffectives()) {
+            authorities.add(new SimpleGrantedAuthority(permission));
+        }
+        return authorities;
     }
 
     @Override

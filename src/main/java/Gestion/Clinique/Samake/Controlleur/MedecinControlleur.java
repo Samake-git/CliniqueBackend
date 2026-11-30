@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -506,7 +507,7 @@ public class MedecinControlleur {
             utilisateurRepository.save(nouvelUtilisateur);
 
             // Envoyer un email de confirmation
-            adminService.envoyerEmailConfirmation(nouvelUtilisateur, motDePasse);
+            adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
         } catch (Exception e) {
@@ -558,6 +559,8 @@ public class MedecinControlleur {
         try {
             Patient patientResultat = adminService.modifierPatient(id, patientModifie);
             return ResponseEntity.ok(patientResultat);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification du patient : " + e.getMessage());
         }

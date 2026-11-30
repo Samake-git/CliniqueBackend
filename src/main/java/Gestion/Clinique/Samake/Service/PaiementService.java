@@ -6,9 +6,9 @@ import Gestion.Clinique.Samake.Model.Ticket;
 import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.PaiementRepository;
 import Gestion.Clinique.Samake.Repository.TicketRepository;
-import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -21,9 +21,6 @@ public class PaiementService {
     private PaiementRepository paiementRepository;
 
     @Autowired
-    private UtilisateurRepository utilisateurRepository;
-
-    @Autowired
     private TicketRepository ticketRepository;
 
     @Autowired
@@ -32,14 +29,15 @@ public class PaiementService {
 
 
     public double calculerSommeTotalDesPaiements() {
-        List<Paiement> paiements = paiementRepository.findByEstPayeTrue();
+        List<Paiement> paiements = paiementRepository.findByEstPayeTrueAndEstAnnuleFalse();
         return paiements.stream()
                 .mapToDouble(Paiement::getMontant) // Récupérer le montant de chaque paiement
                 .sum(); // Calculer la somme
     }
 
-    public String annulerPaiement(Long paiementId) throws Exception {
-        Optional<Paiement> paiementOptional = paiementRepository.findById(paiementId);
+    @Transactional
+    public String annulerPaiement(Long paiementId) {
+        Optional<Paiement> paiementOptional = paiementRepository.findForUpdateById(paiementId);
 
         if (paiementOptional.isPresent()) {
             Paiement paiement = paiementOptional.get();
@@ -48,19 +46,17 @@ public class PaiementService {
 
                 // Si le paiement est lié à un ticket
                 if (paiement.getTicket() != null) {
-                    Ticket ticket = paiement.getTicket();
+                    Ticket ticket = ticketRepository.findForUpdateById(paiement.getTicket().getId()).orElseThrow();
                     ticket.setEstPaye(false); // Marquez le ticket comme non payé
-                    ticketRepository.save(ticket);
+                    ticket.setDatePaiement(null);
                 }
 
                 // Si le paiement est lié à une analyse
                 if (paiement.getAnalyse() != null) {
-                    Analyse analyse = paiement.getAnalyse();
+                    Analyse analyse = analyseRepository.findForUpdateById(paiement.getAnalyse().getId()).orElseThrow();
                     analyse.setEstPaye(false); // Marquez l'analyse comme non payée
-                    analyseRepository.save(analyse);
                 }
 
-                paiementRepository.save(paiement);
                 return "Le paiement a été annulé avec succès.";
             } else {
                 return "Le paiement a déjà été annulé.";

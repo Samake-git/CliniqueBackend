@@ -1,6 +1,6 @@
 package Gestion.Clinique.Samake.Model;
 
-import com.fasterxml.jackson.annotation.JsonManagedReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 
@@ -21,10 +21,16 @@ public class Patient extends Utilisateur{
 
     @ManyToOne
     @JoinColumn(name = "Createur_id")
+    @JsonIgnore
     private Utilisateur createur;
 
     @OneToMany(mappedBy = "patient")
-    @JsonManagedReference
+    @JsonIgnore
     private List<Consultation> consultations;
+
+    @Override
+    public boolean isEnabled() {
+        return status != StatusCompte.DESACTIVE;
+    }
 
 }

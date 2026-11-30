@@ -49,10 +49,6 @@ public class ConsultationService {
         Utilisateur utilisateur = utilisateurRepository.findByEmail(username)
                 .orElseThrow(() -> new Exception("Médecin non trouvé : " + username));
 
-        if ("MEDECIN".equals(utilisateur.getRoleType())) {
-            throw new Exception("Seul un médecin peut ajouter une consultation.");
-        }
-
         // Créer la consultation et assigner les valeurs
         Consultation consultation = new Consultation();
         consultation.setDescription(description);
