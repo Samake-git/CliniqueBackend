@@ -10,6 +10,7 @@ import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -35,9 +36,10 @@ public class ResultatExamenService {
     }
 
     // Créer un nouveau résultat d'examen
+    @Transactional
     public ResultatExamen createResultatExamen(ResultatExamen resultatExamen) throws Exception {
         // Vérifier si l'analyse existe
-        Optional<Analyse> analyseOpt = analyseRepository.findById(resultatExamen.getAnalyse().getId());
+        Optional<Analyse> analyseOpt = analyseRepository.findForUpdateById(resultatExamen.getAnalyse().getId());
 
         if (!analyseOpt.isPresent()) {
             // Lever une exception si l'analyse n'existe pas
@@ -46,9 +48,11 @@ public class ResultatExamenService {
 
         // Récupérer l'utilisateur connecté
         Utilisateur utilisateur = getUtilisateurConnecte();
+        resultatExamen.setId(0);
         resultatExamen.setUser(utilisateur);
         resultatExamen.setDateExamen(new Date());
         analyseOpt.get().setEtat("Traiter");
+        resultatExamen.setAnalyse(analyseOpt.get());
 
         // Si l'analyse existe, sauvegarder le résultat de l'examen
         return resultatExamenRepository.save(resultatExamen);

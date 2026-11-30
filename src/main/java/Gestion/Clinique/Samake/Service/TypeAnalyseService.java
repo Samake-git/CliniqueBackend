@@ -16,6 +16,7 @@ public class TypeAnalyseService {
 
     // Créer un nouveau TypeAnalyse
     public TypeAnalyse createTypeAnalyse(TypeAnalyse typeAnalyse) {
+        typeAnalyse.setId(0);
         return typeAnalyseRepository.save(typeAnalyse);
     }
 

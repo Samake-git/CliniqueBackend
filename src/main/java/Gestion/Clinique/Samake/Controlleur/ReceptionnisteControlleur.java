@@ -6,7 +6,6 @@ import Gestion.Clinique.Samake.Service.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -175,7 +174,6 @@ public class ReceptionnisteControlleur {
 
     // Endpoint Payement
 
-    @PreAuthorize("hasRole('RECEPTIONNISTE') or hasRole('ADMIN')")
     @PostMapping("/ticket/payer/{ticketId}")
     public ResponseEntity<Map<String, String>> payerTicket(@PathVariable Long ticketId) throws Exception {
         String message = ticketService.payerTicket(ticketId);

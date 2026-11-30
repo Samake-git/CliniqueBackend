@@ -1,9 +1,12 @@
 package Gestion.Clinique.Samake.SecurityConfig;
 
 import Gestion.Clinique.Samake.Service.UtilisateurService;
+import jakarta.servlet.DispatcherType;
 import lombok.AllArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -12,38 +15,87 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+import static Gestion.Clinique.Samake.SecurityConfig.Permission.*;
 
 @Configuration
 @EnableWebSecurity
 @AllArgsConstructor
 public class Security {
 
-    private JwtAuthFilter jwtAuthFilter;
-    private UtilisateurService utilisateurService;
+    private final JwtAuthFilter jwtAuthFilter;
+    private final UtilisateurService utilisateurService;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception{
         httpSecurity.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
-                .authorizeHttpRequests(request-> request
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/medecin/**").hasAnyRole( "MEDECIN", "ADMIN", "RECEPTIONNISTE", "LABORANTIN")
-                        .requestMatchers("/api/receptionniste/**").hasAnyRole("ADMIN", "RECEPTIONNISTE", "MEDECIN", "LABORANTIN")
-                        .requestMatchers("/api/laborantin/**").hasAnyRole("ADMIN", "LABORANTIN", "MEDECIN", "RECEPTIONNISTE")
-                        .requestMatchers("/api/patient/**").hasRole("PATIENT")
-                        .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/files/**").permitAll()
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(this::configureAccess)
+                .exceptionHandling(config -> config.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .sessionManagement(manager->manager.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authenticationProvider(authenticationProvider()).addFilterBefore(
                         jwtAuthFilter, UsernamePasswordAuthenticationFilter.class
                 );
         return httpSecurity.build();
+    }
+
+    private void configureAccess(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests) {
+        requests.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/permissions").authenticated()
+                .requestMatchers("/api/patient/**").hasRole("PATIENT")
+                .requestMatchers(HttpMethod.GET, "/files/{filename}").authenticated()
+                .requestMatchers("/files", "/upload").hasRole("ADMIN");
+
+        // Specific actions take precedence over the service rules below.
+        allow(requests, CAISSE_CREATE, HttpMethod.POST,
+                "/api/receptionniste/ticket/payer/{id}", "/api/receptionniste/analyse/payer/{id}");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/receptionniste/payement/annuler/{id}");
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/receptionniste/payement/somme");
+        allow(requests, PATIENTS_READ, HttpMethod.GET, "/api/admin/utilisateurs/patients/count",
+                "/api/receptionniste/ticket/Patient_total");
+        allow(requests, PATIENTS_CREATE, HttpMethod.POST, "/api/admin/ajouter/Patient");
+        allow(requests, PATIENTS_UPDATE, HttpMethod.PUT, "/api/admin/modifier/Patient/{id}");
+        requests.requestMatchers("/api/admin/**").hasRole("ADMIN");
+
+        allowCrud(requests, ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
+                "/api/receptionniste/ticket/**", "/api/receptionniste/motifconsultation/**",
+                "/api/medecin/ticket/**", "/api/medecin/MotifConsultation/**", "/api/medecin/motifconsultation/**");
+        allowCrud(requests, PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, PATIENTS_DELETE, "/api/medecin/patients/**");
+        allowCrud(requests, CONSULTATIONS_READ, CONSULTATIONS_CREATE, CONSULTATIONS_UPDATE, CONSULTATIONS_DELETE,
+                "/api/medecin/Consultation/**");
+        allowCrud(requests, PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE, PRESCRIPTIONS_DELETE,
+                "/api/medecin/prescriptions/**", "/api/medecin/prescriptionDetail/**");
+        allowCrud(requests, LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE,
+                "/api/medecin/analyses/**", "/api/laborantin/CategorieAnalyse/**",
+                "/api/laborantin/type-analyses/**", "/api/laborantin/analyses/**", "/api/laborantin/resultats-examens/**");
+        allow(requests, RENDEZ_VOUS_UPDATE, HttpMethod.POST,
+                "/api/medecin/EmploisDuTemps/reserver/{id}", "/api/medecin/EmploisDuTemps/liberer/{id}");
+        allow(requests, RENDEZ_VOUS_UPDATE, HttpMethod.DELETE, "/api/medecin/rendezvous/annuler/{id}");
+        allowCrud(requests, RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE,
+                "/api/medecin/EmploisDuTemps/**", "/api/medecin/rendezvous/**");
+
+        requests.anyRequest().denyAll();
+    }
+
+    private void allowCrud(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests, Permission read, Permission create,
+                           Permission update, Permission delete, String... paths) {
+        allow(requests, read, HttpMethod.GET, paths);
+        allow(requests, create, HttpMethod.POST, paths);
+        allow(requests, update, HttpMethod.PUT, paths);
+        allow(requests, delete, HttpMethod.DELETE, paths);
+    }
+
+    private void allow(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests, Permission permission,
+                       HttpMethod method, String... paths) {
+        requests.requestMatchers(method, paths).hasAnyAuthority("ROLE_ADMIN", permission.code());
     }
 
     @Bean

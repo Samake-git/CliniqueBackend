@@ -6,6 +6,7 @@ import Gestion.Clinique.Samake.Model.RoleType;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 import java.util.List;
@@ -27,8 +28,10 @@ public class ReqRep {
     private String phone;
     private String adresse;
     private Long id;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
     private RoleType roleType;
+    private List<String> permissions;
     private Utilisateur utilisateur;
     private List<Utilisateur> utilisateursList;
     private FileInfo photos;

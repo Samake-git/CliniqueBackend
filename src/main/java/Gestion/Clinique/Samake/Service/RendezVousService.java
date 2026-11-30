@@ -9,12 +9,15 @@ import Gestion.Clinique.Samake.Repository.PatientRepository;
 import Gestion.Clinique.Samake.Repository.RendezVousRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.Time;
 import java.time.LocalTime;
@@ -35,6 +38,13 @@ public class RendezVousService {
 
     @Autowired
     private JavaMailSender mailSender;
+
+    @Value("${keneyaso.mail.enabled:false}")
+    private boolean mailEnabled;
+
+    @Value("${keneyaso.mail.from:}")
+    private String mailFrom;
+
     @Autowired
     private UtilisateurRepository utilisateurRepository;
 
@@ -76,11 +86,7 @@ public class RendezVousService {
     }
 
     public RendezVous modifierRendezVous(Long rendezVousId, String description, LocalTime heureDebut, LocalTime heureFin) throws Exception {
-        RendezVous rendezVous = rendezVousRepository.findById(rendezVousId)
-                .orElseThrow(() -> new Exception("Rendez-vous non trouvé"));
-
-        // Vérification de la description reçue
-        System.out.println("Description reçue : " + description);
+        RendezVous rendezVous = obtenirRendezVousParId(rendezVousId);
 
         // Mettre à jour les informations du rendez-vous
         rendezVous.setDescription(description);
@@ -97,9 +103,10 @@ public class RendezVousService {
     }
 
 // Methode pour Obtenir un rendez-vous par ID
-    public RendezVous obtenirRendezVousParId(Long id) throws Exception {
-        return rendezVousRepository.findById(id)
-                .orElseThrow(() -> new Exception("Rendez-vous non trouvé"));
+    public RendezVous obtenirRendezVousParId(Long id) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return rendezVousRepository.findByIdAndPatientEmail(id, email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Rendez-vous introuvable."));
     }
 
     // Methode pour Annuler un rendez-vous
@@ -133,10 +140,7 @@ public class RendezVousService {
 
 
     public void supprimerRendezVous(Long rendezVousId) throws Exception {
-        RendezVous rendezVous = rendezVousRepository.findById(rendezVousId)
-                .orElseThrow(() -> new Exception("Rendez-vous non trouvé"));
-        // Suppression du rendez-vous
-        rendezVousRepository.deleteById(rendezVousId);
+        rendezVousRepository.delete(obtenirRendezVousParId(rendezVousId));
     }
 
 
@@ -180,6 +184,9 @@ public class RendezVousService {
 
     // Envoi d'un email de confirmation après l'approbation du rendez-vous
     private void envoyerEmailConfirmation(RendezVous rendezVous) {
+        if (!mailEnabled) {
+            return;
+        }
         SimpleMailMessage message = new SimpleMailMessage();
 
         // Envoi à l'email du patient
@@ -188,7 +195,7 @@ public class RendezVousService {
         message.setText("Votre demande de rendez-vous a été approuvée. Rendez-vous prévu pour le " +
                 rendezVous.getJour() + " à " + rendezVous.getHeureDebut() + ".");
 
-        mailSender.send(message);
+        envoyerCourriel(message);
 
         // Envoi à l'email du médecin
         SimpleMailMessage messageMedecin = new SimpleMailMessage();
@@ -198,12 +205,15 @@ public class RendezVousService {
                 rendezVous.getPatient().getNom() + " pour le " + rendezVous.getJour() +
                 " à " + rendezVous.getHeureDebut() + ".");
 
-        mailSender.send(messageMedecin);
+        envoyerCourriel(messageMedecin);
     }
 
     // Rappel 30 minutes avant le rendez-vous pour le médecin et le patient
     @Scheduled(fixedRate = 60000)  // Vérification toutes les minutes
     public void envoyerRappelRendezVous() {
+        if (!mailEnabled) {
+            return;
+        }
         LocalTime now = LocalTime.now();
         LocalTime next30Minutes = now.plusMinutes(30);
         List<RendezVous> rendezVousList = rendezVousRepository.findRendezVousInNext30Minutes(now, next30Minutes);
@@ -217,7 +227,7 @@ public class RendezVousService {
             message.setText("Rappel : votre rendez-vous avec le Dr. " +
                     rendezVous.getEmploiDuTemps().getCreateur().getNom() + " est prévu dans 30 minutes.");
 
-            mailSender.send(message);
+            envoyerCourriel(message);
 
             // Envoi du rappel au médecin
             SimpleMailMessage messageMedecin = new SimpleMailMessage();
@@ -226,7 +236,14 @@ public class RendezVousService {
             messageMedecin.setText("Rappel : Vous avez un rendez-vous avec le patient " +
                     rendezVous.getPatient().getNom() + " dans 30 minutes.");
 
-            mailSender.send(messageMedecin);
+            envoyerCourriel(messageMedecin);
         }
+    }
+
+    private void envoyerCourriel(SimpleMailMessage message) {
+        if (!mailFrom.isBlank()) {
+            message.setFrom(mailFrom);
+        }
+        mailSender.send(message);
     }
 }

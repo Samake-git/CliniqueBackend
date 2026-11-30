@@ -3,13 +3,12 @@ package Gestion.Clinique.Samake.SecurityConfig;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.SignatureException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
@@ -18,12 +17,19 @@ import java.util.function.Function;
 @Component
 public class JwtUtile {
 
-    private SecretKey Key;
+    private final SecretKey Key;
     private  static  final long EXPIRATION_TIME = 86400000;//24h
 
-    public  JwtUtile(){
-        String secreteString = "4fbd406c98fc746f70cc6a3309e650873a04b7284cdfa182ec216eb37809fa2a";
-        byte[] keyBytes = Base64.getDecoder().decode(secreteString.getBytes(StandardCharsets.UTF_8));
+    public JwtUtile(@Value("${keneyaso.jwt.secret}") String secret) {
+        byte[] keyBytes;
+        try {
+            keyBytes = Base64.getDecoder().decode(secret);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("KENEYASO_JWT_SECRET doit être une clé en base64.");
+        }
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException("KENEYASO_JWT_SECRET doit contenir au moins 32 octets après décodage.");
+        }
         this.Key = new SecretKeySpec(keyBytes, "HmacSHA256");
     }
 
@@ -61,16 +67,11 @@ public class JwtUtile {
 
     // Méthode pour obtenir les claims à partir du token
     private Claims getClaimsFromToken(String token) {
-        try {
-            return Jwts.parserBuilder()
-                    .setSigningKey(Key)  // Utilisez la clé secrète ici
-                    .build()
-                    .parseClaimsJws(token)     // Vérifie et analyse le JWT signé
-                    .getBody();
-        } catch (SignatureException e) {
-            // Gérer les erreurs liées à la signature
-            throw new RuntimeException("JWT signature does not match", e);
-        }
+        return Jwts.parserBuilder()
+                .setSigningKey(Key)
+                .build()
+                .parseClaimsJws(token)
+                .getBody();
     }
 
     public  boolean isTokenValid(String token, UserDetails userDetails){

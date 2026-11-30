@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface RendezVousRepository extends JpaRepository<RendezVous, Long> {
 
@@ -19,6 +20,7 @@ public interface RendezVousRepository extends JpaRepository<RendezVous, Long> {
     List<RendezVous> findRendezVousInNext30Minutes(@Param("now") LocalTime now, @Param("next30Minutes") LocalTime next30Minutes);
 
     List<RendezVous> findByPatient(Patient patient);
+    Optional<RendezVous> findByIdAndPatientEmail(Long id, String email);
 
     List<RendezVous> findByEmploiDuTemps(EmploiDuTemps emploiDuTemps);
 
