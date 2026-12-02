@@ -1,0 +1,231 @@
+package Gestion.Clinique.Samake.Abonnement;
+
+import Gestion.Clinique.Samake.SecurityConfig.PlatformPrincipal;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:h2:mem:abonnement;MODE=MySQL", "spring.datasource.username=sa", "spring.datasource.password=",
+    "spring.jpa.hibernate.ddl-auto=create-drop", "keneyaso.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "keneyaso.admin.email=", "keneyaso.admin.password=",
+    "keneyaso.paiement.mobile-money.mode=simulation",
+    "keneyaso.paiement.mobile-money.secret-notification=" + AbonnementWorkflowTest.SECRET,
+    "keneyaso.abonnement.echeancier.actif=false"
+})
+@AutoConfigureMockMvc
+@org.springframework.test.context.TestExecutionListeners(org.springframework.test.context.support.DependencyInjectionTestExecutionListener.class)
+class AbonnementWorkflowTest {
+    static final String SECRET = "secret-de-test-pour-les-notifications-operateur";
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired ReglesAbonnement regles;
+    private final PlatformPrincipal plateforme = new PlatformPrincipal("platform@example.test");
+
+    @AfterEach
+    void horlogeReelle() { regles.utiliserHorloge(Clock.system(ReglesAbonnement.BAMAKO)); }
+
+    private void dater(LocalDate jour) {
+        regles.utiliserHorloge(Clock.fixed(jour.atStartOfDay(ReglesAbonnement.BAMAKO).toInstant(), ReglesAbonnement.BAMAKO));
+    }
+
+    private JsonNode lire(ResultActions resultat) throws Exception {
+        return json.readTree(resultat.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private void tarif(String module, long montant) throws Exception {
+        mvc.perform(put("/api/plateforme/structures/tarifs/" + module).with(user(plateforme))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"montantMensuel\":" + montant + "}")).andExpect(status().isOk());
+    }
+
+    private String inscrire(String nom, String email) throws Exception {
+        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"nom\":\"" + nom + "\",\"email\":\"" + email + "\",\"password\":\"password-test-12345\"}"))
+            .andExpect(status().isCreated());
+        JsonNode login = lire(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"" + email + "\",\"password\":\"password-test-12345\"}")).andExpect(status().isOk()));
+        return "Bearer " + login.get("token").asText();
+    }
+
+    private ResultActions poster(String jeton, String url, String corps) throws Exception {
+        return mvc.perform(post(url).header("Authorization", jeton).contentType(MediaType.APPLICATION_JSON).content(corps));
+    }
+
+    private static JsonNode module(JsonNode abonnement, String code) {
+        for (JsonNode module : abonnement.get("modules")) if (module.get("code").asText().equals(code)) return module;
+        throw new AssertionError(code);
+    }
+
+    @Test
+    void parcoursCompletSouscriptionPaiementActivationResiliationRenouvellement() throws Exception {
+        tarif("ACCUEIL", 20_000);
+        tarif("LABORATOIRE", 30_000);
+        String admin = inscrire("Clinique Abonnée", "abonnee@example.test");
+        LocalDate aujourdhui = regles.aujourdhui();
+
+        JsonNode vue = lire(mvc.perform(get("/api/abonnement").header("Authorization", admin)).andExpect(status().isOk()));
+        assertEquals("SANS_MODULE", vue.get("etat").asText());
+        assertFalse(vue.get("abonnementEnCours").asBoolean());
+        assertTrue(vue.get("mobileMoneyDisponible").asBoolean());
+        assertEquals("DISPONIBLE", module(vue, "LABORATOIRE").get("statut").asText());
+        mvc.perform(get("/api/laboratoire/demandes").header("Authorization", admin)).andExpect(status().isForbidden());
+        poster(admin, "/api/abonnement/modules/LABORATOIRE/activation", "").andExpect(status().isConflict());
+
+        // Souscription de 3 mois : facture, rien n'est activé avant le paiement.
+        JsonNode facture = lire(poster(admin, "/api/abonnement/renouvellement",
+            "{\"mois\":3,\"modules\":[\"ACCUEIL\",\"LABORATOIRE\"]}").andExpect(status().isCreated()));
+        assertEquals("SOUSCRIPTION", facture.get("nature").asText());
+        assertEquals(150_000, facture.get("montantTtc").asLong());
+        assertTrue(facture.get("numero").asText().startsWith("FA-"));
+        long factureId = facture.get("id").asLong();
+        poster(admin, "/api/abonnement/factures/" + factureId + "/paiements", "{\"operateur\":\"ORANGE_MONEY\",\"telephone\":\"12\"}")
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("detail").exists());
+        JsonNode paiement = lire(poster(admin, "/api/abonnement/factures/" + factureId + "/paiements",
+            "{\"operateur\":\"ORANGE_MONEY\",\"telephone\":\"+223 70 00 00 01\"}").andExpect(status().isCreated()));
+        assertEquals("EN_ATTENTE", paiement.get("statut").asText());
+        assertEquals("•••• 0001", paiement.get("telephone").asText());
+        long paiementId = paiement.get("id").asLong();
+        poster(admin, "/api/abonnement/factures/" + factureId + "/paiements",
+            "{\"operateur\":\"MOOV_MONEY\",\"telephone\":\"65000001\"}").andExpect(status().isConflict());
+        mvc.perform(get("/api/laboratoire/demandes").header("Authorization", admin)).andExpect(status().isForbidden());
+
+        // Validation sur le téléphone : les modules s'ouvrent, le reçu est émis.
+        JsonNode confirme = lire(poster(admin, "/api/abonnement/paiements/" + paiementId + "/simulation", "{\"accepte\":true}")
+            .andExpect(status().isOk()));
+        assertEquals("REUSSI", confirme.get("statut").asText());
+        assertTrue(confirme.get("recuNumero").asText().startsWith("RC-"));
+        LocalDate echeance = aujourdhui.plusMonths(3).minusDays(1);
+        assertTrue(confirme.get("effet").asText().contains("souscrit"));
+        mvc.perform(get("/api/laboratoire/demandes").header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/abonnement/paiements/" + paiementId + "/recu").header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("facture.resume.statut").value("PAYEE"));
+        vue = lire(mvc.perform(get("/api/abonnement").header("Authorization", admin)));
+        assertEquals("ACTIF", vue.get("etat").asText());
+        assertEquals(echeance.toString(), vue.get("jusquau").asText());
+        assertEquals(50_000, vue.get("coutMensuel").asLong());
+
+        // Une autre structure ne voit ni la facture ni le paiement.
+        String autre = inscrire("Autre centre", "autre@example.test");
+        mvc.perform(get("/api/abonnement/factures/" + factureId).header("Authorization", autre)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/abonnement/paiements/" + paiementId).header("Authorization", autre)).andExpect(status().isNotFound());
+
+        // Ajout d'un module au prorata jusqu'à l'échéance commune.
+        poster(admin, "/api/abonnement/modules/PHARMACIE/activation", "").andExpect(status().isConflict());
+        tarif("PHARMACIE", 10_000);
+        JsonNode activation = lire(poster(admin, "/api/abonnement/modules/PHARMACIE/activation", "").andExpect(status().isCreated()));
+        long jours = ChronoUnit.DAYS.between(aujourdhui, echeance) + 1;
+        assertEquals(Math.ceilDiv(10_000 * jours, 30), activation.get("montantTtc").asLong());
+        assertEquals("ACTIVATION_EN_ATTENTE", module(lire(mvc.perform(get("/api/abonnement").header("Authorization", admin))),
+            "PHARMACIE").get("statut").asText());
+
+        // Résiliation : effet à la fin de la période payée ; le dernier module ne peut pas être résilié.
+        JsonNode resiliation = lire(poster(admin, "/api/abonnement/modules/LABORATOIRE/resiliation", "").andExpect(status().isCreated()));
+        assertEquals(echeance.plusDays(1).toString(), resiliation.get("dateEffet").asText());
+        poster(admin, "/api/abonnement/modules/ACCUEIL/resiliation", "").andExpect(status().isConflict());
+        mvc.perform(get("/api/laboratoire/demandes").header("Authorization", admin)).andExpect(status().isOk());
+
+        // J-15 : facture de renouvellement (mêmes durée et modules, hors module résilié), rappel unique, activation impayée close.
+        dater(echeance.minusDays(15));
+        JsonNode rapport = lire(mvc.perform(post("/api/plateforme/abonnements/echeances").with(user(plateforme))).andExpect(status().isOk()));
+        assertTrue(rapport.get("facturesGenerees").asInt() >= 1);
+        assertTrue(rapport.get("rappelsEnvoyes").asInt() >= 1);
+        assertTrue(rapport.get("activationsExpirees").asInt() >= 1);
+        JsonNode encore = lire(mvc.perform(post("/api/plateforme/abonnements/echeances").with(user(plateforme))));
+        assertEquals(0, encore.get("facturesGenerees").asInt());
+        assertEquals(0, encore.get("rappelsEnvoyes").asInt());
+        vue = lire(mvc.perform(get("/api/abonnement").header("Authorization", admin)));
+        assertEquals("A_RENOUVELER", vue.get("etat").asText());
+        assertEquals("DISPONIBLE", module(vue, "PHARMACIE").get("statut").asText());
+        JsonNode renouvellement = vue.get("facturesOuvertes").get(0);
+        assertEquals("RENOUVELLEMENT", renouvellement.get("nature").asText());
+        assertEquals(3, renouvellement.get("mois").asInt());
+        assertEquals(60_000, renouvellement.get("montantTtc").asLong());
+        assertEquals(1, vue.get("rappels").size());
+
+        // Règlement reçu par virement, saisi par la plateforme.
+        String url = "/api/plateforme/abonnements/factures/" + renouvellement.get("id").asLong() + "/reglements";
+        mvc.perform(post(url).with(user(plateforme)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"moyen\":\"VIREMENT\",\"montant\":1000,\"reference\":\"VIR-1\"}")).andExpect(status().isBadRequest());
+        JsonNode reglement = lire(mvc.perform(post(url).with(user(plateforme)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"moyen\":\"VIREMENT\",\"montant\":60000,\"reference\":\"VIR-1\"}")).andExpect(status().isCreated()));
+        assertEquals("REUSSI", reglement.get("statut").asText());
+        LocalDate nouvelleEcheance = echeance.plusDays(1).plusMonths(3).minusDays(1);
+        assertTrue(reglement.get("effet").asText().contains("prolongé"));
+
+        // Lendemain de l'ancienne échéance : la résiliation s'applique, le reste continue.
+        dater(echeance.plusDays(1));
+        mvc.perform(post("/api/plateforme/abonnements/echeances").with(user(plateforme))).andExpect(status().isOk())
+            .andExpect(jsonPath("resiliationsAppliquees").value(1));
+        vue = lire(mvc.perform(get("/api/abonnement").header("Authorization", admin)));
+        assertEquals(nouvelleEcheance.toString(), vue.get("jusquau").asText());
+        assertEquals("DISPONIBLE", module(vue, "LABORATOIRE").get("statut").asText());
+        assertEquals("ACTIF", module(vue, "ACCUEIL").get("statut").asText());
+        mvc.perform(get("/api/laboratoire/demandes").header("Authorization", admin)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/caisse/tickets").header("Authorization", admin)).andExpect(status().isOk());
+
+        JsonNode historique = lire(mvc.perform(get("/api/abonnement/factures").header("Authorization", admin)));
+        assertTrue(historique.size() >= 3);
+    }
+
+    @Test
+    void notificationOperateurSigneeConfirmeEtRejetteLesFaux() throws Exception {
+        tarif("ACCUEIL", 20_000);
+        String admin = inscrire("Centre notifié", "notifie@example.test");
+        long factureId = lire(poster(admin, "/api/abonnement/renouvellement", "{\"mois\":1,\"modules\":[\"ACCUEIL\"]}")
+            .andExpect(status().isCreated())).get("id").asLong();
+        JsonNode paiement = lire(poster(admin, "/api/abonnement/factures/" + factureId + "/paiements",
+            "{\"operateur\":\"MOOV_MONEY\",\"telephone\":\"65 00 00 02\"}").andExpect(status().isCreated()));
+        String corps = "{\"referenceInterne\":\"" + paiement.get("referenceInterne").asText()
+            + "\",\"statut\":\"REUSSI\",\"referenceOperateur\":\"MOOV-42\",\"montant\":20000}";
+
+        mvc.perform(post("/api/paiements/notifications/mobile-money").contentType(MediaType.APPLICATION_JSON).content(corps))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/paiements/notifications/mobile-money").header("X-Keneyaso-Signature", "00")
+            .contentType(MediaType.APPLICATION_JSON).content(corps)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/caisse/tickets").header("Authorization", admin)).andExpect(status().isForbidden());
+
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = HexFormat.of().formatHex(mac.doFinal(corps.getBytes(StandardCharsets.UTF_8)));
+        for (int i = 0; i < 2; i++) // rejouée : sans effet de plus
+            mvc.perform(post("/api/paiements/notifications/mobile-money").header("X-Keneyaso-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON).content(corps)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/abonnement/paiements/" + paiement.get("id").asLong()).header("Authorization", admin))
+            .andExpect(jsonPath("statut").value("REUSSI")).andExpect(jsonPath("referenceOperateur").value("MOOV-42"));
+        mvc.perform(get("/api/caisse/tickets").header("Authorization", admin)).andExpect(status().isOk());
+    }
+
+    @Test
+    void lePersonnelNonAdministrateurEtLaPlateformeNeGerentPasLAbonnementDUneStructure() throws Exception {
+        mvc.perform(get("/api/abonnement").with(user(plateforme))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/abonnement")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void telephoneMalien() {
+        assertEquals("+22370000001", PaiementAbonnementService.normaliserTelephone("70 00 00 01"));
+        assertEquals("+22376543210", PaiementAbonnementService.normaliserTelephone("00223 76-54-32-10"));
+        assertThrows(RuntimeException.class, () -> PaiementAbonnementService.normaliserTelephone("+33612345678"));
+        assertThrows(RuntimeException.class, () -> PaiementAbonnementService.normaliserTelephone("1234567"));
+    }
+}
