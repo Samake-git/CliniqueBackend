@@ -28,12 +28,17 @@ public class ReglementFacture extends StructureEntity  {
     @Column(nullable = false)
     private Instant datePaiement;
     private Long caissierId;
+    /** Référence de l'opérateur ou de la banque (Mobile Money, virement, carte) pour rapprocher le relevé. */
+    @Column(name = "reference_externe", length = 80)
+    private String referenceExterne;
     private Instant annuleLe;
     private Long annulePar;
     @Column(length = 300)
     private String motifAnnulation;
 
-    public ReglementFacture(Facture facture, String referenceSaisie, long montant, Mode mode, Long caissierId) {
+    public ReglementFacture(Facture facture, String referenceSaisie, long montant, Mode mode, Long caissierId,
+                            String referenceExterne) {
+        this.referenceExterne = referenceExterne;
         this.facture = facture;
         this.referenceSaisie = referenceSaisie;
         this.montant = montant;

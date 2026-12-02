@@ -107,6 +107,7 @@ public class FacturationService {
                 .filter(a -> ticketId.equals(a.getConsultation().getTicket().getId()))
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Analyse validée introuvable sur cette visite."));
         facture.getLignes().add(ligneAnalyse(analyse));
+        synchroniserTicket(ticketId, facture);
         return vue(facture);
     }
 
@@ -130,6 +131,12 @@ public class FacturationService {
             throw erreur(HttpStatus.BAD_REQUEST, "Indiquez un montant et un mode de règlement.");
         }
         String reference = demande.reference().toString();
+        String externe = demande.referenceExterne() == null ? null : demande.referenceExterne().strip();
+        if (externe != null && externe.isEmpty()) externe = null;
+        if (externe != null && externe.length() > 80) throw erreur(HttpStatus.BAD_REQUEST, "Référence de transaction trop longue.");
+        if (externe == null && (demande.mode() == Mode.MOBILE_MONEY || demande.mode() == Mode.VIREMENT)) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez la référence de la transaction (SMS de l’opérateur ou avis de virement).");
+        }
         var historique = reglements.findByFacture_IdOrderByIdAsc(facture.getId());
         var precedent = historique.stream().filter(p -> reference.equals(p.getReferenceSaisie())).findFirst();
         if (precedent.isPresent()) {
@@ -142,7 +149,8 @@ public class FacturationService {
         if (montant > total(facture) - encaisse(historique)) {
             throw erreur(HttpStatus.CONFLICT, "Le montant dépasse le reste à payer.");
         }
-        reglements.save(new ReglementFacture(facture, reference, montant, demande.mode(), caissier));
+        reglements.save(new ReglementFacture(facture, reference, montant, demande.mode(), caissier, externe));
+        synchroniserTicket(ticketId, facture);
         return vue(facture);
     }
 
@@ -156,7 +164,19 @@ public class FacturationService {
                 .filter(p -> reglementId.equals(p.getId())).findFirst()
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Règlement introuvable."));
         if (reglement.getAnnuleLe() == null) reglement.annuler(caissier, demande.motif().strip());
+        synchroniserTicket(ticketId, facture);
         return vue(facture);
+    }
+
+    /** Le ticket est « payé » tant que sa facture est soldée : listes, tableau de bord et caisse restent d'accord. */
+    private void synchroniserTicket(Long ticketId, Facture facture) {
+        reglements.flush();
+        boolean soldee = total(facture) > 0 && total(facture) - encaisse(reglements.findByFacture_IdOrderByIdAsc(facture.getId())) <= 0;
+        Ticket ticket = tickets.findById(ticketId).orElseThrow();
+        if (ticket.isEstPaye() != soldee) {
+            ticket.setEstPaye(soldee);
+            ticket.setDatePaiement(soldee ? new java.util.Date() : null);
+        }
     }
 
     private Facture facturePourModification(Long ticketId) {
@@ -228,16 +248,17 @@ public class FacturationService {
     }
 
     public record DemandeLigne(String libelle, BigDecimal quantite, BigDecimal prixUnitaire, Integer analyseId) {}
-    public record Encaissement(BigDecimal montant, Mode mode, UUID reference) {}
+    public record Encaissement(BigDecimal montant, Mode mode, UUID reference, String referenceExterne) {}
     public record Annulation(String motif) {}
     public record Dossier(Visite visite, VueFacture facture) {}
     public record VueFacture(Long id, Instant dateCreation, List<Ligne> lignes, long total, long encaisse,
                              long reste, List<Recu> paiements) {}
     public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, Instant annuleLe,
-                       Long annulePar, String motifAnnulation) {
+                       Long annulePar, String motifAnnulation, String referenceExterne) {
         Recu(ReglementFacture reglement) {
             this(reglement.getId(), reglement.getMontant(), reglement.getMode(), reglement.getDatePaiement(),
-                    reglement.getCaissierId(), reglement.getAnnuleLe(), reglement.getAnnulePar(), reglement.getMotifAnnulation());
+                    reglement.getCaissierId(), reglement.getAnnuleLe(), reglement.getAnnulePar(), reglement.getMotifAnnulation(),
+                    reglement.getReferenceExterne());
         }
     }
 }

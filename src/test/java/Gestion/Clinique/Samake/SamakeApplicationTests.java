@@ -178,6 +178,16 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$").value(0.0));
         mvc.perform(get(graphiqueCaisse).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[13].montant").value(0.0));
+        String mobile = "{\"montant\":4000,\"mode\":\"MOBILE_MONEY\",\"reference\":\"5b0f7f0e-0d1c-4c55-9a52-0c1d2e3f4a5b\"";
+        mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(mobile + "}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(mobile + ",\"referenceExterne\":\" OM-77881 \"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(0))
+                .andExpect(jsonPath("$.paiements[1].referenceExterne").value("OM-77881"));
+        mvc.perform(get("/api/caisse/tickets").param("recherche", Long.toString(ticketId)).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].dejaEncaisse").value(true));
 
         TypeAnalyse type = new TypeAnalyse();
         type.setNom("Hémogramme (démonstration)");
