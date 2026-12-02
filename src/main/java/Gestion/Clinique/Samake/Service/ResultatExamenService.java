@@ -8,6 +8,8 @@ import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.ResultatExamenRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +47,7 @@ public class ResultatExamenService {
             // Lever une exception si l'analyse n'existe pas
             throw new IllegalArgumentException("Analyse introuvable avec l'ID: " + resultatExamen.getAnalyse().getId());
         }
+        verifierCircuitHistorique(analyseOpt.get());
 
         // Récupérer l'utilisateur connecté
         Utilisateur utilisateur = getUtilisateurConnecte();
@@ -61,7 +64,7 @@ public class ResultatExamenService {
 
     // Récupérer tous les résultats d'examen
     public List<ResultatExamen> getAllResultats() {
-        return resultatExamenRepository.findAll();
+        return resultatExamenRepository.trouverResultatsHistoriques();
     }
 
     // Récupérer un résultat d'examen par ID
@@ -74,13 +77,17 @@ public class ResultatExamenService {
         Optional<ResultatExamen> existingResultatOpt = resultatExamenRepository.findById(id);
         if (existingResultatOpt.isPresent()) {
             ResultatExamen existingResultat = existingResultatOpt.get();
+            verifierCircuitHistorique(existingResultat.getAnalyse());
+            Analyse destination = updatedResultat.getAnalyse() == null ? null : analyseRepository.findById(updatedResultat.getAnalyse().getId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            verifierCircuitHistorique(destination);
             existingResultat.setDateExamen(updatedResultat.getDateExamen());
             existingResultat.setNomExamen(updatedResultat.getNomExamen());
             existingResultat.setResultat(updatedResultat.getResultat());
             existingResultat.setUnite(updatedResultat.getUnite());
             existingResultat.setNorme(updatedResultat.getNorme());
             existingResultat.setCommentaire(updatedResultat.getCommentaire());
-            existingResultat.setAnalyse(updatedResultat.getAnalyse());
+            existingResultat.setAnalyse(destination);
             return resultatExamenRepository.save(existingResultat);
         } else {
             throw new RuntimeException("Résultat d'examen introuvable avec ID: " + id);
@@ -90,7 +97,16 @@ public class ResultatExamenService {
 
     // Supprimer un résultat d'examen par ID
     public void deleteResultatExamen(int id) {
-        resultatExamenRepository.deleteById(id);
+        resultatExamenRepository.findById(id).ifPresent(resultat -> {
+            verifierCircuitHistorique(resultat.getAnalyse());
+            resultatExamenRepository.delete(resultat);
+        });
+    }
+
+    private void verifierCircuitHistorique(Analyse analyse) {
+        if (analyse != null && analyse.getEtape() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ce résultat appartient au circuit du laboratoire.");
+        }
     }
 
     // Récupérer les résultats d'examen pour le patient connecté
@@ -106,16 +122,6 @@ public class ResultatExamenService {
         // Récupérer le patient
         Patient patient = (Patient) utilisateur;
 
-        // Récupérer les analyses du patient
-        List<Analyse> analyses = analyseRepository.findByPatient(patient);
-
-        // Récupérer tous les résultats d'examen en fonction des analyses
-        List<ResultatExamen> resultats = new ArrayList<>();
-        for (Analyse analyse : analyses) {
-            List<ResultatExamen> resultatsPourAnalyse = resultatExamenRepository.findByAnalyse(analyse);
-            resultats.addAll(resultatsPourAnalyse);
-        }
-
-        return resultats;
+        return resultatExamenRepository.trouverResultatsPourPatient(patient.getId());
     }
 }

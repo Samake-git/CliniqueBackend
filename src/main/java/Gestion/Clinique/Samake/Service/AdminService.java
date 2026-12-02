@@ -33,6 +33,10 @@ public class AdminService {
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.StructureRepository structures;
+    @Autowired
+    private Gestion.Clinique.Samake.config.StructureSchemaMigration.MigrationState structureMigration;
     private  RoleRepository roleRepository;
     @Autowired
     private  PatientRepository patientRepository;
@@ -390,6 +394,19 @@ public class AdminService {
 
     @PostConstruct
     public void initAdmin() {
+        Gestion.Clinique.Samake.SecurityConfig.StructureContext.set(1L);
+        try {
+        if (!structures.existsById(1L)) {
+            Structure historique = new Structure();
+            historique.setNom("Clinique Keneyaso");
+            historique.setModules(java.util.EnumSet.allOf(ModuleStructure.class));
+            structures.save(historique);
+        } else if (structureMigration.initializeLegacyModules()) {
+            Structure historique = structures.findById(1L).orElseThrow();
+            historique.setModules(java.util.EnumSet.allOf(ModuleStructure.class));
+            historique.setActive(true);
+            structures.save(historique);
+        }
         if (adminEmail.isBlank() != adminPassword.isBlank()) {
             throw new IllegalStateException("KENEYASO_ADMIN_EMAIL et KENEYASO_ADMIN_PASSWORD doivent être renseignées ensemble.");
         }
@@ -411,6 +428,9 @@ public class AdminService {
         admin.setRoleType(adminRole);
         admin.setEmail(adminEmail.trim());
         utilisateurRepository.save(admin);
+        } finally {
+            Gestion.Clinique.Samake.SecurityConfig.StructureContext.clear();
+        }
     }
 
 

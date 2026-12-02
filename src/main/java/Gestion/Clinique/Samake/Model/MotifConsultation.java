@@ -9,7 +9,7 @@ import lombok.Data;
 
 @Data
 @Entity
-public class MotifConsultation {
+public class MotifConsultation extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private int id;

@@ -1,0 +1,99 @@
+package Gestion.Clinique.Samake.Controlleur;
+
+import Gestion.Clinique.Samake.Model.Analyse.Etape;
+import Gestion.Clinique.Samake.Model.MesureLaboratoire;
+import Gestion.Clinique.Samake.Model.RapportLaboratoire;
+import Gestion.Clinique.Samake.Model.Utilisateur;
+import Gestion.Clinique.Samake.Service.LaboratoireService;
+import Gestion.Clinique.Samake.Service.LaboratoireService.Vue;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.time.Instant;
+
+@RestController
+@RequestMapping("/api/laboratoire/demandes")
+public class DemandesLaboratoireController {
+    private final LaboratoireService labo;
+
+    public DemandesLaboratoireController(LaboratoireService labo) { this.labo = labo; }
+
+    @GetMapping
+    public ResponseEntity<List<Vue>> liste(@RequestParam(required = false) Integer consultation, @RequestParam(required = false) Etape etape,
+                           @RequestParam(defaultValue = "0") int page) {
+        var resultat = labo.lister(consultation, etape, page);
+        return ResponseEntity.ok().header("X-Has-Next-Page", Boolean.toString(resultat.hasNext())).body(resultat.getContent());
+    }
+
+    @GetMapping("/{id}")
+    public Vue consulter(@PathVariable int id) { return labo.consulter(id); }
+
+    @GetMapping("/{id}/rapports/{revision}")
+    public RapportPublie rapport(@PathVariable int id, @PathVariable int revision) {
+        return new RapportPublie(labo.rapport(id, revision), labo.consulter(id).versionRapport());
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public Vue demander(@RequestBody Demande demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.demander(demande.consultationId(), demande.typeId(), auteur);
+    }
+
+    @PostMapping("/{id}/prelever")
+    public Vue prelever(@PathVariable int id, @RequestBody(required = false) Prelevement demande,
+                        @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.prelever(id, demande == null ? null : demande.code(), demande == null ? null : demande.nature(), auteur.getId());
+    }
+
+    @PostMapping("/{id}/reception")
+    public Vue reception(@PathVariable int id, @RequestBody Reception demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.reception(id, demande.accepte(), demande.motif(), auteur.getId());
+    }
+
+    @PostMapping("/{id}/saisir")
+    public Vue saisir(@PathVariable int id, @RequestBody Saisie demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.saisir(id, demande.texte(), demande.mesures(), auteur.getId());
+    }
+
+    @PostMapping("/{id}/classer")
+    public List<MesureLaboratoire> classer(@PathVariable int id, @RequestBody Classification demande) {
+        return labo.classer(id, demande.mesures(), demande.revision());
+    }
+
+    @PostMapping("/{id}/valider")
+    public Vue valider(@PathVariable int id, @RequestBody(required = false) Validation demande,
+                       @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.valider(id, demande == null ? null : demande.saisiLe(),
+                demande == null ? null : demande.communication(), demande == null ? null : demande.conclusion(), auteur);
+    }
+
+    @PostMapping("/{id}/retour")
+    public Vue retour(@PathVariable int id, @RequestBody Retour demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.retourSaisie(id, demande.motif(), demande.saisiLe(), auteur.getId());
+    }
+
+    @PostMapping("/{id}/rectifier")
+    public Vue rectifier(@PathVariable int id, @RequestBody Rectification demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.rectifier(id, demande.revision(), demande.mesures(), demande.texte(), demande.motif(),
+                demande.communication(), demande.conclusion(), auteur);
+    }
+
+    @PostMapping("/{id}/annuler")
+    public Vue annuler(@PathVariable int id, @RequestBody Saisie demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return labo.annuler(id, demande.texte(), auteur.getId());
+    }
+
+    public record Demande(int consultationId, int typeId) {}
+    public record Saisie(String texte, List<MesureLaboratoire> mesures) {}
+    public record Classification(List<MesureLaboratoire> mesures, Integer revision) {}
+    public record Prelevement(String code, String nature) {}
+    public record Reception(boolean accepte, String motif) {}
+    public record Retour(String motif, Instant saisiLe) {}
+    public record Validation(Instant saisiLe, String communication, String conclusion) {}
+    public record Rectification(int revision, String motif, List<MesureLaboratoire> mesures, String texte, String communication,
+                                String conclusion) {}
+    public record RapportPublie(RapportLaboratoire rapport, Integer versionActive) {}
+}

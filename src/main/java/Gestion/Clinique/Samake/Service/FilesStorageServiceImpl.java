@@ -21,6 +21,11 @@ import java.util.stream.Stream;
 public class FilesStorageServiceImpl implements FilesStorageService {
     private final Path root = Paths.get("images_du_projet");
 
+    private Path structureRoot() {
+        long id = Gestion.Clinique.Samake.SecurityConfig.StructureContext.id();
+        return id == 1 ? root : root.resolve("structure-" + id);
+    }
+
     @Override
     public void init() {
         try {
@@ -33,6 +38,7 @@ public class FilesStorageServiceImpl implements FilesStorageService {
 
     @Override
     public String save(MultipartFile file) {
+        Path root = structureRoot();
         try {
             Files.createDirectories(root);
             String filename = UUID.randomUUID().toString();
@@ -50,6 +56,7 @@ public class FilesStorageServiceImpl implements FilesStorageService {
 
     @Override
     public Resource load(String filename) {
+        Path root = structureRoot();
         try {
             Path file = root.toAbsolutePath().normalize().resolve(filename).normalize();
             if (!root.toAbsolutePath().normalize().equals(file.getParent())
@@ -65,15 +72,17 @@ public class FilesStorageServiceImpl implements FilesStorageService {
 
     @Override
     public void deleteAll() {
-        FileSystemUtils.deleteRecursively(root.toFile());
+        throw new UnsupportedOperationException("Suppression globale indisponible.");
     }
 
     @Override
     public Stream<Path> loadAll() {
+        Path directory = structureRoot();
         try {
-            return Files.walk(this.root, 1)
-                    .filter(path -> !path.equals(this.root))
-                    .map(this.root::relativize);
+            Files.createDirectories(directory);
+            return Files.walk(directory, 1)
+                    .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .map(directory::relativize);
         } catch (IOException e) {
             throw new RuntimeException("Could not load the files!");
         }

@@ -6,6 +6,8 @@ import Gestion.Clinique.Samake.Repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
 
@@ -58,6 +60,7 @@ public class AnalyseService {
         }
 
         analyse.setId(0);
+        analyse.setEtape(null);
         analyse.setEstPaye(false);
         analyse.setEtat("En Attente");
         analyse.setUser(utilisateur);
@@ -71,7 +74,7 @@ public class AnalyseService {
 
     // Récupérer toutes les analyses
     public List<Analyse> getAllAnalyses() {
-        return analyseRepository.findAll();
+        return analyseRepository.findByEtapeIsNull();
     }
 
     // Récupérer une analyse par ID
@@ -85,6 +88,7 @@ public class AnalyseService {
         Optional<Analyse> existingAnalyse = analyseRepository.findForUpdateById(id);
         if (existingAnalyse.isPresent()) {
             Analyse analyse = existingAnalyse.get();
+            verifierCircuitHistorique(analyse);
             analyse.setAppareilUtilise(updatedAnalyse.getAppareilUtilise());
             analyse.setDateAnalyse(updatedAnalyse.getDateAnalyse());
             analyse.setTypeAnalyse(updatedAnalyse.getTypeAnalyse());
@@ -98,8 +102,12 @@ public class AnalyseService {
     }
 
     // Supprimer une analyse par ID
+    @Transactional
     public void deleteAnalyse(int id) {
-        analyseRepository.deleteById(id);
+        Analyse analyse = analyseRepository.findForUpdateById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        verifierCircuitHistorique(analyse);
+        analyseRepository.delete(analyse);
     }
 
     public long getAnalysesEnAttente() {
@@ -127,6 +135,7 @@ public class AnalyseService {
 
         if (analyseOptional.isPresent()) {
             Analyse analyse = analyseOptional.get();
+            verifierCircuitHistorique(analyse);
 
             if (!analyse.isEstPaye()) {
                 // Récupérer le prix de l'analyse à partir de TypeAnalyse
@@ -150,6 +159,12 @@ public class AnalyseService {
             }
         } else {
             return "Analyse introuvable.";
+        }
+    }
+
+    private void verifierCircuitHistorique(Analyse analyse) {
+        if (analyse.getEtape() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Utilisez le circuit du laboratoire ou la facture de la visite.");
         }
     }
 

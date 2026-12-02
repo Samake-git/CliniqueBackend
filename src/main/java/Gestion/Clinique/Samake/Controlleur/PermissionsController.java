@@ -1,18 +1,48 @@
 package Gestion.Clinique.Samake.Controlleur;
 
 import Gestion.Clinique.Samake.SecurityConfig.Permission;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/admin/permissions")
 public class PermissionsController {
+    private final UtilisateurRepository utilisateurs;
+
+    public PermissionsController(UtilisateurRepository utilisateurs) {
+        this.utilisateurs = utilisateurs;
+    }
+
     @GetMapping
     public List<String> catalogue() {
         return Arrays.stream(Permission.values()).map(Permission::code).toList();
     }
+
+    @PutMapping("/comptes/{id}")
+    @Transactional
+    public DroitsCompte modifier(@PathVariable long id, @RequestBody Modification modification) {
+        var compte = utilisateurs.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        String role = compte.getRoleType() == null ? "" : compte.getRoleType().getNom();
+        if (role.isEmpty() || "ADMIN".equals(role) || "PATIENT".equals(role)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Les droits de ce compte sont définis par son rôle.");
+        }
+        Set<String> droits = modification.permissions();
+        if (droits != null && droits.stream().anyMatch(code -> code == null || Permission.fromCode(code).isEmpty())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Permission inconnue.");
+        }
+        compte.appliquerPermissions(droits);
+        return new DroitsCompte(compte.permissionsEffectives(), compte.hasPermissionsPersonnalisees());
+    }
+
+    public record Modification(@JsonProperty(required = true) Set<String> permissions) {}
+    public record DroitsCompte(List<String> permissions, boolean permissionsPersonnalisees) {}
 }

@@ -5,6 +5,9 @@ import Gestion.Clinique.Samake.Model.Patient;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -13,10 +16,26 @@ import java.util.Optional;
 
 @Repository
 public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
+    interface TotalEtape {
+        Analyse.Etape getEtape();
+        long getTotal();
+    }
+
+    @Query("select a.etape as etape, count(a) as total from Analyse a where a.etape is not null group by a.etape")
+    List<TotalEtape> compterParEtape();
     long countByEtat(String enAttente);
     Optional<Analyse> findById(Long analyseId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Analyse> findForUpdateById(Integer id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Analyse a where a.id = (select s.analyseId from SuiviCritique s where s.id = :suiviId)")
+    Optional<Analyse> verrouillerPourSuivi(long suiviId);
     List<Analyse> findByPatient(Patient patient);
+    List<Analyse> findByEtapeIsNull();
     long countByPatient(Patient patient);
+    boolean existsByConsultation_Id(Integer consultationId);
+    Slice<Analyse> findByEtapeIsNotNullOrderByIdDesc(Pageable page);
+    Slice<Analyse> findByEtapeOrderByIdDesc(Analyse.Etape etape, Pageable page);
+    Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
+    List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
 }

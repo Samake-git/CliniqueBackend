@@ -5,6 +5,7 @@ import Gestion.Clinique.Samake.Model.Paiement;
 import Gestion.Clinique.Samake.Model.Ticket;
 import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.PaiementRepository;
+import Gestion.Clinique.Samake.Repository.ReglementFactureRepository;
 import Gestion.Clinique.Samake.Repository.TicketRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -26,13 +27,16 @@ public class PaiementService {
     @Autowired
     private AnalyseRepository analyseRepository;
 
+    @Autowired
+    private ReglementFactureRepository reglementsFacture;
+
 
 
     public double calculerSommeTotalDesPaiements() {
         List<Paiement> paiements = paiementRepository.findByEstPayeTrueAndEstAnnuleFalse();
         return paiements.stream()
                 .mapToDouble(Paiement::getMontant) // Récupérer le montant de chaque paiement
-                .sum(); // Calculer la somme
+                .sum() + reglementsFacture.totalEncaissements();
     }
 
     @Transactional

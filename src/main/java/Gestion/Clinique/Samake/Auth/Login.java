@@ -19,12 +19,25 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/auth")
-@AllArgsConstructor
+@lombok.RequiredArgsConstructor
 public class Login {
 
-    private AuthenticationManager authenticationManager;
+    private final AuthenticationManager authenticationManager;
 
-    private JwtUtile jwtUtile;
+    private final JwtUtile jwtUtile;
+    private final Gestion.Clinique.Samake.Service.StructureAccess structures;
+    private final Gestion.Clinique.Samake.SecurityConfig.PlatformIdentity platformIdentity;
+
+    @PostMapping("/plateforme")
+    public ReqRep plateforme(@RequestBody ReqRep demande) {
+        var principal = platformIdentity.authenticate(demande.getEmail(), demande.getPassword());
+        if (principal == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identifiants incorrects.");
+        ReqRep response = new ReqRep();
+        response.setToken(jwtUtile.generateToken(principal));
+        response.setRoleType(principal.getRoleType());
+        response.setPermissions(List.of());
+        return response;
+    }
 
     @PostMapping("/login")
     public ReqRep login(@RequestBody ReqRep loginRequest) {
@@ -43,7 +56,9 @@ public class Login {
             response.setStatusCode(200);
             response.setToken(jwt);
             response.setRoleType(user.getRoleType());
-            response.setPermissions(user.permissionsEffectives());
+            response.setPermissions(structures.permissions(user));
+            var structure = structures.current();
+            response.setModules(structure.getModules().stream().filter(structure::moduleActif).map(Enum::name).sorted().toList());
             response.setRefreshToken(refreshToken);
             response.setExpirationTime("24Hrs");
             response.setNom(user.getNom());
@@ -64,9 +79,13 @@ public class Login {
 
     @GetMapping("/permissions")
     public PermissionsSession permissions(@AuthenticationPrincipal Utilisateur utilisateur) {
-        return new PermissionsSession(utilisateur.permissionsEffectives(), utilisateur.getRoleType());
+        if (utilisateur instanceof Gestion.Clinique.Samake.SecurityConfig.PlatformPrincipal) {
+            return new PermissionsSession(List.of(), utilisateur.getRoleType(), true);
+        }
+        return new PermissionsSession(structures.permissions(utilisateur), utilisateur.getRoleType(),
+            false);
     }
 
-    public record PermissionsSession(List<String> permissions, RoleType roleType) {
+    public record PermissionsSession(List<String> permissions, RoleType roleType, boolean plateforme) {
     }
 }

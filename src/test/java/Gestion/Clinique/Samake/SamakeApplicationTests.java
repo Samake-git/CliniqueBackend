@@ -1,7 +1,14 @@
 package Gestion.Clinique.Samake;
 
 import Gestion.Clinique.Samake.Model.Departement;
+import Gestion.Clinique.Samake.Model.MotifConsultation;
+import Gestion.Clinique.Samake.Model.Patient;
+import Gestion.Clinique.Samake.Model.TypeAnalyse;
 import Gestion.Clinique.Samake.Repository.DepartementRepository;
+import Gestion.Clinique.Samake.Repository.MotifConsultationRepository;
+import Gestion.Clinique.Samake.Repository.PatientRepository;
+import Gestion.Clinique.Samake.Repository.TypeAnalyseRepository;
+import Gestion.Clinique.Samake.Repository.ResultatExamenRepository;
 import Gestion.Clinique.Samake.Repository.RoleRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -13,7 +20,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import Gestion.Clinique.Samake.Service.ImportReferencesLaboratoire;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -30,12 +41,428 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "keneyaso.mail.enabled=false"
 })
 @AutoConfigureMockMvc
+@org.springframework.test.context.TestExecutionListeners(org.springframework.test.context.support.DependencyInjectionTestExecutionListener.class)
 class SamakeApplicationTests {
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private RoleRepository roles;
     @Autowired private DepartementRepository departements;
+    @Autowired private PatientRepository patients;
+    @Autowired private MotifConsultationRepository motifs;
+    @Autowired private TypeAnalyseRepository typesAnalyses;
+    @Autowired private ResultatExamenRepository resultatsExamen;
+    @Autowired private PasswordEncoder motsDePasse;
+
+    @Test
+    void reprendreLeTicketEnConsultationSansRessaisie() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        Patient patient = new Patient();
+        patient.setNom("Konaté");
+        patient.setPrenom("Awa");
+        patient.setPhone("70001122");
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("patient-parcours@example.test");
+        patient.setPassword(motsDePasse.encode("test-patient-parcours"));
+        patient = patients.save(patient);
+        String portail = login(patient.getEmail(), "test-patient-parcours");
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation générale");
+        motif.setPrix(3000);
+        motif = motifs.save(motif);
+
+        mvc.perform(get("/api/receptionniste/ticket/patients").param("recherche", "001122")
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(patient.getId().intValue()))
+                .andExpect(jsonPath("$[0].email").doesNotExist());
+        String creation = json.writeValueAsString(Map.of("description", "Accueil", "tel", patient.getPhone(),
+                "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()));
+        String ticket = mvc.perform(post("/api/receptionniste/ticket/Creer").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(creation))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.patientAccueil.id").value(patient.getId().intValue()))
+                .andReturn().getResponse().getContentAsString();
+        long ticketId = json.readTree(ticket).get("id").asLong();
+        String triagePath = "/api/triage/tickets/" + ticketId;
+        mvc.perform(get(triagePath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revisions").isEmpty());
+        mvc.perform(post(triagePath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"priorite\":\"ROUTINE\",\"systolique\":120}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(triagePath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"priorite\":\"ROUTINE\",\"temperature\":37.1,\"soins\":\"Observation\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.revision").value(1));
+        String correction = "{\"revision\":1,\"priorite\":\"PRIORITAIRE\",\"motifCorrection\":\"Vérification\"}";
+        mvc.perform(put(triagePath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(correction))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+        mvc.perform(put(triagePath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(correction))
+                .andExpect(status().isConflict());
+        String consultation = json.writeValueAsString(Map.of("ticketId", ticketId, "description", "Visite", "note", "Suivi"));
+        mvc.perform(post("/api/medecin/Consultation/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ticketId", ticketId, "patient", Map.of("id", patient.getId() + 1)))))
+                .andExpect(status().isConflict());
+        String creee = mvc.perform(post("/api/medecin/Consultation/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(consultation))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.patient.id").value(patient.getId().intValue()))
+                .andExpect(jsonPath("$.ticketId").value((int) ticketId))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/medecin/Consultation/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(consultation))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/receptionniste/ticket/afficher/{id}", ticketId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etat").value("Traiter"));
+        mvc.perform(get(triagePath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cloture").value(true))
+                .andExpect(jsonPath("$.revisions[0].priorite").value("PRIORITAIRE"))
+                .andExpect(jsonPath("$.revisions[1].temperature").value(37.1));
+        mvc.perform(put(triagePath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(correction.replace("\"revision\":1", "\"revision\":2")))
+                .andExpect(status().isConflict());
+
+        String caissePath = "/api/caisse/tickets/" + ticketId;
+        String facturePath = caissePath + "/facture";
+        mvc.perform(get("/api/caisse/tickets").param("recherche", Long.toString(ticketId)).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].ticketId").value((int) ticketId))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+        mvc.perform(post(facturePath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3000));
+        mvc.perform(post(facturePath + "/lignes").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"libelle\":\"Acte fictif\",\"quantite\":2,\"prixUnitaire\":500}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(4000));
+        String paiement = "{\"montant\":1500,\"mode\":\"ESPECES\",\"reference\":\"30e798cc-e2f0-4f4a-a5d2-fe77eb3734ee\"}";
+        mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(paiement.replace("1500", "1500.50")))
+                .andExpect(status().isBadRequest());
+        String paye = mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(paiement))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(2500))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get("/api/receptionniste/payement/somme").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").value(1500.0));
+        String graphiqueCaisse = "/api/tableau-de-bord/caisse";
+        mvc.perform(get(graphiqueCaisse).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(14))
+                .andExpect(jsonPath("$[13].montant").value(1500.0));
+        long reglementId = json.readTree(paye).get("paiements").get(0).get("id").asLong();
+        mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(paiement))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paiements.length()").value(1));
+        mvc.perform(post("/api/receptionniste/ticket/payer/{id}", ticketId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isConflict());
+        mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paiement.replace("1500", "3000").replace("fe77eb3734ee", "fe77eb3734ef")))
+                .andExpect(status().isConflict());
+        mvc.perform(post(facturePath + "/paiements/" + reglementId + "/annuler").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Erreur de saisie\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(4000))
+                .andExpect(jsonPath("$.paiements[0].motifAnnulation").value("Erreur de saisie"));
+        mvc.perform(get("/api/receptionniste/payement/somme").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").value(0.0));
+        mvc.perform(get(graphiqueCaisse).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[13].montant").value(0.0));
+
+        TypeAnalyse type = new TypeAnalyse();
+        type.setNom("Hémogramme (démonstration)");
+        type.setPrix(1200);
+        type = typesAnalyses.save(type);
+        String referencesPath = "/api/laboratoire/types/" + type.getId() + "/references";
+        String reference = """
+                {"parametre":"Hémoglobine","unite":"unité fictive","contexte":"Méthode A","typeReference":"QUANTITATIVE",
+                 "borneBasse":"8","borneHaute":"12","critiqueBasse":"5,2","source":"Procédure de test V1"}
+                """.strip();
+        mvc.perform(get(referencesPath + "/modele").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(header().exists(HttpHeaders.CONTENT_DISPOSITION));
+        String ligneCsv = "Hémoglobine;QUANTITATIVE;unité fictive;Méthode A;8;12;5,2;;;;Procédure de test V1";
+        mvc.perform(multipart(referencesPath + "/imports").file(csv(ligneCsv.replace(";8;12;", ";12;8;")))
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(
+                        org.hamcrest.Matchers.startsWith("Ligne 2")));
+        mvc.perform(multipart(referencesPath + "/imports").file(csv(ligneCsv + "\r\n" + ligneCsv))
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isBadRequest());
+        String apercu = mvc.perform(multipart(referencesPath + "/imports").file(csv(ligneCsv))
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].critiqueBasse").value("5.2"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        mvc.perform(get(referencesPath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(put(referencesPath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(apercu))
+                .andExpect(status().isOk());
+        mvc.perform(get(referencesPath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].contexte").value("Méthode A"));
+        int consultationId = json.readTree(creee).get("id").asInt();
+        String demandes = "/api/laboratoire/demandes";
+        String contenu = mvc.perform(post(demandes).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("consultationId", consultationId, "typeId", type.getId()))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.etape").value("DEMANDEE"))
+                .andReturn().getResponse().getContentAsString();
+        int analyseId = json.readTree(contenu).get("id").asInt();
+        String demande = demandes + "/" + analyseId;
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isConflict());
+        mvc.perform(post(demande + "/prelever").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"F-1\",\"nature\":\"Spécimen de démonstration\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("PRELEVEE"));
+        mvc.perform(post(demande + "/reception").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"accepte\":false,\"motif\":\"Étiquette illisible\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("DEMANDEE"))
+                .andExpect(jsonPath("$.journal[1].action").value("REFUS_ECHANTILLON"));
+        mvc.perform(post(demande + "/prelever").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"F-2\",\"nature\":\"Spécimen de démonstration\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post(demande + "/saisir").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"texte\":\"Valeur\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post(demande + "/reception").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"accepte\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.recuLe").isNotEmpty());
+        String mesures = """
+                                {"mesures":[
+                                  {"reference":%s,"valeur":"5,2","commentaire":"Commentaire fictif"},
+                                  {"reference":{"parametre":"Paramètre B","norme":"Attendu fictif"},"valeur":"Valeur libre"}
+                                ]}
+                                """.formatted(reference);
+        mvc.perform(post(demande + "/classer").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(mesures))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].classement").value("CRITIQUE_BAS"));
+        mvc.perform(get(demande).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mesures").isEmpty());
+        String saisie = mvc.perform(post(demande + "/saisir").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(mesures))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("A_VALIDER"))
+                .andExpect(jsonPath("$.mesures[0].classement").value("CRITIQUE_BAS"))
+                .andExpect(jsonPath("$.mesures[1].classement").value("NON_CLASSE"))
+                .andReturn().getResponse().getContentAsString();
+        String saisiLe = json.readTree(saisie).get("saisiLe").asText();
+        mvc.perform(post(demande + "/retour").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("saisiLe", saisiLe, "motif", "Vérifier la transcription"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("PRELEVEE"));
+        String deuxiemeSaisie = mvc.perform(post(demande + "/saisir").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(mesures))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String nouvelleSaisie = json.readTree(deuxiemeSaisie).get("saisiLe").asText();
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("saisiLe", saisiLe, "communication", "Appel fictif"))))
+                .andExpect(status().isConflict());
+        mvc.perform(put(referencesPath).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("[]"))
+                .andExpect(status().isOk());
+        mvc.perform(get(demande).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mesures[0].reference.contexte").value("Méthode A"));
+        mvc.perform(get("/api/tableau-de-bord/laboratoire").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.A_VALIDER").value(1));
+        org.junit.jupiter.api.Assertions.assertEquals(0, resultatsExamen.count());
+        mvc.perform(get("/api/patient/Resultat_Analyse/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("saisiLe", nouvelleSaisie))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                                Map.of("saisiLe", nouvelleSaisie, "communication", "Appel fictif au demandeur, contact confirmé"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("VALIDEE"))
+                .andExpect(jsonPath("$.versionRapport").value(1));
+        String suivis = "/api/laboratoire/suivis-critiques";
+        String ouvert = mvc.perform(get(suivis).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].revision").value(1))
+                .andExpect(jsonPath("$[0].contacts").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String contacts = suivis + "/" + json.readTree(ouvert).get(0).get("id").asLong() + "/contacts";
+        String manque = """
+                {"reference":"b8913d4d-064a-43a6-8081-42538fd79390","canal":"TELEPHONE",
+                 "destinataire":"Demandeur fictif","issue":"SANS_REPONSE"}
+                """;
+        for (int essai = 0; essai < 2; essai++) {
+            mvc.perform(post(contacts).header(HttpHeaders.AUTHORIZATION, admin)
+                            .contentType(MediaType.APPLICATION_JSON).content(manque))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.contacts.length()").value(1))
+                    .andExpect(jsonPath("$.confirmeLe").isEmpty());
+        }
+        mvc.perform(get(suivis + "/total").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").value(1));
+        String confirmation = manque.replace("42538fd79390", "42538fd79391").replace("SANS_REPONSE", "RECEPTION_CONFIRMEE");
+        mvc.perform(post(contacts).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(confirmation))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.contacts.length()").value(2))
+                .andExpect(jsonPath("$.confirmeLe").isNotEmpty());
+        mvc.perform(get(suivis).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(post(contacts).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(manque.replace("42538fd79390", "42538fd79392")))
+                .andExpect(status().isConflict());
+        org.junit.jupiter.api.Assertions.assertEquals(2, resultatsExamen.count());
+        var resultat = resultatsExamen.findAll().stream()
+                .filter(mesure -> mesure.getNomExamen().equals("Hémogramme (démonstration) · Hémoglobine")).findFirst().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals("5,2", resultat.getResultat());
+        org.junit.jupiter.api.Assertions.assertEquals("unité fictive", resultat.getUnite());
+        org.junit.jupiter.api.Assertions.assertEquals("8 à 12", resultat.getNorme());
+        org.junit.jupiter.api.Assertions.assertEquals("Méthode A", resultat.getContexteReference());
+        org.junit.jupiter.api.Assertions.assertEquals("Commentaire fictif", resultat.getCommentaire());
+        mvc.perform(post(demande + "/saisir").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(mesures))
+                .andExpect(status().isConflict());
+        var rectification = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(mesures.replace("\"valeur\":\"5,2\"", "\"valeur\":\"8\""));
+        rectification.put("revision", 1);
+        rectification.put("motif", "Rectification fictive");
+        mvc.perform(post(demande + "/rectifier").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(rectification)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.versionRapport").value(2));
+        mvc.perform(get(demande + "/rapports/1").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rapport.mesures[0].valeur").value("5,2"))
+                .andExpect(jsonPath("$.rapport.mesures[0].classement").value("CRITIQUE_BAS"))
+                .andExpect(jsonPath("$.rapport.codeEchantillon").value("F-2"))
+                .andExpect(jsonPath("$.versionActive").value(2));
+        mvc.perform(get(demande + "/rapports/2").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rapport.mesures[0].classement").value("DANS_REFERENCE"));
+        mvc.perform(get(suivis).param("historique", "true").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].versionActive").value(false))
+                .andExpect(jsonPath("$[0].contacts.length()").value(2));
+        var publies = resultatsExamen.trouverResultatsPourPatient(patient.getId());
+        org.junit.jupiter.api.Assertions.assertEquals(2, publies.size());
+        org.junit.jupiter.api.Assertions.assertTrue(publies.stream().allMatch(ligne -> ligne.getVersionRapport() == 2));
+        mvc.perform(get("/api/patient/Resultat_Analyse/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].versionRapport").value(2))
+                .andExpect(jsonPath("$[1].versionRapport").value(2))
+                .andExpect(jsonPath("$[2]").doesNotExist());
+        mvc.perform(get("/api/tableau-de-bord/laboratoire").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.A_VALIDER").value(0))
+                .andExpect(jsonPath("$.VALIDEE").value(1));
+        mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].analyseId").value(analyseId))
+                .andExpect(jsonPath("$[0].resultat").doesNotExist());
+        for (int tentative = 0; tentative < 2; tentative++) {
+            mvc.perform(post(facturePath + "/analyses/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(5200));
+        }
+        mvc.perform(post("/api/receptionniste/analyse/payer/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isConflict());
+
+        String ordonnances = "/api/medecin/prescriptions";
+        String ordonnance = mvc.perform(post(ordonnances + "/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "patient", Map.of("id", patient.getId()), "commentaire", "Ordonnance de démonstration, sans usage clinique"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patient.id").value(patient.getId().intValue()))
+                .andReturn().getResponse().getContentAsString();
+        int ordonnanceId = json.readTree(ordonnance).get("id").asInt();
+        String produit = "Paracétamol (exemple fictif)";
+        String lignePrescrite = mvc.perform(post("/api/medecin/prescriptionDetail/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "prescription", Map.of("id", ordonnanceId), "nomMedicament", produit,
+                                "dosage", "Donnée de simulation", "instructions", "Délivrance fictive"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nomMedicament").value(produit))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get("/api/medecin/prescriptionDetail/prescription/" + ordonnanceId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].instructions").value("Délivrance fictive"));
+        String stock = mvc.perform(post("/api/pharmacie/lots").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("produit", produit,
+                                "presentation", "Boîte de démonstration", "numeroLot", "DEMO-PARA-01", "quantite", 12,
+                                "peremption", java.time.LocalDate.now().plusYears(1).toString()))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String pharmacie = "/api/pharmacie/ordonnances/" + ordonnanceId;
+        mvc.perform(get(pharmacie).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lignes[0].produit").value(produit));
+        mvc.perform(post(pharmacie + "/delivrances").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "detailId", json.readTree(lignePrescrite).get("id").asInt(), "lotId", json.readTree(stock).get("id").asLong(),
+                                "quantite", 1, "quantiteAutorisee", 1, "reference", java.util.UUID.randomUUID().toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lignes[0].remise").value(1));
+        mvc.perform(get("/api/pharmacie/lots").param("recherche", produit).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].disponible").value(11));
+        mvc.perform(get("/api/patient/Prescription/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(ordonnanceId));
+        String jour = java.time.LocalDate.now().plusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        String creneau = mvc.perform(post("/api/medecin/EmploisDuTemps/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                                Map.of("jour", jour, "heureDebut", "09:00:00", "heureFin", "12:00:00"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("Disponible"))
+                .andReturn().getResponse().getContentAsString();
+        String rendezVous = mvc.perform(post("/api/patient/rendezvous/demander").header(HttpHeaders.AUTHORIZATION, portail)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "emploiDuTempsId", json.readTree(creneau).get("id").asLong(), "description", "Consultation de suivi",
+                                "heureDebut", "09:30:00", "heureFin", "10:00:00"))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.statut").value("En attente"))
+                .andReturn().getResponse().getContentAsString();
+        long rendezVousId = json.readTree(rendezVous).get("id").asLong();
+        mvc.perform(put("/api/medecin/rendezvous/valider/" + rendezVousId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("Valider"));
+        mvc.perform(get("/api/patient/rendezvous/mes-rendezvous").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value((int) rendezVousId));
+    }
+
+    @Test
+    void delivrerParLotSansDepasserLeSoldeEtCorrigerLeStock() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        Patient patient = new Patient();
+        patient.setNom("Patient démo pharmacie");
+        patient = patients.save(patient);
+        String produit = "Produit fictif";
+        String prescription = mvc.perform(post("/api/medecin/prescriptions/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("patient", Map.of("id", patient.getId()),
+                                "prescriptionDetails", java.util.List.of(Map.of("nomMedicament", produit))))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var ordonnance = json.readTree(prescription);
+        String path = "/api/pharmacie/ordonnances/" + ordonnance.get("id").asInt();
+        int ligne = ordonnance.get("prescriptionDetails").get(0).get("id").asInt();
+        String lots = "/api/pharmacie/lots";
+        var reception = new java.util.HashMap<String, Object>(Map.of("produit", produit, "presentation", "Boîte fictive",
+                "numeroLot", "LOT-TEST", "peremption", java.time.LocalDate.now().plusYears(1).toString(), "quantite", 10));
+        String nouveauLot = mvc.perform(post(lots).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(reception)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.disponible").value(10))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post(lots).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(reception)))
+                .andExpect(status().isConflict());
+        reception.put("numeroLot", "LOT-EXPIRE");
+        reception.put("peremption", java.time.LocalDate.now().minusDays(2).toString());
+        mvc.perform(post(lots).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(reception)))
+                .andExpect(status().isBadRequest());
+
+        long lotId = json.readTree(nouveauLot).get("id").asLong();
+        var remise = new java.util.HashMap<String, Object>(Map.of("detailId", ligne, "lotId", lotId, "quantite", 3,
+                "quantiteAutorisee", 5, "reference", java.util.UUID.randomUUID().toString()));
+        String operation = path + "/delivrances";
+        mvc.perform(post(operation).header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("detailId", ligne, "lotId", lotId, "quantite", 11,
+                                "quantiteAutorisee", 11, "reference", java.util.UUID.randomUUID().toString()))))
+                .andExpect(status().isConflict());
+        String resultat = mvc.perform(post(operation).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(remise)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lignes[0].remise").value(3))
+                .andReturn().getResponse().getContentAsString();
+        long mouvement = json.readTree(resultat).get("lignes").get(0).get("mouvements").get(0).get("id").asLong();
+        mvc.perform(post(operation).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(remise)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lignes[0].mouvements.length()").value(1));
+        remise.put("reference", java.util.UUID.randomUUID().toString());
+        mvc.perform(post(operation).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(remise)))
+                .andExpect(status().isConflict());
+        mvc.perform(get(lots).param("recherche", produit).param("disponible", "true").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].disponible").value(7));
+
+        for (int tentative = 0; tentative < 2; tentative++) {
+            mvc.perform(post(operation + "/" + mouvement + "/annuler").header(HttpHeaders.AUTHORIZATION, admin)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Erreur de saisie\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.lignes[0].remise").value(0))
+                    .andExpect(jsonPath("$.lignes[0].mouvements[0].motifAnnulation").value("Erreur de saisie"));
+        }
+        mvc.perform(get(lots).param("recherche", produit).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].disponible").value(10));
+    }
 
     @Test
     void staffPermissionsApplyToExistingSessionsAndAdminCanManageThem() throws Exception {
@@ -61,6 +488,17 @@ class SamakeApplicationTests {
         mvc.perform(get("/api/receptionniste/ticket/afficherTous")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/receptionniste/ticket/afficherTous").header(HttpHeaders.AUTHORIZATION, staff))
                 .andExpect(status().isOk());
+        mvc.perform(get("/api/receptionniste/ticket/patients").header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/triage/tickets/1").header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/caisse/tickets").header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/pharmacie/lots").header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/laboratoire/types/1/references/imports").file(csv("ligne de test"))
+                        .header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/receptionniste/ticket/Creer").header(HttpHeaders.AUTHORIZATION, staff)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
@@ -72,12 +510,31 @@ class SamakeApplicationTests {
                 .andExpect(status().isForbidden());
         mvc.perform(account(HttpMethod.PUT, edit, admin, departementId, roleId).param("permissions", "[\"ROLE_ADMIN\"]"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(account(HttpMethod.PUT, edit, admin, departementId, roleId).param("permissions", "[]"))
+        String droits = "/api/admin/permissions/comptes/" + staffId;
+        mvc.perform(put(droits).header(HttpHeaders.AUTHORIZATION, staff)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"permissions\":[\"CAISSE.READ\"]}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(droits).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(droits).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"permissions\":[\"ROLE_ADMIN\"]}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(droits).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"permissions\":[]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.permissions").isEmpty())
+                .andExpect(jsonPath("$.permissionsPersonnalisees").value(true));
+        mvc.perform(account(HttpMethod.PUT, edit, admin, departementId, roleId))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.permissions").isEmpty());
         mvc.perform(get("/api/auth/permissions").header(HttpHeaders.AUTHORIZATION, staff))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.permissions").isEmpty());
         mvc.perform(get("/api/receptionniste/ticket/afficherTous").header(HttpHeaders.AUTHORIZATION, staff))
                 .andExpect(status().isForbidden());
+        mvc.perform(put(droits).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"permissions\":null}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.permissionsPersonnalisees").value(false));
+        mvc.perform(get("/api/receptionniste/ticket/afficherTous").header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isOk());
     }
 
     private String login(String email, String password) throws Exception {
@@ -86,6 +543,11 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.token").isString())
                 .andReturn().getResponse().getContentAsString();
         return "Bearer " + json.readTree(response).get("token").asText();
+    }
+
+    private MockMultipartFile csv(String lignes) {
+        String contenu = "\uFEFF" + ImportReferencesLaboratoire.ENTETE + "\r\n" + lignes;
+        return new MockMultipartFile("fichier", "references.csv", "text/csv", contenu.getBytes(StandardCharsets.UTF_8));
     }
 
     private MockMultipartHttpServletRequestBuilder account(HttpMethod method, String path, String admin,

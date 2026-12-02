@@ -9,7 +9,7 @@ import java.util.Date;
 
 @Data
 @Entity
-public class PrescriptionDetail {
+public class PrescriptionDetail extends StructureEntity  {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

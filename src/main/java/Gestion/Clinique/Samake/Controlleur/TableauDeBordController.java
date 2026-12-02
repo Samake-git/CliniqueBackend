@@ -1,0 +1,65 @@
+package Gestion.Clinique.Samake.Controlleur;
+
+import Gestion.Clinique.Samake.Model.Analyse.Etape;
+import Gestion.Clinique.Samake.Repository.AnalyseRepository;
+import Gestion.Clinique.Samake.Repository.PaiementRepository;
+import Gestion.Clinique.Samake.Repository.ReglementFactureRepository;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Date;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/tableau-de-bord")
+@Transactional(readOnly = true)
+public class TableauDeBordController {
+    private static final ZoneId BAMAKO = ZoneId.of("Africa/Bamako");
+    private static final int JOURS_CAISSE = 14;
+    private final AnalyseRepository analyses;
+    private final PaiementRepository paiements;
+    private final ReglementFactureRepository reglements;
+
+    public TableauDeBordController(AnalyseRepository analyses, PaiementRepository paiements,
+                                   ReglementFactureRepository reglements) {
+        this.analyses = analyses;
+        this.paiements = paiements;
+        this.reglements = reglements;
+    }
+
+    @GetMapping("/laboratoire")
+    public Map<Etape, Long> laboratoire() {
+        EnumMap<Etape, Long> totaux = new EnumMap<>(Etape.class);
+        for (Etape etape : Etape.values()) totaux.put(etape, 0L);
+        analyses.compterParEtape().forEach(ligne -> totaux.put(ligne.getEtape(), ligne.getTotal()));
+        return totaux;
+    }
+
+    @GetMapping("/caisse")
+    public List<JourCaisse> caisse() {
+        LocalDate dernierJour = LocalDate.now(BAMAKO);
+        LocalDate premierJour = dernierJour.minusDays(JOURS_CAISSE - 1);
+        Instant debut = premierJour.atStartOfDay(BAMAKO).toInstant();
+        Instant fin = dernierJour.plusDays(1).atStartOfDay(BAMAKO).toInstant();
+        Map<LocalDate, Double> totaux = new LinkedHashMap<>();
+        premierJour.datesUntil(dernierJour.plusDays(1)).forEach(jour -> totaux.put(jour, 0.0));
+        paiements.findByEstPayeTrueAndEstAnnuleFalseAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(
+                        Date.from(debut), Date.from(fin))
+                .forEach(p -> totaux.merge(p.getDatePaiement().toInstant().atZone(BAMAKO).toLocalDate(),
+                        (double) p.getMontant(), Double::sum));
+        reglements.findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(debut, fin)
+                .forEach(p -> totaux.merge(p.getDatePaiement().atZone(BAMAKO).toLocalDate(),
+                        (double) p.getMontant(), Double::sum));
+        return totaux.entrySet().stream().map(jour -> new JourCaisse(jour.getKey(), jour.getValue())).toList();
+    }
+
+    public record JourCaisse(LocalDate date, double montant) {}
+}
