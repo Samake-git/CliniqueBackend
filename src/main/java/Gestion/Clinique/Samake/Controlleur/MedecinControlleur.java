@@ -153,11 +153,12 @@ public class MedecinControlleur {
     // Ajouter une consultation
     @PostMapping("/Consultation/ajouter")
     public ResponseEntity<Consultation> addConsultation(@RequestBody ConsultationRequest request) throws Exception {
-        Long patientId = request.getPatient().getId();  // Récupérer l'ID du patient
+        Long patientId = request.getPatient() == null ? null : request.getPatient().getId();
 
         // Ajouter la consultation avec les valeurs fournies dans la requête
         Consultation consultation = consultationService.ajouterConsultation(
                 patientId,
+                request.getTicketId(),
                 request.getDescription(),
                 request.getNote()
         );

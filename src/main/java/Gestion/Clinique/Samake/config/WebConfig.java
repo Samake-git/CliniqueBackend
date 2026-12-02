@@ -9,6 +9,18 @@ import java.util.Arrays;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
+    @org.springframework.beans.factory.annotation.Autowired
+    private ModuleInterceptor modules;
+
+    @Override
+    public void addInterceptors(org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
+        var persistence = new org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor();
+        persistence.setEntityManagerFactory(entityManagerFactory);
+        registry.addWebRequestInterceptor(persistence).excludePathPatterns("/api/auth/login");
+        registry.addInterceptor(modules);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    private jakarta.persistence.EntityManagerFactory entityManagerFactory;
     private final String[] origins;
 
     public WebConfig(@Value("${KENEYASO_CORS_ORIGINS:http://localhost:4200,http://localhost:4300}") String origins) {

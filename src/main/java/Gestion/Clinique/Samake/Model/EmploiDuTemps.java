@@ -9,7 +9,7 @@ import java.time.LocalTime;
 
 @Data
 @Entity
-public class EmploiDuTemps {
+public class EmploiDuTemps extends StructureEntity  {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

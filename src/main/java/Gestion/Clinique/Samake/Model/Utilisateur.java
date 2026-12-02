@@ -24,10 +24,16 @@ import java.util.Set;
 @Inheritance(strategy = InheritanceType.JOINED)
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public class Utilisateur implements UserDetails {
+public class Utilisateur extends StructureEntity implements UserDetails {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "structure_id")
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Structure structure;
     private String nom;
     private String prenom;
     @Column(unique = true)

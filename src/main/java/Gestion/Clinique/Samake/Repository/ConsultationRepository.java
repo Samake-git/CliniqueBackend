@@ -13,4 +13,5 @@ import java.util.List;
 public interface ConsultationRepository extends JpaRepository<Consultation, Integer> {
     // Méthode pour récupérer les consultations par patient
     List<Consultation> findByPatient(Patient patient);
+    boolean existsByTicket_Id(Long ticketId);
 }

@@ -32,6 +32,7 @@ public class ReqRep {
     private String password;
     private RoleType roleType;
     private List<String> permissions;
+    private List<String> modules;
     private Utilisateur utilisateur;
     private List<Utilisateur> utilisateursList;
     private FileInfo photos;

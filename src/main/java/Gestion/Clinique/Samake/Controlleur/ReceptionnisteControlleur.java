@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.DTO.PatientAccueil;
+import Gestion.Clinique.Samake.DTO.TicketRequest;
 import Gestion.Clinique.Samake.Model.MotifConsultation;
 import Gestion.Clinique.Samake.Model.Ticket;
 import Gestion.Clinique.Samake.Service.*;
@@ -7,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
 import java.util.List;
@@ -39,6 +42,11 @@ public class ReceptionnisteControlleur {
         return ticketService.getAllTickets();
     }
 
+    @GetMapping("/ticket/patients")
+    public List<PatientAccueil> rechercherPatients(@RequestParam(defaultValue = "") String recherche) {
+        return ticketService.rechercherPatients(recherche);
+    }
+
     // Endpoint pour récupérer un ticket par ID
     @GetMapping("/ticket/afficher/{id}")
     public ResponseEntity<Ticket> getTicketById(@PathVariable Long id) {
@@ -52,10 +60,12 @@ public class ReceptionnisteControlleur {
 
     // Endpoint pour créer un nouveau ticket
     @PostMapping("/ticket/Creer")
-    public ResponseEntity<?> ajouterTicket(@RequestBody Ticket ticket) {
+    public ResponseEntity<?> ajouterTicket(@RequestBody TicketRequest ticket) {
         try {
             Ticket nouveauTicket = ticketService.ajouterTicket(ticket);
             return ResponseEntity.status(HttpStatus.CREATED).body(nouveauTicket);
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
         }
@@ -67,16 +77,20 @@ public class ReceptionnisteControlleur {
         try {
             ticketService.supprimerTicket(id);
             return ResponseEntity.ok("Le ticket a été supprimé avec succès.");
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }
     }
     // Endpoint pour modifier un ticket
     @PutMapping("/ticket/modifier/{id}")
-    public ResponseEntity<?> modifierTicket(@PathVariable Long id, @RequestBody Ticket ticketDetails) { // Changez int en Long
+    public ResponseEntity<?> modifierTicket(@PathVariable Long id, @RequestBody TicketRequest ticketDetails) {
         try {
             Ticket ticketModifie = ticketService.modifierTicket(id, ticketDetails);
             return ResponseEntity.ok(ticketModifie);
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }

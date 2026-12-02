@@ -1,6 +1,8 @@
 package Gestion.Clinique.Samake.Model;
 
 
+import Gestion.Clinique.Samake.DTO.PatientAccueil;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.util.Date;
@@ -9,7 +11,7 @@ import java.util.Date;
 
 @Data
 @Entity
-public class Ticket {
+public class Ticket extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -22,6 +24,15 @@ public class Ticket {
     private String etat; // "En attente", "Pris en charge", "Traité"
     private boolean estPaye;
     private Date datePaiement;
+
+    @JsonIgnore
+    @ManyToOne
+    @JoinColumn(name = "patient_id")
+    private Patient patient;
+
+    public PatientAccueil getPatientAccueil() {
+        return patient == null ? null : new PatientAccueil(patient.getId(), patient.getNom(), patient.getPrenom(), tel);
+    }
 
     @ManyToOne
     @JoinColumn(name = "motif_consultation_id", nullable = false)

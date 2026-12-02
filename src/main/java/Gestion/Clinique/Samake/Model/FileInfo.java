@@ -12,7 +12,7 @@ import lombok.*;
 @Setter
 @ToString
 @Entity
-public class FileInfo {
+public class FileInfo extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

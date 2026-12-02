@@ -6,7 +6,7 @@ import lombok.Data;
 
 @Data
 @Entity
-public class CategorieAnalyse {
+public class CategorieAnalyse extends StructureEntity  {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

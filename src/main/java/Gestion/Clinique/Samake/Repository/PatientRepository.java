@@ -2,10 +2,25 @@ package Gestion.Clinique.Samake.Repository;
 
 
 import Gestion.Clinique.Samake.Model.Patient;
+import Gestion.Clinique.Samake.DTO.PatientAccueil;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface PatientRepository extends JpaRepository<Patient, Long> {
     Optional<Patient> findByEmail(String Email);
+
+    @Query("""
+            select new Gestion.Clinique.Samake.DTO.PatientAccueil(p.id, p.nom, p.prenom, p.phone)
+            from Patient p
+            where (p.status is null or p.status <> Gestion.Clinique.Samake.Model.StatusCompte.DESACTIVE)
+              and (locate(:terme, lower(concat(coalesce(p.nom, ''), ' ', coalesce(p.prenom, '')))) > 0
+                or locate(:terme, lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, '')))) > 0
+                or locate(:terme, coalesce(p.phone, '')) > 0)
+            order by p.nom, p.prenom, p.id
+            """)
+    List<PatientAccueil> rechercherPourAccueil(String terme, Pageable page);
 }

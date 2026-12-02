@@ -24,16 +24,28 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtile jwtUtile;
     private final UtilisateurService utilisateurService;
+    private final PlatformIdentity plateforme;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
+        StructureContext.clear();
+        try {
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
             authenticate(authHeader.substring(7), request);
         }
-        filterChain.doFilter(request, response);
+        var current = SecurityContextHolder.getContext().getAuthentication();
+        if (current != null && current.isAuthenticated()
+                && current.getPrincipal() instanceof Gestion.Clinique.Samake.Model.Utilisateur user
+                && user.getTenantId() != null && user.getTenantId() > 0) {
+            StructureContext.set(user.getTenantId());
+        }
+            filterChain.doFilter(request, response);
+        } finally {
+            StructureContext.clear();
+        }
     }
 
     private void authenticate(String jwtToken, HttpServletRequest request) {
@@ -43,7 +55,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 return;
             }
 
-            UserDetails userDetails = utilisateurService.loadUserByUsername(userEmail);
+            UserDetails userDetails = userEmail.startsWith("plateforme:") ? plateforme.resolve(userEmail)
+                : utilisateurService.loadUserByUsername(userEmail);
+            if (userDetails == null) return;
             if (!userDetails.isEnabled() || !jwtUtile.isTokenValid(jwtToken, userDetails)) {
                 return;
             }

@@ -1,17 +1,20 @@
 package Gestion.Clinique.Samake.Model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonManagedReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.time.Instant;
 import java.util.List;
 
 
 @Data
 @Entity
-public class Analyse {
+public class Analyse extends StructureEntity  {
+    public enum Etape { DEMANDEE, PRELEVEE, A_VALIDER, VALIDEE, ANNULEE }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -21,6 +24,67 @@ public class Analyse {
     private Date dateAnalyse;
     private boolean estPaye;
     private String etat;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "consultation_id")
+    private Consultation consultation;
+    @Enumerated(EnumType.STRING)
+    private Etape etape;
+    @JsonIgnore
+    private Instant preleveLe;
+    @JsonIgnore
+    private Long prelevePar;
+    @JsonIgnore
+    @Column(length = 60)
+    private String codeEchantillon;
+    @JsonIgnore
+    @Column(length = 120)
+    private String natureEchantillon;
+    @JsonIgnore
+    private Instant recuLe;
+    @JsonIgnore
+    private Long recuPar;
+    @JsonIgnore
+    private Integer versionRapport;
+    @JsonIgnore
+    @ElementCollection
+    @CollectionTable(name = "analyse_evenement", joinColumns = @JoinColumn(name = "analyse_id"))
+    @OrderColumn(name = "position")
+    private List<EvenementLaboratoire> journal = new ArrayList<>();
+    @JsonIgnore
+    @Column(length = 2000)
+    private String brouillonResultat;
+    @JsonIgnore
+    @ElementCollection
+    @CollectionTable(name = "analyse_mesure", joinColumns = @JoinColumn(name = "analyse_id"))
+    @OrderColumn(name = "position")
+    private List<MesureLaboratoire> mesures = new ArrayList<>();
+    @JsonIgnore
+    private Instant saisiLe;
+    @JsonIgnore
+    @Column(length = 40)
+    private String saisieHorodatageExact;
+
+    public Instant getSaisiLe() {
+        return saisieHorodatageExact == null ? saisiLe : Instant.parse(saisieHorodatageExact);
+    }
+
+    public void setSaisiLe(Instant instant) {
+        saisiLe = instant;
+        saisieHorodatageExact = instant == null ? null : instant.toString();
+    }
+    @JsonIgnore
+    private Long saisiPar;
+    @JsonIgnore
+    private Instant termineLe;
+    @JsonIgnore
+    private Long terminePar;
+    @JsonIgnore
+    @Column(length = 300)
+    private String motifAnnulation;
+    @JsonIgnore
+    private Long tarifVisite;
 
     @ManyToOne
     @JoinColumn(name = "type_analyse_id", nullable = false)

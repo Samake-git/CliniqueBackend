@@ -9,7 +9,7 @@ import java.util.List;
 
 @Data
 @Entity
-public class Prescription {
+public class Prescription extends StructureEntity  {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

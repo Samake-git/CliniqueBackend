@@ -35,6 +35,7 @@ public class JwtUtile {
 
     public String generateToken(UserDetails userDetails){
         return Jwts.builder()
+                .claim("structure", ((Gestion.Clinique.Samake.Model.Utilisateur) userDetails).getTenantId())
                 .setSubject(userDetails.getUsername())
                 .setIssuedAt(new Date(System.currentTimeMillis()))
                 .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
@@ -76,7 +77,9 @@ public class JwtUtile {
 
     public  boolean isTokenValid(String token, UserDetails userDetails){
         final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+        Number structure = getClaimsFromToken(token).get("structure", Number.class);
+        return structure != null && structure.longValue() == ((Gestion.Clinique.Samake.Model.Utilisateur) userDetails).getTenantId()
+                && username.equals(userDetails.getUsername()) && !isTokenExpired(token);
     }
 
     public  boolean isTokenExpired(String token){
