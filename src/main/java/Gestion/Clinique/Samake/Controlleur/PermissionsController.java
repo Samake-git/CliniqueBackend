@@ -41,6 +41,10 @@ public class PermissionsController {
         if (droits != null && droits.stream().anyMatch(code -> code == null || Permission.fromCode(code).isEmpty())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Permission inconnue.");
         }
+        if (droits != null && droits.stream().map(Permission::fromCode)
+                .anyMatch(p -> p.isPresent() && Permission.interditPourRole(p.get(), role))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un réceptionniste ne peut pas annuler un encaissement.");
+        }
         compte.appliquerPermissions(droits);
         return new DroitsCompte(compte.permissionsEffectives(), compte.hasPermissionsPersonnalisees());
     }

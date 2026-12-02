@@ -25,6 +25,14 @@ public enum Permission {
         return Arrays.stream(values()).filter(permission -> permission.code().equals(code)).findFirst();
     }
 
+    /**
+     * Droits qu'un rôle ne peut jamais recevoir, même par personnalisation :
+     * le réceptionniste encaisse mais n'annule pas un encaissement (CAISSE.UPDATE).
+     */
+    public static boolean interditPourRole(Permission permission, String role) {
+        return permission == CAISSE_UPDATE && "RECEPTIONNISTE".equals(role);
+    }
+
     public static Set<Permission> defaultsForRole(String role) {
         if (role == null) {
             return Set.of();
@@ -33,7 +41,7 @@ public enum Permission {
             case "ADMIN" -> EnumSet.allOf(Permission.class);
             case "RECEPTIONNISTE" -> EnumSet.of(
                     ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
-                    PATIENTS_READ, CAISSE_READ, CAISSE_CREATE, CAISSE_UPDATE);
+                    PATIENTS_READ, CAISSE_READ, CAISSE_CREATE);
             case "MEDECIN" -> EnumSet.of(
                     ACCUEIL_READ, ACCUEIL_UPDATE,
                     TRIAGE_READ,

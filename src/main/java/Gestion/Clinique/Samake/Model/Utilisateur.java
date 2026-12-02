@@ -93,7 +93,7 @@ public class Utilisateur extends StructureEntity implements UserDetails {
         }
         if (hasPermissionsPersonnalisees()) {
             return droitsEnregistres.stream()
-                    .filter(code -> Permission.fromCode(code).isPresent())
+                    .filter(code -> Permission.fromCode(code).filter(p -> !Permission.interditPourRole(p, nomRole)).isPresent())
                     .sorted()
                     .toList();
         }

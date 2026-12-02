@@ -98,6 +98,8 @@ public class FacturationService {
     @Transactional
     public VueFacture ajouterAnalyse(Long ticketId, int analyseId) {
         Facture facture = facturePourModification(ticketId);
+        // Comme les autres actes : aucune analyse ne s'ajoute après le premier encaissement.
+        verifierModificationLignes(facture);
         if (facture.getLignes().stream().anyMatch(ligne -> Integer.valueOf(analyseId).equals(ligne.analyseId()))) {
             return vue(facture);
         }
