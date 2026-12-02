@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import org.springframework.data.domain.Sort;
+import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.DTO.ResponseDTO;
 import Gestion.Clinique.Samake.DTO.UtilisateurAdminDTO;
@@ -202,6 +204,15 @@ public class AdminControlleur {
 
 
     // Endpoint pour ajouter Un Utilisateur
+
+    /** Annuaire du personnel paginé par la base. */
+    @GetMapping("/utilisateurs/page")
+    public PageResultat<UtilisateurAdminDTO> pagePersonnel(@RequestParam(defaultValue = "") String q,
+                                                         @RequestParam(defaultValue = "0") int page,
+                                                         @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(utilisateurRepository.rechercherPersonnel(PageResultat.motif(q),
+            PageResultat.demande(page, taille, Sort.by("nom", "prenom", "id"))).map(UtilisateurAdminDTO::new));
+    }
 
     @GetMapping("/utilisateurs/AfficherTous")
     public ResponseEntity<List<UtilisateurAdminDTO>> listUtilisateurs() {

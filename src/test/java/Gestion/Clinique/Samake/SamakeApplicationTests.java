@@ -437,6 +437,16 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var ordonnance = json.readTree(prescription);
         String path = "/api/pharmacie/ordonnances/" + ordonnance.get("id").asInt();
+        // Écran « Médicaments » : la ligne est rattachée à l'ordonnance passée en paramètre.
+        mvc.perform(post("/api/medecin/prescriptionDetail/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nomMedicament\":\"Sans ordonnance\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/medecin/prescriptionDetail/ajouter").param("prescriptionId", ordonnance.get("id").asText())
+                .header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nomMedicament\":\"Paracétamol fictif\",\"dosage\":\"500 mg\",\"heurePremierDose\":\"08:00\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.nomMedicament").value("Paracétamol fictif"));
+        mvc.perform(get("/api/medecin/prescriptionDetail/prescription/" + ordonnance.get("id").asInt())
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         int ligne = ordonnance.get("prescriptionDetails").get(0).get("id").asInt();
         String lots = "/api/pharmacie/lots";
         var reception = new java.util.HashMap<String, Object>(Map.of("produit", produit, "presentation", "Boîte fictive",

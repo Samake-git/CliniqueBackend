@@ -241,6 +241,14 @@ class AbonnementWorkflowTest {
         assertEquals("Traore", pagePatients.get("contenu").get(0).get("nom").asText());
         assertEquals(0, lire(mvc.perform(get("/api/medecin/patients/page").param("q", "100%_x").header("Authorization", admin)))
             .get("total").asLong(), "les caractères spéciaux sont pris littéralement");
+        JsonNode personnel = lire(mvc.perform(get("/api/admin/utilisateurs/page").header("Authorization", admin))
+            .andExpect(status().isOk()));
+        assertTrue(personnel.get("total").asLong() >= 1, "le compte administrateur figure dans l'annuaire");
+        assertEquals(0, lire(mvc.perform(get("/api/admin/utilisateurs/page").param("q", "awa")
+            .header("Authorization", admin))).get("total").asLong(), "les patients ne sont pas du personnel");
+        mvc.perform(get("/api/receptionniste/ticket/page").param("q", "awa").header("Authorization", admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("total").value(0));
+        mvc.perform(get("/api/medecin/Consultation/page").header("Authorization", admin)).andExpect(status().isForbidden());
         JsonNode login = lire(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
             .content("{\"email\":\"awa@example.test\",\"password\":\"password-patient-123\"}")).andExpect(status().isOk()));
         String patient = "Bearer " + login.get("token").asText();
@@ -260,6 +268,9 @@ class AbonnementWorkflowTest {
         assertEquals("Consultations", session.get("services").get(0).get("libelle").asText());
         mvc.perform(get("/api/patient/consultations/afficher").header("Authorization", patient)).andExpect(status().isOk());
         mvc.perform(get("/api/patient/session").header("Authorization", admin)).andExpect(status().isForbidden());
+        for (String liste : new String[] {"/api/medecin/Consultation/page", "/api/medecin/prescriptions/page"})
+            mvc.perform(get(liste).param("q", "traore").param("page", "-3").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("page").value(0)).andExpect(jsonPath("total").value(0));
     }
 
     private void payer(String admin, long factureId, String telephone) throws Exception {

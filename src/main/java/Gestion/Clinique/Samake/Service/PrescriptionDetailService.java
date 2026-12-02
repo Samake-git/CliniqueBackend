@@ -29,6 +29,9 @@ public class PrescriptionDetailService {
     // Créer un nouveau détail de prescription
     @Transactional
     public PrescriptionDetail createPrescriptionDetail(PrescriptionDetail prescriptionDetail) throws Exception {
+        if (prescriptionDetail.getPrescription() == null) {
+            throw new IllegalArgumentException("Indiquez la prescription à compléter.");
+        }
         // Vérifier si la prescription existe
         Optional<Prescription> prescriptionOpt = prescriptionRepository.findForUpdateById(prescriptionDetail.getPrescription().getId());
         if (!prescriptionOpt.isPresent()) {

@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import org.springframework.data.domain.Sort;
+import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.config.ModuleRequis;
 import Gestion.Clinique.Samake.Model.ModuleStructure;
@@ -69,6 +71,10 @@ public class MedecinControlleur {
 
     @Autowired
     private EmploiDuTempsService emploiDuTempsService;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.PrescriptionRepository prescriptionRepository;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.ConsultationRepository consultationRepository;
 
 
 
@@ -213,6 +219,14 @@ public class MedecinControlleur {
         }
     }
 
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
+    @GetMapping("/Consultation/page")
+    public PageResultat<Consultation> pageConsultation(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(consultationRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+    }
+
     // Afficher toutes les consultations
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Consultation/affichertous")
@@ -252,6 +266,14 @@ public class MedecinControlleur {
         }
     }
 
+
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
+    @GetMapping("/prescriptions/page")
+    public PageResultat<Prescription> pagePrescription(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(prescriptionRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+    }
 
     // Récupérer toutes les prescriptions
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
@@ -306,8 +328,15 @@ public class MedecinControlleur {
     // Créer un nouveau détail de prescription
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PostMapping(path = "/prescriptionDetail/ajouter")
-    public ResponseEntity<PrescriptionDetail> createPrescriptionDetail(@RequestBody PrescriptionDetail prescriptionDetail) {
+    public ResponseEntity<PrescriptionDetail> createPrescriptionDetail(@RequestBody PrescriptionDetail prescriptionDetail,
+                                                                       @RequestParam(required = false) Integer prescriptionId) {
         try {
+            // La référence vers l'ordonnance n'est pas lue dans le corps (@JsonBackReference) : elle passe en paramètre.
+            if (prescriptionId != null) {
+                Prescription ordonnance = new Prescription();
+                ordonnance.setId(prescriptionId);
+                prescriptionDetail.setPrescription(ordonnance);
+            }
             PrescriptionDetail createdDetail = prescriptionDetailService.createPrescriptionDetail(prescriptionDetail);
             return ResponseEntity.ok(createdDetail);
         } catch (IllegalArgumentException e) {

@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import org.springframework.data.domain.Sort;
+import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.ModuleRequis;
 import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.DTO.PatientAccueil;
@@ -37,7 +39,17 @@ public class ReceptionnisteControlleur {
     private AnalyseService analyseService;
     @Autowired
     private AdminService adminService;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.TicketRepository ticketRepository;
 
+
+    /** File d'accueil paginée par la base. */
+    @GetMapping("/ticket/page")
+    public PageResultat<Ticket> pageTicket(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(ticketRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+    }
 
     // Endpoint pour récupérer tous les tickets
     @GetMapping(path = "/ticket/afficherTous")

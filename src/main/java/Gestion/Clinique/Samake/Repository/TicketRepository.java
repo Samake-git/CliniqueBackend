@@ -1,6 +1,7 @@
 package Gestion.Clinique.Samake.Repository;
 
 
+import org.springframework.data.domain.Page;
 import Gestion.Clinique.Samake.Model.Ticket;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,4 +33,12 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
             order by t.id desc
             """)
     Slice<Ticket> rechercherPourCaisse(String terme, Long numero, Pageable page);
+
+    /** File d'accueil, une page à la fois, filtrée par patient, téléphone, motif saisi ou numéro de ticket. */
+    @Query("""
+        select t from Ticket t left join t.patient p where :motif = '%%'
+          or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(t.tel, ''), ' ',
+                          coalesce(t.description, ''), ' ', cast(t.id as string))) like :motif escape '\\'
+        """)
+    Page<Ticket> rechercher(String motif, Pageable page);
 }

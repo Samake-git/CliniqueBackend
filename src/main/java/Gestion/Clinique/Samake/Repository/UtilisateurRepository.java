@@ -2,6 +2,7 @@ package Gestion.Clinique.Samake.Repository;
 
 
 
+import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.Model.RoleType;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import org.springframework.data.domain.Page;
@@ -39,4 +40,13 @@ public interface UtilisateurRepository extends JpaRepository<Utilisateur, Long> 
     // Requête pour récupérer les utilisateurs avec le rôle PATIENT
     @Query("SELECT COUNT(u) FROM Utilisateur u WHERE u.roleType = :roleType")
     long countByRole(String roleType);
+
+    /** Comptes du personnel (patients exclus), une page à la fois, filtrés par nom, e-mail, rôle ou département. */
+    @Query("""
+        select u from Utilisateur u left join u.roleType r left join u.departement d
+        where type(u) <> Patient and (r is null or r.nom <> 'PATIENT') and (:motif = '%%'
+          or lower(concat(coalesce(u.prenom, ''), ' ', coalesce(u.nom, ''), ' ', coalesce(u.email, ''), ' ',
+                          coalesce(r.nom, ''), ' ', coalesce(d.nom, ''))) like :motif escape '\\')
+        """)
+    Page<Utilisateur> rechercherPersonnel(String motif, Pageable page);
 }
