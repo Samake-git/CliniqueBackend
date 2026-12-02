@@ -73,6 +73,16 @@ public class MedecinControlleur {
 
 
     @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
+    @GetMapping("/patients/page")
+    public Gestion.Clinique.Samake.DTO.PageResultat<Utilisateur> pagePatients(@RequestParam(defaultValue = "") String q,
+                                                                         @RequestParam(defaultValue = "0") int page,
+                                                                         @RequestParam(defaultValue = "25") int taille) {
+        return Gestion.Clinique.Samake.DTO.PageResultat.de(utilisateurRepository.rechercherPatients(
+            Gestion.Clinique.Samake.DTO.PageResultat.motif(q),
+            Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, org.springframework.data.domain.Sort.by("id").descending())));
+    }
+
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @GetMapping("/patients/afficherTous")
       public ResponseEntity<List<Utilisateur>> getAllPatientUsers() {
         List<Utilisateur> patients = adminService.listUtilisateursPatient();

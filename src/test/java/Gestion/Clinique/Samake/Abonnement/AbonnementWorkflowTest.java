@@ -234,6 +234,13 @@ class AbonnementWorkflowTest {
                 .param("email", "awa@example.test").param("sexe", "F").param("adresse", "Bamako")
                 .param("age", "30").param("poids", "60").param("ethenie", "-"))
             .andExpect(status().is2xxSuccessful());
+        JsonNode pagePatients = lire(mvc.perform(get("/api/medecin/patients/page").param("q", "AWA TRA").param("taille", "500")
+            .header("Authorization", admin)).andExpect(status().isOk()));
+        assertEquals(1, pagePatients.get("total").asLong());
+        assertEquals(100, pagePatients.get("taille").asInt(), "la taille de page est bornée");
+        assertEquals("Traore", pagePatients.get("contenu").get(0).get("nom").asText());
+        assertEquals(0, lire(mvc.perform(get("/api/medecin/patients/page").param("q", "100%_x").header("Authorization", admin)))
+            .get("total").asLong(), "les caractères spéciaux sont pris littéralement");
         JsonNode login = lire(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
             .content("{\"email\":\"awa@example.test\",\"password\":\"password-patient-123\"}")).andExpect(status().isOk()));
         String patient = "Bearer " + login.get("token").asText();
