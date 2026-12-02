@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.*;
 import Gestion.Clinique.Samake.Repository.*;
 import Gestion.Clinique.Samake.SecurityConfig.StructureContext;
@@ -15,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.util.*;
 
+@Acces(Acces.Perimetre.PLATEFORME)
 @RestController
 @RequestMapping("/api/plateforme/structures")
 @RequiredArgsConstructor

@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.DTO.PatientAccueil;
 import Gestion.Clinique.Samake.DTO.TicketRequest;
 import Gestion.Clinique.Samake.Model.MotifConsultation;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 
+@ModuleRequis(ModuleStructure.ACCUEIL)
 @RestController
 @RequestMapping("/api/receptionniste")
 public class ReceptionnisteControlleur {
@@ -199,6 +202,7 @@ public class ReceptionnisteControlleur {
         return ResponseEntity.ok(response);
     }
 
+    @ModuleRequis({ModuleStructure.LABORATOIRE, ModuleStructure.ACCUEIL})
     @PostMapping("/analyse/payer/{analyseId}")
     public ResponseEntity<Map<String, String>> payerAnalyse(@PathVariable Long analyseId) throws Exception {
         String message= analyseService.payerAnalyse(analyseId);

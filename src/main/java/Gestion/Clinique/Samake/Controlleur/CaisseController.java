@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Model.Facture.Ligne;
 import Gestion.Clinique.Samake.Service.FacturationService;
@@ -10,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@ModuleRequis(ModuleStructure.ACCUEIL)
 @RestController
 @RequestMapping("/api/caisse/tickets")
 public class CaisseController {
@@ -32,11 +35,13 @@ public class CaisseController {
         return facturation.consulter(ticketId);
     }
 
+    @ModuleRequis({ModuleStructure.LABORATOIRE, ModuleStructure.ACCUEIL})
     @GetMapping("/{ticketId}/analyses")
     public List<Ligne> analyses(@PathVariable Long ticketId) {
         return facturation.analysesFacturables(ticketId);
     }
 
+    @ModuleRequis({ModuleStructure.LABORATOIRE, ModuleStructure.ACCUEIL})
     @PostMapping("/{ticketId}/facture/analyses/{analyseId}")
     public VueFacture ajouterAnalyse(@PathVariable Long ticketId, @PathVariable int analyseId) {
         return facturation.ajouterAnalyse(ticketId, analyseId);

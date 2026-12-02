@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
 
 import Gestion.Clinique.Samake.Model.FileInfo;
 import Gestion.Clinique.Samake.Model.Utilisateur;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+@Acces(Acces.Perimetre.STRUCTURE)
 @Controller
 public class FilesController {
 

@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.DTO.ResponseDTO;
 import Gestion.Clinique.Samake.DTO.UtilisateurAdminDTO;
 import Gestion.Clinique.Samake.Model.*;
@@ -32,6 +33,7 @@ import java.util.Set;
 @RestController
 @RequestMapping("/api/admin")
 
+@Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
 public class AdminControlleur {
 
     private static final Set<String> ROLES_SYSTEME = Set.of("ADMIN", "PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN");

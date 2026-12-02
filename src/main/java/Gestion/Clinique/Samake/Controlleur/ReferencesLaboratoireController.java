@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.ReferenceLaboratoire;
 import Gestion.Clinique.Samake.Service.LaboratoireService;
 import Gestion.Clinique.Samake.Service.ImportReferencesLaboratoire;
@@ -12,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
 
+@ModuleRequis(ModuleStructure.LABORATOIRE)
 @RestController
 @RequestMapping("/api/laboratoire/types/{id}/references")
 public class ReferencesLaboratoireController {

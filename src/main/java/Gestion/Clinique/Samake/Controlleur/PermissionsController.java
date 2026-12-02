@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.SecurityConfig.Permission;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -12,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
+@Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
 @RestController
 @RequestMapping("/api/admin/permissions")
 public class PermissionsController {

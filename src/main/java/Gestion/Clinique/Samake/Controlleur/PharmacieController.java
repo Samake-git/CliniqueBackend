@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.PharmacieService;
 import Gestion.Clinique.Samake.Service.PharmacieService.*;
@@ -9,6 +11,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
+@ModuleRequis(ModuleStructure.PHARMACIE)
 @RestController
 @RequestMapping("/api/pharmacie")
 public class PharmacieController {

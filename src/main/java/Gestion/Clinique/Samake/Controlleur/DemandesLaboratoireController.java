@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.Analyse.Etape;
 import Gestion.Clinique.Samake.Model.MesureLaboratoire;
 import Gestion.Clinique.Samake.Model.RapportLaboratoire;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.time.Instant;
 
+@ModuleRequis(ModuleStructure.LABORATOIRE)
 @RestController
 @RequestMapping("/api/laboratoire/demandes")
 public class DemandesLaboratoireController {

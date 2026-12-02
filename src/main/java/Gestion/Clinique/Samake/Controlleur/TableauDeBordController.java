@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.Analyse.Etape;
 import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.PaiementRepository;
@@ -35,6 +37,7 @@ public class TableauDeBordController {
         this.reglements = reglements;
     }
 
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/laboratoire")
     public Map<Etape, Long> laboratoire() {
         EnumMap<Etape, Long> totaux = new EnumMap<>(Etape.class);
@@ -43,6 +46,7 @@ public class TableauDeBordController {
         return totaux;
     }
 
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @GetMapping("/caisse")
     public List<JourCaisse> caisse() {
         LocalDate dernierJour = LocalDate.now(BAMAKO);

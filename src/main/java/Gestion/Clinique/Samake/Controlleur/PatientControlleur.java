@@ -1,5 +1,8 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 
 import Gestion.Clinique.Samake.DTO.DemandeRendezVousRequest;
 import Gestion.Clinique.Samake.DTO.RendezVousModifierDTO;
@@ -52,6 +55,7 @@ public class PatientControlleur {
     private PasswordEncoder passwordEncoder;
 
     // Endpoint pour afficher un admin par ID
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @GetMapping("/utilisateurs/afficher/{id}")
     public ResponseEntity<Utilisateur> afficherProfil(@PathVariable Long id,
                                                       @AuthenticationPrincipal Utilisateur patient) {
@@ -62,6 +66,7 @@ public class PatientControlleur {
     }
 
     // Endpoint pour récupérer les prescriptions du patient connecté
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Prescription/afficher")
     public ResponseEntity<List<Prescription>> getPrescriptionsByConnectedPatient() {
         try {
@@ -73,6 +78,7 @@ public class PatientControlleur {
     }
 
     // Endpoint pour récupérer les résultats d'examen du patient connecté
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/Resultat_Analyse/afficher")
     public ResponseEntity<List<ResultatExamen>> getResultatsByConnectedPatient() {
         try {
@@ -87,6 +93,7 @@ public class PatientControlleur {
 
 
     // Endpoint pour récupérer les analyses d'un patient
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/Analyses/afficher")
     public ResponseEntity<List<Analyse>> getAnalysesByConnectedPatient() {
         try {
@@ -101,6 +108,7 @@ public class PatientControlleur {
 
 
     // Endpoint pour récupérer les consultations du patient connecté
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/consultations/afficher")
     public ResponseEntity<List<Consultation>> getConsultationsByPatient() {
         try {
@@ -114,6 +122,7 @@ public class PatientControlleur {
         }
     }
 
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @PutMapping("/modifierMotDePasse")
     public ResponseEntity<String> modifierMotDePasse(@RequestBody Map<String, String> requestBody) {
         try {
@@ -146,6 +155,7 @@ public class PatientControlleur {
 
 // Endpoint pour rendezVOUS
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PostMapping("/rendezvous/demander")
     public ResponseEntity<?> demanderRendezVous(@RequestBody DemandeRendezVousRequest request) {
         try {
@@ -165,6 +175,7 @@ public class PatientControlleur {
 
 
     // Endpoint pour obtenir les rendez-vous du patient connecté
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping({"/rendezvous/mes-rendezvous", "/rendezvous/afficher/patient"})
     public ResponseEntity<List<RendezVous>> getRendezVousParPatientConnecte() {
         try {
@@ -176,6 +187,7 @@ public class PatientControlleur {
     }
 
     // Endpoint pour modifier un rendez-vous
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PutMapping("/rendezvous/modifier/{id}")
     public ResponseEntity<RendezVous> modifierRendezVous(
             @PathVariable Long id,
@@ -191,6 +203,7 @@ public class PatientControlleur {
     }
 
     // Endpoint pour supprimer un rendez-vous
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @DeleteMapping("/rendezvous/supprimer/{id}")
     public ResponseEntity<String> supprimerRendezVous(@PathVariable Long id) {
         try {
@@ -204,6 +217,7 @@ public class PatientControlleur {
     }
 
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/rendezvous/afficher/{id}")
     public ResponseEntity<RendezVous> obtenirRendezVousParId(@PathVariable Long id) {
         return ResponseEntity.ok(rendezVousService.obtenirRendezVousParId(id));
@@ -211,11 +225,13 @@ public class PatientControlleur {
 
  // Endpoint Emplois du temps
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/afficher")
     public List<EmploiDuTemps> afficherDisponibilites() {
         return emploiDuTempsService.afficherDisponibilites();
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/filter")
     public ResponseEntity<List<EmploiDuTemps>> filterDisponibilites(
             @RequestParam(required = false) String statut,

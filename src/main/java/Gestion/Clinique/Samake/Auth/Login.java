@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Auth;
 
+import Gestion.Clinique.Samake.config.Acces;
 
 import Gestion.Clinique.Samake.DTO.ReqRep;
 import Gestion.Clinique.Samake.Model.RoleType;
@@ -17,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.HashMap;
 import java.util.List;
 
+@Acces(Acces.Perimetre.PUBLIC)
 @RestController
 @RequestMapping("/api/auth")
 @lombok.RequiredArgsConstructor

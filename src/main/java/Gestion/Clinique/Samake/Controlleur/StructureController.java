@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.Model.Structure;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.StructureRepository;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import Gestion.Clinique.Samake.Service.FilesStorageService;
 
+@Acces(Acces.Perimetre.STRUCTURE)
 @RestController
 @RequestMapping("/api/structure")
 @RequiredArgsConstructor

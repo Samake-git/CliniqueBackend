@@ -1,11 +1,13 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.Service.StructureProvisioning;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import java.util.Set;
 
+@Acces(Acces.Perimetre.PUBLIC)
 @RestController
 @RequestMapping("/api/auth/inscription-structure")
 @RequiredArgsConstructor

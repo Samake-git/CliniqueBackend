@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.TriageService;
 import Gestion.Clinique.Samake.Service.TriageService.Demande;
@@ -7,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+@ModuleRequis(ModuleStructure.ACCUEIL)
 @RestController
 @RequestMapping("/api/triage/tickets/{ticketId}")
 public class TriageController {
