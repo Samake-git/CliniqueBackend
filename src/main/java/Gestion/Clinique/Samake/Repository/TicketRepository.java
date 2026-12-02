@@ -17,6 +17,10 @@ import java.util.List;
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
     long countByEtat(String enAttente);
 
+    /** Nombre de tickets par jour de création, calculé par la base (pas de chargement des tickets). */
+    @Query("select cast(t.dateCreation as LocalDate), count(t) from Ticket t group by cast(t.dateCreation as LocalDate)")
+    List<Object[]> compterParJour();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Ticket> findForUpdateById(Long id);
 

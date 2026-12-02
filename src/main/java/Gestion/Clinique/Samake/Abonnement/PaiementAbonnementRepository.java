@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PaiementAbonnementRepository extends JpaRepository<PaiementAbonnement, Long> {
+    java.util.List<PaiementAbonnement> findTop200ByAnomalieIsNotNullOrderByIdDesc();
     Optional<PaiementAbonnement> findByReferenceInterne(String referenceInterne);
     Optional<PaiementAbonnement> findByIdAndStructureId(Long id, Long structureId);
     List<PaiementAbonnement> findByFactureIdOrderByIdDesc(Long factureId);

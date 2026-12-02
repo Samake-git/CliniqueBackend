@@ -38,9 +38,11 @@ public class PlateformeAbonnementController {
                                              @RequestParam(required = false) FactureAbonnement.Statut statut,
                                              @RequestParam(required = false) Long structureId) {
         verifier(principal);
-        Map<Long, String> noms = structures.findAll().stream().collect(Collectors.toMap(Structure::getId, Structure::getNom));
         List<FactureAbonnement> liste = structureId != null ? factures.findByStructureIdOrderByIdDesc(structureId)
             : statut != null ? factures.findTop200ByStatutOrderByIdDesc(statut) : factures.findTop200ByOrderByIdDesc();
+        // Seulement les structures présentes dans la page, en une requête.
+        Map<Long, String> noms = structures.findAllById(liste.stream().map(FactureAbonnement::getStructureId).collect(Collectors.toSet()))
+            .stream().collect(Collectors.toMap(Structure::getId, Structure::getNom));
         return liste.stream().filter(f -> statut == null || f.getStatut() == statut)
             .map(f -> abonnements.resume(f, noms.get(f.getStructureId()))).toList();
     }
@@ -58,8 +60,7 @@ public class PlateformeAbonnementController {
     @Transactional(readOnly = true)
     public List<Vues.Paiement> anomalies(@AuthenticationPrincipal Utilisateur principal) {
         verifier(principal);
-        return paiements.findAll().stream().filter(p -> p.getAnomalie() != null)
-            .map(AbonnementService::vuePaiement).toList();
+        return paiements.findTop200ByAnomalieIsNotNullOrderByIdDesc().stream().map(AbonnementService::vuePaiement).toList();
     }
 
     @GetMapping("/structures/{id}")

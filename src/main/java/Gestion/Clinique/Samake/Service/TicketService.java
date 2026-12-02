@@ -198,18 +198,10 @@ public class TicketService {
     }
 
     public Map<String, Long> getTicketsByCreationDate() {
-        List<Ticket> tickets = ticketRepository.findAll();
         Map<String, Long> ticketsByCreationDate = new HashMap<>();
-
-        for (Ticket ticket : tickets) {
-            String creationDate = new SimpleDateFormat("yyyy-MM-dd").format(ticket.getDateCreation());
-            if (ticketsByCreationDate.containsKey(creationDate)) {
-                ticketsByCreationDate.put(creationDate, ticketsByCreationDate.get(creationDate) + 1);
-            } else {
-                ticketsByCreationDate.put(creationDate, 1L);
-            }
+        for (Object[] ligne : ticketRepository.compterParJour()) {
+            if (ligne[0] != null) ticketsByCreationDate.put(ligne[0].toString(), ((Number) ligne[1]).longValue());
         }
-
         return ticketsByCreationDate;
     }
 
