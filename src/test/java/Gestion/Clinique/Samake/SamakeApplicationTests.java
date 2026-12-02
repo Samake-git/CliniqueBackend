@@ -55,6 +55,19 @@ class SamakeApplicationTests {
     @Autowired private PasswordEncoder motsDePasse;
 
     @Test
+    void creerUnPatientSansPhotoDepuisLeFormulaire() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Traoré").param("prenom", "Fanta")
+                .param("username", "fanta-sans-photo").param("motDePasse", "motdepasse-test")
+                .param("phone", "70002233").param("email", "fanta-sans-photo@example.test")
+                .param("sexe", "Femme").param("adresse", "Bamako")
+                .param("age", "32").param("poids", "").param("ethenie", "")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.nom").value("Traoré"));
+    }
+
+    @Test
     void reprendreLeTicketEnConsultationSansRessaisie() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         Patient patient = new Patient();

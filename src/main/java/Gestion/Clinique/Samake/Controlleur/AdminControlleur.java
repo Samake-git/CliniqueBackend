@@ -447,7 +447,7 @@ public class AdminControlleur {
             @RequestParam("adresse") String adresse,
             @RequestParam("age") int age,
             @RequestParam("poids") String poids,
-            @RequestParam("photos") MultipartFile photos,
+            @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
 
         // Vérifiez si l'email ou le nom d'utilisateur existe déjà
