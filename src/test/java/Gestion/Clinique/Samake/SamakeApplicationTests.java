@@ -439,6 +439,16 @@ class SamakeApplicationTests {
         String path = "/api/pharmacie/ordonnances/" + ordonnance.get("id").asInt();
         mvc.perform(get("/api/medecin/analyses/page").param("q", "aucune_analyse%").header(HttpHeaders.AUTHORIZATION, admin))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        String typeAnalyse = mvc.perform(post("/api/laborantin/type-analyses/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Glycémie fictive\",\"prix\":3000}"))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        // Écran « Analyses » : le patient et le type sont envoyés par leur seul identifiant.
+        mvc.perform(post("/api/medecin/analyses/ajouter").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("appareilUtilise", "Automate fictif", "patient", Map.of("id", patient.getId()),
+                        "typeAnalyse", Map.of("id", json.readTree(typeAnalyse).get("id").asInt())))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.patient.id").value(patient.getId().intValue()));
+        mvc.perform(get("/api/medecin/analyses/page").param("q", "glycémie fictive").header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
         mvc.perform(get("/api/laborantin/resultats-examens/page").param("q", "aucun_resultat%").header(HttpHeaders.AUTHORIZATION, admin))
             .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         // Écran « Médicaments » : la ligne est rattachée à l'ordonnance passée en paramètre.
