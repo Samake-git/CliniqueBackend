@@ -142,10 +142,6 @@ public class ConsultationService {
         List<Consultation> consultations = consultationRepository.findByPatient(patient);
         System.out.println("Consultations trouvées pour le patient : " + patient.getUsername());
 
-        if (consultations.isEmpty()) {
-            throw new Exception("Aucune consultation trouvée pour le patient : " + patient.getUsername());
-        }
-
         return consultations;
     }
 

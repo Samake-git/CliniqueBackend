@@ -83,6 +83,7 @@ class RoutesModulesTest {
             Map.entry("GET /api/patient/Analyses/afficher", RegleAcces.modules(LABORATOIRE)),
             Map.entry("GET /api/admin/utilisateurs/AfficherTous", RegleAcces.perimetre(Acces.Perimetre.ABONNEMENT_ACTIF)),
             Map.entry("GET /api/structure", RegleAcces.perimetre(Acces.Perimetre.STRUCTURE)),
+            Map.entry("GET /api/patient/session", RegleAcces.perimetre(Acces.Perimetre.STRUCTURE)),
             Map.entry("POST /api/auth/login", RegleAcces.perimetre(Acces.Perimetre.PUBLIC)),
             Map.entry("GET /api/plateforme/structures", RegleAcces.perimetre(Acces.Perimetre.PLATEFORME))
         );

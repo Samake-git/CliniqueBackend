@@ -222,6 +222,46 @@ class AbonnementWorkflowTest {
     }
 
     @Test
+    void lApplicationPatientNeVoitQueLesServicesOuvertsDeSonEtablissement() throws Exception {
+        tarif("ACCUEIL", 20_000);
+        tarif("CONSULTATIONS", 20_000);
+        String admin = inscrire("Clinique Patients", "patients@example.test");
+        payer(admin, lire(poster(admin, "/api/abonnement/renouvellement", "{\"mois\":1,\"modules\":[\"ACCUEIL\"]}")
+            .andExpect(status().isCreated())).get("id").asLong(), "65000002");
+        mvc.perform(multipart("/api/admin/ajouter/Patient").header("Authorization", admin)
+                .param("nom", "Traore").param("prenom", "Awa").param("username", "awa.traore")
+                .param("motDePasse", "password-patient-123").param("phone", "70000002")
+                .param("email", "awa@example.test").param("sexe", "F").param("adresse", "Bamako")
+                .param("age", "30").param("poids", "60").param("ethenie", "-"))
+            .andExpect(status().is2xxSuccessful());
+        JsonNode login = lire(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"awa@example.test\",\"password\":\"password-patient-123\"}")).andExpect(status().isOk()));
+        String patient = "Bearer " + login.get("token").asText();
+
+        JsonNode session = lire(mvc.perform(get("/api/patient/session").header("Authorization", patient)).andExpect(status().isOk()));
+        assertEquals("Clinique Patients", session.get("etablissement").get("nom").asText());
+        assertEquals(0, session.get("services").size(), "l'accueil est un service interne");
+        assertFalse(session.get("servicesSuspendus").asBoolean());
+        assertTrue(session.get("message").isNull());
+        mvc.perform(get("/api/patient/consultations/afficher").header("Authorization", patient)).andExpect(status().isForbidden());
+
+        // L'établissement ajoute les consultations : elles apparaissent dans l'application du patient.
+        payer(admin, lire(poster(admin, "/api/abonnement/modules/CONSULTATIONS/activation", "")
+            .andExpect(status().isCreated())).get("id").asLong(), "65000003");
+        session = lire(mvc.perform(get("/api/patient/session").header("Authorization", patient)).andExpect(status().isOk()));
+        assertEquals(1, session.get("services").size());
+        assertEquals("Consultations", session.get("services").get(0).get("libelle").asText());
+        mvc.perform(get("/api/patient/consultations/afficher").header("Authorization", patient)).andExpect(status().isOk());
+        mvc.perform(get("/api/patient/session").header("Authorization", admin)).andExpect(status().isForbidden());
+    }
+
+    private void payer(String admin, long factureId, String telephone) throws Exception {
+        long paiementId = lire(poster(admin, "/api/abonnement/factures/" + factureId + "/paiements",
+            "{\"operateur\":\"MOOV_MONEY\",\"telephone\":\"" + telephone + "\"}").andExpect(status().isCreated())).get("id").asLong();
+        poster(admin, "/api/abonnement/paiements/" + paiementId + "/simulation", "{\"accepte\":true}").andExpect(status().isOk());
+    }
+
+    @Test
     void telephoneMalien() {
         assertEquals("+22370000001", PaiementAbonnementService.normaliserTelephone("70 00 00 01"));
         assertEquals("+22376543210", PaiementAbonnementService.normaliserTelephone("00223 76-54-32-10"));
