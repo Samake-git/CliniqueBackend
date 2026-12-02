@@ -36,6 +36,9 @@ public class LaborantinControlleur {
     @Autowired
     private ResultatExamenService resultatExamenService;
 
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.ResultatExamenRepository resultatExamenRepository;
+
 
 
     // Add a new category
@@ -174,6 +177,15 @@ public class LaborantinControlleur {
     public ResponseEntity<List<ResultatExamen>> getAllResultats() {
         List<ResultatExamen> resultats = resultatExamenService.getAllResultats();
         return ResponseEntity.ok(resultats);
+    }
+
+    @GetMapping("/resultats-examens/page")
+    public Gestion.Clinique.Samake.DTO.PageResultat<ResultatExamen> pageResultats(@RequestParam(defaultValue = "") String q,
+                                                                         @RequestParam(defaultValue = "0") int page,
+                                                                         @RequestParam(defaultValue = "25") int taille) {
+        return Gestion.Clinique.Samake.DTO.PageResultat.de(resultatExamenRepository.rechercher(
+                Gestion.Clinique.Samake.DTO.PageResultat.motif(q),
+                Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, org.springframework.data.domain.Sort.by("id").descending())));
     }
 
     // Endpoint pour récupérer un résultat d'examen par ID

@@ -40,11 +40,14 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
     List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
 
-    /** Analyses de la structure, une page à la fois, filtrées par patient, type d'analyse, appareil ou numéro. */
+    /**
+     * Analyses saisies directement (hors circuit laboratoire), une page à la fois,
+     * filtrées par patient, type d'analyse, appareil ou numéro.
+     */
     @Query("""
-        select a from Analyse a join a.patient p join a.typeAnalyse t where :motif = '%%'
+        select a from Analyse a join a.patient p join a.typeAnalyse t where a.etape is null and (:motif = '%%'
           or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(t.nom, ''), ' ',
-                          coalesce(a.appareilUtilise, ''), ' ', cast(a.id as string))) like :motif escape '\\'
+                          coalesce(a.appareilUtilise, ''), ' ', cast(a.id as string))) like :motif escape '\\')
         """)
     Page<Analyse> rechercher(String motif, Pageable page);
 }

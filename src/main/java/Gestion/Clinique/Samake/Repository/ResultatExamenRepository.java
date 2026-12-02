@@ -24,4 +24,13 @@ public interface ResultatExamenRepository extends JpaRepository<ResultatExamen, 
     @Query("select r from ResultatExamen r left join r.analyse a where a.etape is null")
     List<ResultatExamen> trouverResultatsHistoriques();
 
+    /** Résultats saisis hors circuit laboratoire, une page à la fois, filtrés par examen, patient ou type d'analyse. */
+    @Query("""
+        select r from ResultatExamen r left join r.analyse a left join a.patient p left join a.typeAnalyse t
+        where a.etape is null and (:motif = '%%'
+          or lower(concat(coalesce(r.nomExamen, ''), ' ', coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ',
+                          coalesce(t.nom, ''))) like :motif escape '\\')
+        """)
+    org.springframework.data.domain.Page<ResultatExamen> rechercher(String motif, org.springframework.data.domain.Pageable page);
+
 }
