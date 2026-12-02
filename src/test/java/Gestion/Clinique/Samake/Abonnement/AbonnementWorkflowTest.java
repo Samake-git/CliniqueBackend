@@ -335,6 +335,25 @@ class AbonnementWorkflowTest {
     }
 
     @Test
+    void lInscriptionEnregistreLeTypeEtLesCoordonneesDeLEtablissement() throws Exception {
+        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nom\":\"Centre Kayes\",\"email\":\"kayes@example.test\",\"password\":\"password-test-12345\","
+                    + "\"typeStructure\":\"Garage\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nom\":\"Centre Kayes\",\"email\":\"kayes@example.test\",\"password\":\"password-test-12345\","
+                    + "\"typeStructure\":\"Centre de santé\",\"telephone\":\" +223 70 00 00 00 \",\"adresse\":\"Kayes\"}"))
+            .andExpect(status().isCreated());
+        JsonNode login = lire(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"kayes@example.test\",\"password\":\"password-test-12345\"}")).andExpect(status().isOk()));
+        JsonNode structure = lire(mvc.perform(get("/api/structure").header("Authorization", "Bearer " + login.get("token").asText()))
+            .andExpect(status().isOk()));
+        assertEquals("Centre de santé", structure.get("typeStructure").asText());
+        assertEquals("+223 70 00 00 00", structure.get("telephone").asText());
+        assertEquals("Kayes", structure.get("adresse").asText());
+    }
+
+    @Test
     void telephoneMalien() {
         assertEquals("+22370000001", PaiementAbonnementService.normaliserTelephone("70 00 00 01"));
         assertEquals("+22376543210", PaiementAbonnementService.normaliserTelephone("00223 76-54-32-10"));

@@ -10,6 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.HashSet;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -17,7 +18,25 @@ public class StructureProvisioning {
     private final EntityManagerFactory factory;
     private final RoleRepository roles;
     private final PasswordEncoder passwords;
+    /** Types proposés à l'inscription et dans les paramètres de la structure. */
+    public static final Set<String> TYPES = Set.of("Clinique", "Hôpital", "Centre de santé", "Laboratoire", "Cabinet");
+
+    /** Coordonnées facultatives saisies à l'inscription. */
+    public record Coordonnees(String typeStructure, String telephone, String adresse) {
+        static final Coordonnees AUCUNE = new Coordonnees(null, null, null);
+    }
+
     public Structure creer(Creation demande) {
+        return creer(demande, Coordonnees.AUCUNE);
+    }
+
+    public Structure creer(Creation demande, Coordonnees coordonnees) {
+        String type = vide(coordonnees.typeStructure());
+        String telephone = vide(coordonnees.telephone());
+        String adresse = vide(coordonnees.adresse());
+        if (type != null && !TYPES.contains(type) || telephone != null && telephone.length() > 40
+                || adresse != null && adresse.length() > 255)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type, téléphone ou adresse invalide.");
         if (demande.nom() == null || demande.nom().isBlank() || demande.nom().length() > 180
                 || demande.email() == null || !demande.email().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
                 || demande.password() == null || demande.password().length() < 12 || demande.password().length() > 72
@@ -31,6 +50,9 @@ public class StructureProvisioning {
             structure.setNom(demande.nom().trim());
             structure.setModules(new HashSet<>(demande.modules()));
             structure.setAbonnementJusquau(demande.jusquau());
+            structure.setTypeStructure(type);
+            structure.setTelephone(telephone);
+            structure.setAdresse(adresse);
             manager.persist(structure);
             manager.flush();
             // Bootstrap the first account atomically with its structure; no tenant session exists yet.
@@ -44,6 +66,10 @@ public class StructureProvisioning {
             if (transaction.isActive()) transaction.rollback();
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Création impossible. Vérifiez que l’email est disponible.");
         } finally { manager.close(); }
+    }
+
+    private static String vide(String valeur) {
+        return valeur == null || valeur.isBlank() ? null : valeur.trim();
     }
 
 }
