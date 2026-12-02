@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Côté Keneyaso : publier les moyens de paiement et vérifier les paiements déclarés par les structures. */
@@ -49,14 +48,15 @@ public class PlateformeDeclarationController {
     public List<Vues.Declaration> declarations(@AuthenticationPrincipal Utilisateur principal,
                                                @RequestParam(required = false) DeclarationPaiement.Statut statut) {
         verifier(principal);
-        Map<Long, String> noms = structures.findAll().stream().collect(Collectors.toMap(Structure::getId, Structure::getNom));
-        return service.aVerifier(statut, noms);
+        return service.aVerifier(statut, ids -> structures.findAllById(ids).stream()
+            .collect(Collectors.toMap(Structure::getId, Structure::getNom)));
     }
 
     @GetMapping("/declarations/{id}/justificatif")
     public ResponseEntity<byte[]> justificatif(@AuthenticationPrincipal Utilisateur principal, @PathVariable long id) {
         verifier(principal);
-        return DeclarationPaiementController.fichier(service.declaration(id));
+        DeclarationPaiement d = service.declaration(id);
+        return DeclarationPaiementController.fichier(d, service.contenu(d));
     }
 
     @PostMapping("/declarations/{id}/validation")

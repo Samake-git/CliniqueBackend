@@ -48,17 +48,19 @@ public class DeclarationPaiementController {
 
     @GetMapping("/declarations/{id}/justificatif")
     public ResponseEntity<byte[]> justificatif(@AuthenticationPrincipal Utilisateur principal, @PathVariable long id) {
-        return fichier(service.declarationDe(structure(principal), id));
+        DeclarationPaiement d = service.declarationDe(structure(principal), id);
+        return fichier(d, service.contenu(d));
     }
 
-    static ResponseEntity<byte[]> fichier(DeclarationPaiement d) {
+    static ResponseEntity<byte[]> fichier(DeclarationPaiement d, byte[] contenu) {
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(d.getJustificatifType()))
             .header(HttpHeaders.CONTENT_DISPOSITION,
                 ContentDisposition.inline().filename(d.getJustificatifNom(), StandardCharsets.UTF_8).build().toString())
             .header("X-Content-Type-Options", "nosniff")
             .header("Content-Security-Policy", "sandbox")
-            .body(d.getJustificatif());
+            .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
+            .body(contenu);
     }
 
     private static long structure(Utilisateur principal) {

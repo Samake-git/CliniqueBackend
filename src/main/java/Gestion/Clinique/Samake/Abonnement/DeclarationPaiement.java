@@ -13,7 +13,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "declaration_paiement", indexes = {
     @Index(name = "ix_declaration_statut", columnList = "statut"),
-    @Index(name = "ix_declaration_structure", columnList = "structure_id")
+    @Index(name = "ix_declaration_structure", columnList = "structure_id"),
+    @Index(name = "ix_declaration_facture", columnList = "facture_id, statut")
 })
 @Getter
 @Setter
@@ -47,8 +48,9 @@ public class DeclarationPaiement {
     private String justificatifNom;
     @Column(nullable = false, length = 60)
     private String justificatifType;
-    @Column(nullable = false, length = DeclarationPaiementService.TAILLE_MAX)
-    private byte[] justificatif;
+    /** Taille du fichier en octets ; le contenu est dans {@link JustificatifPaiement}. */
+    @Column(nullable = false)
+    private int justificatifTaille;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 12)
     private Statut statut = Statut.A_VERIFIER;

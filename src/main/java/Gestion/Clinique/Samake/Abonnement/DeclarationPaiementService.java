@@ -12,8 +12,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Paiements déclarés par les structures (référence + justificatif) et leur vérification par Keneyaso.
@@ -26,6 +29,7 @@ public class DeclarationPaiementService {
     private static final Logger LOG = LoggerFactory.getLogger(DeclarationPaiementService.class);
 
     private final DeclarationPaiementRepository declarations;
+    private final JustificatifPaiementRepository fichiers;
     private final MoyenPaiementKeneyasoRepository moyens;
     private final FactureAbonnementRepository factures;
     private final PaiementAbonnementRepository paiements;
@@ -34,11 +38,13 @@ public class DeclarationPaiementService {
     private final NotificationAbonnement notifications;
     private final TransactionTemplate transaction;
 
-    public DeclarationPaiementService(DeclarationPaiementRepository declarations, MoyenPaiementKeneyasoRepository moyens,
+    public DeclarationPaiementService(DeclarationPaiementRepository declarations, JustificatifPaiementRepository fichiers,
+                                      MoyenPaiementKeneyasoRepository moyens,
                                       FactureAbonnementRepository factures, PaiementAbonnementRepository paiements,
                                       PaiementAbonnementService reglements, AbonnementService abonnements,
                                       NotificationAbonnement notifications, PlatformTransactionManager transactions) {
         this.declarations = declarations;
+        this.fichiers = fichiers;
         this.moyens = moyens;
         this.factures = factures;
         this.paiements = paiements;
@@ -104,16 +110,18 @@ public class DeclarationPaiementService {
             d.setCommentaire(note);
             d.setJustificatifNom(justificatif.nom());
             d.setJustificatifType(justificatif.type());
-            d.setJustificatif(justificatif.contenu());
+            d.setJustificatifTaille(justificatif.contenu().length);
             d.setDeclareLe(Instant.now());
             d.setDeclarePar(auteur);
-            return declarations.save(d).getId();
+            long cree = declarations.save(d).getId();
+            fichiers.save(new JustificatifPaiement(cree, justificatif.contenu()));
+            return cree;
         });
         return vue(declarations.findById(id).orElseThrow(), null, null);
     }
 
     public List<Vues.Declaration> declarationsDe(long structureId) {
-        return declarations.findByStructureIdOrderByIdDesc(structureId).stream().map(d -> vue(d, null, null)).toList();
+        return declarations.findTop50ByStructureIdOrderByIdDesc(structureId).stream().map(d -> vue(d, null, null)).toList();
     }
 
     public DeclarationPaiement declarationDe(long structureId, long id) {
@@ -123,11 +131,22 @@ public class DeclarationPaiementService {
 
     // ------------------------------------------------------------------ vérification par Keneyaso
 
-    public List<Vues.Declaration> aVerifier(DeclarationPaiement.Statut statut, Map<Long, String> noms) {
+    /** Au plus 200 déclarations ; noms de structures et numéros de facture lus en une requête chacun. */
+    public List<Vues.Declaration> aVerifier(DeclarationPaiement.Statut statut,
+                                            java.util.function.Function<Set<Long>, Map<Long, String>> nomsDesStructures) {
         List<DeclarationPaiement> liste = statut == null ? declarations.findTop200ByOrderByIdDesc()
             : declarations.findTop200ByStatutOrderByIdAsc(statut);
-        return liste.stream().map(d -> vue(d, noms.get(d.getStructureId()),
-            factures.findById(d.getFactureId()).map(FactureAbonnement::getNumero).orElse(null))).toList();
+        if (liste.isEmpty()) return List.of();
+        Map<Long, String> noms = nomsDesStructures.apply(liste.stream().map(DeclarationPaiement::getStructureId)
+            .collect(Collectors.toCollection(HashSet::new)));
+        Map<Long, String> numeros = factures.findAllById(liste.stream().map(DeclarationPaiement::getFactureId).collect(Collectors.toSet()))
+            .stream().collect(Collectors.toMap(FactureAbonnement::getId, FactureAbonnement::getNumero));
+        return liste.stream().map(d -> vue(d, noms.get(d.getStructureId()), numeros.get(d.getFactureId()))).toList();
+    }
+
+    public byte[] contenu(DeclarationPaiement d) {
+        return fichiers.findById(d.getId()).map(JustificatifPaiement::getContenu)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Justificatif introuvable."));
     }
 
     public DeclarationPaiement declaration(long id) {
@@ -236,7 +255,7 @@ public class DeclarationPaiementService {
     static Vues.Declaration vue(DeclarationPaiement d, String structureNom, String factureNumero) {
         return new Vues.Declaration(d.getId(), d.getStructureId(), structureNom, d.getFactureId(), factureNumero,
             d.getMoyenId(), d.getMoyenLibelle(), d.getMoyenType(), d.getMontant(), d.getDevise(), d.getReference(),
-            d.getCommentaire(), d.getJustificatifNom(), d.getJustificatifType(), d.getJustificatif().length,
+            d.getCommentaire(), d.getJustificatifNom(), d.getJustificatifType(), d.getJustificatifTaille(),
             d.getStatut(), d.getDeclareLe(), d.getDeclarePar(), d.getVerifieLe(), d.getVerifiePar(), d.getMotifRefus());
     }
 }
