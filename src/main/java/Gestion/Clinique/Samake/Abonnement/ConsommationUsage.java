@@ -15,7 +15,7 @@ import java.time.LocalDate;
  */
 @Entity
 @Table(name = "consommation_usage",
-    uniqueConstraints = @UniqueConstraint(name = "uk_consommation_acte", columnNames = {"structure_id", "module", "reference"}),
+    uniqueConstraints = @UniqueConstraint(name = "uk_consommation_acte", columnNames = {"structure_id", "module_structure", "reference"}),
     indexes = @Index(name = "ix_consommation_structure_jour", columnList = "structure_id, jour"))
 @Getter
 @Setter
@@ -26,7 +26,7 @@ public class ConsommationUsage {
     @Column(name = "structure_id", nullable = false)
     private Long structureId;
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 40)
+    @Column(name = "module_structure", nullable = false, length = 40)
     private ModuleStructure module;
     /** Identifiant de l'acte compté (identifiant du ticket, de la consultation…). */
     @Column(nullable = false, length = 64)

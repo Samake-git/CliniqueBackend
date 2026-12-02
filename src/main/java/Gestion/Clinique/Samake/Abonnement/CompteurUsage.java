@@ -39,7 +39,7 @@ public class CompteurUsage implements HibernatePropertiesCustomizer {
         RendezVous.class, ModuleStructure.RENDEZ_VOUS);
 
     private static final String INSERTION =
-        "insert into consommation_usage (structure_id, module, reference, jour, enregistre_le) values (?, ?, ?, ?, ?)";
+        "insert into consommation_usage (structure_id, module_structure, reference, jour, enregistre_le) values (?, ?, ?, ?, ?)";
 
     private final ReglesAbonnement regles;
 
