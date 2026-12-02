@@ -72,6 +72,8 @@ public class MedecinControlleur {
     @Autowired
     private EmploiDuTempsService emploiDuTempsService;
     @Autowired
+    private Gestion.Clinique.Samake.Repository.AnalyseRepository analyseRepository;
+    @Autowired
     private Gestion.Clinique.Samake.Repository.PrescriptionRepository prescriptionRepository;
     @Autowired
     private Gestion.Clinique.Samake.Repository.ConsultationRepository consultationRepository;
@@ -386,6 +388,14 @@ public class MedecinControlleur {
     public ResponseEntity<Analyse> createAnalyse(@RequestBody Analyse analyse) throws Exception {
         Analyse createdAnalyse = analyseService.createAnalyse(analyse);
         return ResponseEntity.ok(createdAnalyse);
+    }
+
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
+    @GetMapping("/analyses/page")
+    public PageResultat<Analyse> pageAnalyse(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(analyseRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
     }
 
     // Endpoint pour récupérer toutes les analyses

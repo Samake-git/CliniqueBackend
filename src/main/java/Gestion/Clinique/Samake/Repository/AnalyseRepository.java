@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Repository;
 
+import org.springframework.data.domain.Page;
 import Gestion.Clinique.Samake.Model.Analyse;
 import Gestion.Clinique.Samake.Model.Patient;
 import jakarta.persistence.LockModeType;
@@ -38,4 +39,12 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     Slice<Analyse> findByEtapeOrderByIdDesc(Analyse.Etape etape, Pageable page);
     Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
     List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
+
+    /** Analyses de la structure, une page à la fois, filtrées par patient, type d'analyse, appareil ou numéro. */
+    @Query("""
+        select a from Analyse a join a.patient p join a.typeAnalyse t where :motif = '%%'
+          or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(t.nom, ''), ' ',
+                          coalesce(a.appareilUtilise, ''), ' ', cast(a.id as string))) like :motif escape '\\'
+        """)
+    Page<Analyse> rechercher(String motif, Pageable page);
 }

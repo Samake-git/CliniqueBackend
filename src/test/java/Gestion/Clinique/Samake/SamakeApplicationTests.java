@@ -437,6 +437,8 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var ordonnance = json.readTree(prescription);
         String path = "/api/pharmacie/ordonnances/" + ordonnance.get("id").asInt();
+        mvc.perform(get("/api/medecin/analyses/page").param("q", "aucune_analyse%").header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         // Écran « Médicaments » : la ligne est rattachée à l'ordonnance passée en paramètre.
         mvc.perform(post("/api/medecin/prescriptionDetail/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"nomMedicament\":\"Sans ordonnance\"}"))
