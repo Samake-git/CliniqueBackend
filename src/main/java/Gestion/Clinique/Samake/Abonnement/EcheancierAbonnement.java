@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -45,6 +46,7 @@ public class EcheancierAbonnement implements DisposableBean {
     private final AbonnementService abonnements;
     private final PaiementAbonnementService paiements;
     private final NotificationAbonnement notifications;
+    private final ConsommationService consommations;
     private final ReglesAbonnement regles;
     private final TransactionTemplate transaction;
     private final boolean actif;
@@ -55,7 +57,8 @@ public class EcheancierAbonnement implements DisposableBean {
     public EcheancierAbonnement(StructureRepository structures, DemandeModuleRepository demandes,
                                 FactureAbonnementRepository factures, RappelAbonnementRepository rappels,
                                 AbonnementService abonnements, PaiementAbonnementService paiements,
-                                NotificationAbonnement notifications, ReglesAbonnement regles,
+                                NotificationAbonnement notifications, ConsommationService consommations,
+                                ReglesAbonnement regles,
                                 PlatformTransactionManager transactions,
                                 @Value("${keneyaso.abonnement.echeancier.actif:true}") boolean actif,
                                 @Value("${keneyaso.abonnement.echeancier.cron:0 0 7 * * *}") String cron) {
@@ -66,6 +69,7 @@ public class EcheancierAbonnement implements DisposableBean {
         this.abonnements = abonnements;
         this.paiements = paiements;
         this.notifications = notifications;
+        this.consommations = consommations;
         this.regles = regles;
         this.transaction = new TransactionTemplate(transactions);
         this.actif = actif;
@@ -95,9 +99,9 @@ public class EcheancierAbonnement implements DisposableBean {
     /** Exécute toutes les tâches du jour. Peut être relancé sans effet de bord. */
     public Vues.RapportEcheances executer(LocalDate aujourdhui) {
         if (!enCours.compareAndSet(false, true))
-            return new Vues.RapportEcheances(aujourdhui, 0, 0, 0, 0, 0, List.of("Exécution déjà en cours."));
+            return new Vues.RapportEcheances(aujourdhui, 0, 0, 0, 0, 0, 0, List.of("Exécution déjà en cours."));
         List<String> erreurs = new ArrayList<>();
-        int resiliations = 0, generees = 0, expirees = 0, envoyes = 0, clos = 0;
+        int resiliations = 0, generees = 0, expirees = 0, envoyes = 0, clos = 0, consommation = 0;
         try {
             for (DemandeModule demande : demandes.findByStatutAndDateEffetLessThanEqual(DemandeModule.Statut.PROGRAMMEE, aujourdhui)) {
                 try {
@@ -118,13 +122,38 @@ public class EcheancierAbonnement implements DisposableBean {
                     if (rappeler(structure.getId(), aujourdhui)) envoyes++;
                 } catch (RuntimeException e) { erreurs.add(trace("Rappel structure " + structure.getId(), e)); }
             }
+            YearMonth moisEcoule = YearMonth.from(aujourdhui).minusMonths(1);
+            for (Long structureId : consommations.structuresAyantConsomme(moisEcoule)) {
+                try {
+                    var facture = consommations.facturerMois(structureId, moisEcoule);
+                    if (facture.isPresent()) {
+                        consommation++;
+                        annoncerConsommation(facture.get());
+                    }
+                } catch (RuntimeException e) { erreurs.add(trace("Consommation structure " + structureId, e)); }
+            }
             clos = clorePaiements();
         } finally {
             enCours.set(false);
         }
-        Vues.RapportEcheances rapport = new Vues.RapportEcheances(aujourdhui, resiliations, generees, expirees, envoyes, clos, erreurs);
+        Vues.RapportEcheances rapport = new Vues.RapportEcheances(aujourdhui, resiliations, generees, expirees, envoyes, clos,
+            consommation, erreurs);
         LOG.info("Échéancier des abonnements : {}", rapport);
         return rapport;
+    }
+
+    private void annoncerConsommation(FactureAbonnement facture) {
+        try {
+            Structure structure = structures.findById(facture.getStructureId()).orElseThrow();
+            String mois = ConsommationService.libelleMois(facture.getPeriodeDebut());
+            notifications.envoyer(notifications.destinataires(structure), "Votre relevé de consommation Keneyaso de " + mois,
+                "Bonjour,\n\nLa consommation de " + structure.getNom() + " en " + mois + " dépasse les unités incluses dans "
+                    + "votre forfait. La facture " + facture.getNumero() + " de " + NotificationAbonnement.montant(facture.getMontantTtc())
+                    + " " + facture.getDevise() + " est disponible dans « Mon abonnement », à régler avant le "
+                    + NotificationAbonnement.jour(facture.getDateEcheance()) + ", par Mobile Money ou auprès de Keneyaso.");
+        } catch (RuntimeException e) {
+            LOG.warn("Relevé de consommation {} non envoyé", facture.getNumero(), e);
+        }
     }
 
     private int clorePaiements() {

@@ -30,6 +30,7 @@ public class PlateformeAbonnementController {
     private final PaiementAbonnementService reglements;
     private final EcheancierAbonnement echeancier;
     private final ReglesAbonnement regles;
+    private final ConsommationService consommations;
 
     @GetMapping("/factures")
     @Transactional(readOnly = true)
@@ -65,6 +66,13 @@ public class PlateformeAbonnementController {
     public Vues.Abonnement abonnement(@AuthenticationPrincipal Utilisateur principal, @PathVariable long id) {
         verifier(principal);
         return abonnements.vue(id);
+    }
+
+    @GetMapping("/structures/{id}/consommation")
+    public Vues.Consommation consommation(@AuthenticationPrincipal Utilisateur principal, @PathVariable long id,
+                                          @RequestParam(required = false) String mois) {
+        abonnement(principal, id);
+        return consommations.releve(id, AbonnementController.mois(mois));
     }
 
     @PostMapping("/factures/{id}/reglements")

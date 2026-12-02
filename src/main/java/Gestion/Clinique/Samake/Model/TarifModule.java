@@ -6,6 +6,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Column;
 import lombok.Getter;
+import org.hibernate.annotations.ColumnDefault;
 import lombok.Setter;
 
 @Entity
@@ -19,4 +20,14 @@ public class TarifModule {
 
     @Column(nullable = false)
     private long montantMensuel;
+
+    /** Prix de chaque unité consommée au-delà de la franchise (0 : pas de facturation à l'usage). */
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private long prixUnitaire;
+
+    /** Unités incluses chaque mois dans le forfait avant facturation à l'usage. */
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private long franchiseMensuelle;
 }

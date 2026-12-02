@@ -11,6 +11,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Set;
 
@@ -28,6 +30,7 @@ public class AbonnementController {
     private final PaiementAbonnementService paiements;
     private final PasserelleMobileMoneyConfiguree passerelle;
     private final PaiementAbonnementRepository depotPaiements;
+    private final ConsommationService consommations;
 
     /** Bandeau d'échéance pour tout le personnel de la structure. */
     @GetMapping("/etat")
@@ -38,6 +41,22 @@ public class AbonnementController {
     @GetMapping
     public Vues.Abonnement consulter(@AuthenticationPrincipal Utilisateur principal) {
         return abonnements.vue(structure(principal));
+    }
+
+    /** Relevé de consommation du mois (format AAAA-MM, mois en cours par défaut). */
+    @GetMapping("/consommation")
+    public Vues.Consommation consommation(@AuthenticationPrincipal Utilisateur principal,
+                                          @RequestParam(required = false) String mois) {
+        return consommations.releve(structure(principal), mois(mois));
+    }
+
+    static YearMonth mois(String valeur) {
+        if (valeur == null || valeur.isBlank()) return YearMonth.now(ReglesAbonnement.BAMAKO);
+        try {
+            return YearMonth.parse(valeur.trim());
+        } catch (DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mois attendu au format AAAA-MM.");
+        }
     }
 
     @PostMapping("/modules/{module}/activation")

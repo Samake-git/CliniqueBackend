@@ -262,6 +262,79 @@ class AbonnementWorkflowTest {
     }
 
     @Test
+    void laConsommationAuDelaDesUnitesInclusesEstFactureeLeMoisSuivant() throws Exception {
+        mvc.perform(put("/api/plateforme/structures/tarifs/ACCUEIL").with(user(plateforme)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"montantMensuel\":10000,\"prixUnitaire\":500,\"franchiseMensuelle\":2}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("prixUnitaire").value(500)).andExpect(jsonPath("unites").value("tickets"));
+        // Facturation uniquement à l'usage : forfait nul.
+        mvc.perform(put("/api/plateforme/structures/tarifs/LABORATOIRE").with(user(plateforme)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"montantMensuel\":0,\"prixUnitaire\":1000}")).andExpect(status().isOk());
+        String admin = inscrire("Clinique Usage", "usage@example.test");
+        payer(admin, lire(poster(admin, "/api/abonnement/renouvellement", "{\"mois\":1,\"modules\":[\"ACCUEIL\"]}")
+            .andExpect(status().isCreated())).get("id").asLong(), "65000004");
+
+        JsonNode vue = lire(mvc.perform(get("/api/abonnement").header("Authorization", admin)).andExpect(status().isOk()));
+        assertEquals(500, module(vue, "ACCUEIL").get("usage").get("prixUnitaire").asLong());
+        assertEquals(2, module(vue, "ACCUEIL").get("usage").get("franchiseMensuelle").asLong());
+        assertTrue(module(vue, "PHARMACIE").get("usage").isNull());
+
+        // Un module sans forfait s'active immédiatement : seule sa consommation sera facturée.
+        JsonNode activation = lire(poster(admin, "/api/abonnement/modules/LABORATOIRE/activation", "").andExpect(status().isCreated()));
+        assertEquals("PAYEE", activation.get("statut").asText());
+        assertEquals(0, activation.get("montantTtc").asLong());
+        mvc.perform(get("/api/laboratoire/demandes").header("Authorization", admin)).andExpect(status().isOk());
+
+        long motif = lire(mvc.perform(post("/api/medecin/motifconsultation/Creer").header("Authorization", admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Consultation générale\",\"prix\":5000}"))
+            .andExpect(status().isCreated())).get("id").asLong();
+        for (int i = 0; i < 3; i++) {
+            poster(admin, "/api/receptionniste/ticket/Creer", "{\"description\":\"Ticket " + i + "\",\"tel\":\"70000000\","
+                + "\"motifConsultation\":{\"id\":" + motif + "}}").andExpect(status().isCreated());
+        }
+
+        LocalDate aujourdhui = regles.aujourdhui();
+        JsonNode releve = lire(mvc.perform(get("/api/abonnement/consommation").header("Authorization", admin)).andExpect(status().isOk()));
+        assertTrue(releve.get("enCours").asBoolean());
+        JsonNode accueil = null;
+        for (JsonNode ligne : releve.get("lignes")) if (ligne.get("module").asText().equals("ACCUEIL")) accueil = ligne;
+        assertNotNull(accueil);
+        assertEquals(3, accueil.get("quantite").asLong());
+        assertEquals(2, accueil.get("franchise").asLong());
+        assertEquals(1, accueil.get("facturable").asLong());
+        assertEquals(500, accueil.get("montant").asLong());
+        assertEquals(500, releve.get("total").asLong(), "le laboratoire n'a rien consommé");
+        assertEquals(3, releve.get("parJour").get(0).get("quantite").asLong());
+        assertTrue(releve.get("facture").isNull());
+        mvc.perform(get("/api/abonnement/consommation").param("mois", "décembre").header("Authorization", admin))
+            .andExpect(status().isBadRequest());
+
+        // Le mois suivant, l'échéancier facture le mois écoulé, une seule fois.
+        dater(aujourdhui.plusMonths(1).withDayOfMonth(1));
+        JsonNode rapport = lire(mvc.perform(post("/api/plateforme/abonnements/echeances").with(user(plateforme))).andExpect(status().isOk()));
+        assertEquals(1, rapport.get("facturesConsommation").asInt());
+        rapport = lire(mvc.perform(post("/api/plateforme/abonnements/echeances").with(user(plateforme))).andExpect(status().isOk()));
+        assertEquals(0, rapport.get("facturesConsommation").asInt());
+
+        JsonNode facture = null;
+        for (JsonNode f : lire(mvc.perform(get("/api/abonnement/factures").header("Authorization", admin))))
+            if (f.get("nature").asText().equals("CONSOMMATION")) facture = f;
+        assertNotNull(facture);
+        assertEquals(500, facture.get("montantTtc").asLong());
+        assertEquals(aujourdhui.withDayOfMonth(1).toString(), facture.get("periodeDebut").asText());
+        JsonNode detail = lire(mvc.perform(get("/api/abonnement/factures/" + facture.get("id").asLong()).header("Authorization", admin)));
+        assertTrue(detail.get("lignes").get(0).get("designation").asText().contains("3 tickets, dont 2 incluses"));
+        String mois = aujourdhui.toString().substring(0, 7);
+        assertEquals(facture.get("id").asLong(), lire(mvc.perform(get("/api/abonnement/consommation").param("mois", mois)
+            .header("Authorization", admin))).get("facture").get("id").asLong());
+
+        long paiementId = lire(poster(admin, "/api/abonnement/factures/" + facture.get("id").asLong() + "/paiements",
+            "{\"operateur\":\"ORANGE_MONEY\",\"telephone\":\"70000004\"}").andExpect(status().isCreated())).get("id").asLong();
+        JsonNode regle = lire(poster(admin, "/api/abonnement/paiements/" + paiementId + "/simulation", "{\"accepte\":true}")
+            .andExpect(status().isOk()));
+        assertTrue(regle.get("effet").asText().startsWith("Consommation de "));
+    }
+
+    @Test
     void telephoneMalien() {
         assertEquals("+22370000001", PaiementAbonnementService.normaliserTelephone("70 00 00 01"));
         assertEquals("+22376543210", PaiementAbonnementService.normaliserTelephone("00223 76-54-32-10"));

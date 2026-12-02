@@ -1,22 +1,29 @@
 package Gestion.Clinique.Samake.Model;
 
 public enum ModuleStructure {
-    ACCUEIL("Accueil et caisse", "Entrée des patients, tickets, triage et encaissements"),
-    CONSULTATIONS("Consultations", "Consultations médicales et prescriptions"),
-    LABORATOIRE("Laboratoire", "Demandes d’analyses, résultats, validation et références"),
-    PHARMACIE("Pharmacie", "Lots, stock et délivrances d’ordonnances"),
-    RENDEZ_VOUS("Rendez-vous", "Planning des médecins et prise de rendez-vous");
+    ACCUEIL("Accueil et caisse", "Entrée des patients, tickets, triage et encaissements", "ticket", "tickets"),
+    CONSULTATIONS("Consultations", "Consultations médicales et prescriptions", "consultation", "consultations"),
+    LABORATOIRE("Laboratoire", "Demandes d’analyses, résultats, validation et références", "analyse", "analyses"),
+    PHARMACIE("Pharmacie", "Lots, stock et délivrances d’ordonnances", "délivrance", "délivrances"),
+    RENDEZ_VOUS("Rendez-vous", "Planning des médecins et prise de rendez-vous", "rendez-vous", "rendez-vous");
 
     private final String libelle;
     private final String description;
+    private final String unite;
+    private final String unites;
 
-    ModuleStructure(String libelle, String description) {
+    ModuleStructure(String libelle, String description, String unite, String unites) {
         this.libelle = libelle;
         this.description = description;
+        this.unite = unite;
+        this.unites = unites;
     }
 
     public String libelle() { return libelle; }
     public String description() { return description; }
+    /** Unité comptée pour la facturation à l'usage (un ticket, une consultation…). */
+    public String unite() { return unite; }
+    public String unites() { return unites; }
 
     public static ModuleStructure forPermission(String permission) {
         return switch (permission.substring(0, permission.indexOf('.'))) {

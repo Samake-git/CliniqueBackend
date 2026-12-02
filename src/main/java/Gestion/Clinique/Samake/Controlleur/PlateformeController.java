@@ -43,9 +43,9 @@ public class PlateformeController {
     @GetMapping("/tarifs")
     public List<Tarif> tarifs(@AuthenticationPrincipal Utilisateur principal) {
         verifier(principal);
-        Map<ModuleStructure, Long> valeurs = new EnumMap<>(ModuleStructure.class);
-        tarifs.findAll().forEach(tarif -> valeurs.put(tarif.getModule(), tarif.getMontantMensuel()));
-        return Arrays.stream(ModuleStructure.values()).map(module -> new Tarif(module, valeurs.get(module))).toList();
+        Map<ModuleStructure, TarifModule> valeurs = new EnumMap<>(ModuleStructure.class);
+        tarifs.findAll().forEach(tarif -> valeurs.put(tarif.getModule(), tarif));
+        return Arrays.stream(ModuleStructure.values()).map(module -> Tarif.de(module, valeurs.get(module))).toList();
     }
 
     @PutMapping("/tarifs/{module}")
@@ -54,14 +54,20 @@ public class PlateformeController {
         verifier(principal);
         if (demande.montantMensuel() == null || demande.montantMensuel() < 0 || demande.montantMensuel() > 1_000_000_000L)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Montant mensuel invalide.");
+        if (demande.prixUnitaire() != null && (demande.prixUnitaire() < 0 || demande.prixUnitaire() > 10_000_000L))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prix unitaire invalide.");
+        if (demande.franchiseMensuelle() != null && (demande.franchiseMensuelle() < 0 || demande.franchiseMensuelle() > 10_000_000L))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nombre d’unités incluses invalide.");
         TarifModule tarif = tarifs.findById(module).orElseGet(() -> {
             TarifModule nouveau = new TarifModule();
             nouveau.setModule(module);
             return nouveau;
         });
         tarif.setMontantMensuel(demande.montantMensuel());
+        if (demande.prixUnitaire() != null) tarif.setPrixUnitaire(demande.prixUnitaire());
+        if (demande.franchiseMensuelle() != null) tarif.setFranchiseMensuelle(demande.franchiseMensuelle());
         tarifs.save(tarif);
-        return new Tarif(module, tarif.getMontantMensuel());
+        return Tarif.de(module, tarif);
     }
 
     @PutMapping("/{id}/abonnement")
@@ -85,6 +91,15 @@ public class PlateformeController {
 
     public record Creation(String nom, String email, String password, Set<ModuleStructure> modules, LocalDate jusquau) {}
     public record Abonnement(Long version, boolean active, LocalDate jusquau, Set<ModuleStructure> modules) {}
-    public record Tarif(ModuleStructure module, Long montantMensuel) {}
-    public record Montant(Long montantMensuel) {}
+    /** Tarif d'un module : forfait mensuel, puis prix par unité au-delà des unités incluses chaque mois. */
+    public record Tarif(ModuleStructure module, String libelle, Long montantMensuel, long prixUnitaire,
+                        long franchiseMensuelle, String unite, String unites) {
+        static Tarif de(ModuleStructure module, TarifModule tarif) {
+            return new Tarif(module, module.libelle(), tarif == null ? null : tarif.getMontantMensuel(),
+                tarif == null ? 0 : tarif.getPrixUnitaire(), tarif == null ? 0 : tarif.getFranchiseMensuelle(),
+                module.unite(), module.unites());
+        }
+    }
+    /** {@code prixUnitaire} et {@code franchiseMensuelle} absents : valeurs inchangées. */
+    public record Montant(Long montantMensuel, Long prixUnitaire, Long franchiseMensuelle) {}
 }

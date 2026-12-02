@@ -22,7 +22,8 @@ import java.util.List;
 @Getter
 @Setter
 public class FactureAbonnement {
-    public enum Nature { SOUSCRIPTION, RENOUVELLEMENT, ACTIVATION }
+    /** CONSOMMATION : usage du mois écoulé au-delà des unités incluses, facturé à terme échu. */
+    public enum Nature { SOUSCRIPTION, RENOUVELLEMENT, ACTIVATION, CONSOMMATION }
     public enum Statut { EMISE, PAYEE, ANNULEE }
 
     @Id
@@ -75,5 +76,5 @@ public class FactureAbonnement {
 
     public boolean ouverte() { return statut == Statut.EMISE; }
 
-    public boolean couvrePeriode() { return nature != Nature.ACTIVATION; }
+    public boolean couvrePeriode() { return nature == Nature.SOUSCRIPTION || nature == Nature.RENOUVELLEMENT; }
 }

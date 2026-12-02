@@ -15,7 +15,19 @@ public final class Vues {
     public enum StatutModule { ACTIF, RESILIATION_PROGRAMMEE, ACTIVATION_EN_ATTENTE, DISPONIBLE, TARIF_A_DEFINIR }
 
     public record Module(ModuleStructure code, String libelle, String description, Long tarifMensuel,
-                         StatutModule statut, LocalDate dateEffet, Long demandeId, Long factureId) {}
+                         StatutModule statut, LocalDate dateEffet, Long demandeId, Long factureId, Usage usage) {}
+
+    /** Tarif à l'usage d'un module : prix par unité au-delà des unités incluses chaque mois. */
+    public record Usage(String unite, String unites, long prixUnitaire, long franchiseMensuelle) {}
+
+    /** Relevé de consommation d'un mois (estimation pour le mois en cours). */
+    public record Consommation(String mois, LocalDate debut, LocalDate fin, boolean enCours, List<LigneConsommation> lignes,
+                               long total, String devise, List<Jour> parJour, FactureResume facture) {}
+
+    public record LigneConsommation(ModuleStructure module, String libelle, String unites, long quantite,
+                                    long franchise, long facturable, long prixUnitaire, long montant) {}
+
+    public record Jour(LocalDate jour, long quantite) {}
 
     public record Demande(Long id, DemandeModule.Type type, ModuleStructure module, String libelle,
                           DemandeModule.Statut statut, LocalDate dateEffet, Long factureId, Instant creeLe, String creePar) {}
@@ -52,5 +64,6 @@ public final class Vues {
     public record Etat(EtatAbonnement etat, LocalDate jusquau, Long joursRestants, String message) {}
 
     public record RapportEcheances(LocalDate date, int resiliationsAppliquees, int facturesGenerees,
-                                   int activationsExpirees, int rappelsEnvoyes, int paiementsClos, List<String> erreurs) {}
+                                   int activationsExpirees, int rappelsEnvoyes, int paiementsClos,
+                                   int facturesConsommation, List<String> erreurs) {}
 }

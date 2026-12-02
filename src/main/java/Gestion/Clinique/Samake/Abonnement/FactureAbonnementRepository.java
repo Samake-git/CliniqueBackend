@@ -18,6 +18,8 @@ public interface FactureAbonnementRepository extends JpaRepository<FactureAbonne
                                                                   Collection<FactureAbonnement.Nature> natures);
     List<FactureAbonnement> findByStatutAndNatureAndDateEcheanceBefore(FactureAbonnement.Statut statut,
                                                                        FactureAbonnement.Nature nature, LocalDate date);
+    Optional<FactureAbonnement> findFirstByStructureIdAndNatureAndPeriodeDebutAndStatutNot(Long structureId,
+        FactureAbonnement.Nature nature, java.time.LocalDate periodeDebut, FactureAbonnement.Statut statut);
     List<FactureAbonnement> findTop200ByOrderByIdDesc();
     List<FactureAbonnement> findTop200ByStatutOrderByIdDesc(FactureAbonnement.Statut statut);
     Optional<FactureAbonnement> findFirstByStructureIdAndStatutAndNatureInOrderByPayeeLeDesc(

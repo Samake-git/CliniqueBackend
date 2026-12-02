@@ -55,6 +55,8 @@ public class AbonnementService {
         Structure structure = structure(structureId);
         LocalDate aujourdhui = regles.aujourdhui();
         Map<ModuleStructure, Long> grille = grilleTarifaire();
+        Map<ModuleStructure, TarifModule> tarifsUsage = new EnumMap<>(ModuleStructure.class);
+        tarifs.findAll().forEach(tarif -> tarifsUsage.put(tarif.getModule(), tarif));
         List<DemandeModule> enCours = demandesEnCours(structureId);
         List<FactureAbonnement> ouvertes = factures.findByStructureIdOrderByIdDesc(structureId).stream()
             .filter(FactureAbonnement::ouverte).toList();
@@ -71,9 +73,12 @@ public class AbonnementService {
             } else {
                 statut = tarif == null ? Vues.StatutModule.TARIF_A_DEFINIR : Vues.StatutModule.DISPONIBLE;
             }
+            TarifModule tarifUsage = tarifsUsage.get(module);
+            Vues.Usage usage = tarifUsage == null || tarifUsage.getPrixUnitaire() == 0 ? null
+                : new Vues.Usage(module.unite(), module.unites(), tarifUsage.getPrixUnitaire(), tarifUsage.getFranchiseMensuelle());
             return new Vues.Module(module, module.libelle(), module.description(), tarif, statut,
                 demande.map(DemandeModule::getDateEffet).orElse(null), demande.map(DemandeModule::getId).orElse(null),
-                demande.map(DemandeModule::getFactureId).orElse(null));
+                demande.map(DemandeModule::getFactureId).orElse(null), usage);
         }).toList();
 
         boolean tarifsComplets = structure.getModules().stream().allMatch(grille::containsKey);
@@ -171,6 +176,7 @@ public class AbonnementService {
         demande.setCreeLe(Instant.now());
         demande.setCreePar(auteur);
         demandes.save(demande);
+        reglerSiGratuite(facture);
         return resume(facture, structure.getNom());
     }
 
@@ -262,6 +268,7 @@ public class AbonnementService {
         FactureAbonnement facture = facturePeriodique(structureId, nature, modules, grille, mois, debut, auteur, aujourdhui);
         facture.setDateEcheance(enCours ? structure.getAbonnementJusquau() : aujourdhui);
         enregistrer(facture);
+        reglerSiGratuite(facture);
         return resume(facture, structure.getNom());
     }
 
@@ -315,9 +322,18 @@ public class AbonnementService {
                 effet = (facture.getNature() == Nature.SOUSCRIPTION ? "Abonnement souscrit" : "Abonnement prolongé")
                     + " jusqu’au " + JOUR.format(fin);
             }
+            case CONSOMMATION -> effet = "Consommation de " + ConsommationService.libelleMois(facture.getPeriodeDebut()) + " réglée";
             default -> throw new IllegalStateException();
         }
         return effet;
+    }
+
+    /**
+     * Un module facturé uniquement à l'usage a un forfait nul : sa facture d'abonnement est réglée d'office,
+     * seule la consommation sera facturée.
+     */
+    private void reglerSiGratuite(FactureAbonnement facture) {
+        if (facture.ouverte() && facture.getMontantTtc() == 0) appliquerFacturePayee(facture, Instant.now());
     }
 
     @Transactional
@@ -373,6 +389,7 @@ public class AbonnementService {
             SYSTEME, aujourdhui);
         facture.setDateEcheance(jours >= 0 ? jusquau : aujourdhui);
         enregistrer(facture);
+        reglerSiGratuite(facture);
         return Optional.of(facture);
     }
 
@@ -494,7 +511,7 @@ public class AbonnementService {
         return facture;
     }
 
-    private FactureAbonnement nouvelleFacture(Nature nature, long structureId, String auteur, LocalDate aujourdhui) {
+    FactureAbonnement nouvelleFacture(Nature nature, long structureId, String auteur, LocalDate aujourdhui) {
         FactureAbonnement facture = new FactureAbonnement();
         facture.setNature(nature);
         facture.setStructureId(structureId);
@@ -505,7 +522,7 @@ public class AbonnementService {
         return facture;
     }
 
-    private void enregistrer(FactureAbonnement facture) {
+    void enregistrer(FactureAbonnement facture) {
         long ht = facture.getLignes().stream().mapToLong(LigneFactureAbonnement::getMontant).sum();
         facture.setMontantHt(ht);
         facture.setMontantTva(regles.tva(ht));
