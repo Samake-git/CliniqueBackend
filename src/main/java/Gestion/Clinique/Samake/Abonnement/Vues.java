@@ -21,6 +21,18 @@ public final class Vues {
     public record Usage(String unite, String unites, long prixUnitaire, long franchiseMensuelle) {}
 
     /** Relevé de consommation d'un mois (estimation pour le mois en cours). */
+    /** Moyen de paiement publié par Keneyaso, avec sa procédure (une étape par ligne). */
+    public record MoyenPaiement(Long id, PaiementAbonnement.Moyen type, String libelle, String titulaire, String numero,
+                                String instructions, boolean actif, int ordre) {}
+
+    /** Paiement déclaré par une structure, en attente de vérification ou traité par Keneyaso. */
+    public record Declaration(Long id, Long structureId, String structureNom, Long factureId, String factureNumero,
+                              Long moyenId, String moyenLibelle, PaiementAbonnement.Moyen moyenType, long montant,
+                              String devise, String reference, String commentaire, String justificatifNom,
+                              String justificatifType, int justificatifTaille, DeclarationPaiement.Statut statut,
+                              Instant declareLe, String declarePar, Instant verifieLe, String verifiePar,
+                              String motifRefus) {}
+
     public record Consommation(String mois, LocalDate debut, LocalDate fin, boolean enCours, List<LigneConsommation> lignes,
                                long total, String devise, List<Jour> parJour, FactureResume facture) {}
 

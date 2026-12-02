@@ -369,6 +369,64 @@ class AbonnementWorkflowTest {
     }
 
     @Test
+    void laStructureDeclareSonPaiementEtKeneyasoValideApresVerification() throws Exception {
+        long moyen = lire(mvc.perform(post("/api/plateforme/abonnements/moyens-paiement").with(user(plateforme))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"ORANGE_MONEY\",\"libelle\":\"Orange Money\",\"titulaire\":\"Keneyaso SARL\","
+                    + "\"numero\":\"+223 70 00 00 01\",\"instructions\":\"Composez #144#\\nPayez le montant\",\"actif\":true}"))
+            .andExpect(status().isCreated())).get("id").asLong();
+        mvc.perform(post("/api/plateforme/abonnements/moyens-paiement").with(user(plateforme)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"VIREMENT\",\"libelle\":\"Ancien compte\",\"instructions\":\"x\",\"actif\":false}"))
+            .andExpect(status().isCreated());
+        mvc.perform(put("/api/plateforme/structures/tarifs/ACCUEIL").with(user(plateforme)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"montantMensuel\":10000}")).andExpect(status().isOk());
+        String admin = inscrire("Clinique Justificatif", "justificatif@example.test");
+        long facture = lire(poster(admin, "/api/abonnement/renouvellement", "{\"mois\":1,\"modules\":[\"ACCUEIL\"]}")
+            .andExpect(status().isCreated())).get("id").asLong();
+
+        JsonNode moyens = lire(mvc.perform(get("/api/abonnement/moyens-paiement").header("Authorization", admin)).andExpect(status().isOk()));
+        assertEquals(1, moyens.size(), "seuls les moyens actifs sont proposés");
+        assertEquals("+223 70 00 00 01", moyens.get(0).get("numero").asText());
+
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0};
+        var recu = new org.springframework.mock.web.MockMultipartFile("justificatif", "recu.png", "image/png", png);
+        var faux = new org.springframework.mock.web.MockMultipartFile("justificatif", "recu.png", "image/png", "<html>".getBytes());
+        mvc.perform(multipart("/api/abonnement/factures/" + facture + "/declarations").file(faux)
+                .param("moyenId", String.valueOf(moyen)).param("reference", "OM-123").header("Authorization", admin))
+            .andExpect(status().isBadRequest());
+        long premiere = lire(mvc.perform(multipart("/api/abonnement/factures/" + facture + "/declarations").file(recu)
+                .param("moyenId", String.valueOf(moyen)).param("reference", "OM-123").header("Authorization", admin))
+            .andExpect(status().isCreated()).andExpect(jsonPath("statut").value("A_VERIFIER"))).get("id").asLong();
+        mvc.perform(multipart("/api/abonnement/factures/" + facture + "/declarations").file(recu)
+                .param("moyenId", String.valueOf(moyen)).param("reference", "OM-124").header("Authorization", admin))
+            .andExpect(status().isConflict());
+
+        JsonNode file = lire(mvc.perform(get("/api/plateforme/abonnements/declarations").param("statut", "A_VERIFIER")
+            .with(user(plateforme))).andExpect(status().isOk()));
+        assertEquals("Clinique Justificatif", file.get(0).get("structureNom").asText());
+        mvc.perform(get("/api/plateforme/abonnements/declarations/" + premiere + "/justificatif").with(user(plateforme)))
+            .andExpect(status().isOk()).andExpect(content().contentType("image/png")).andExpect(content().bytes(png));
+
+        mvc.perform(post("/api/plateforme/abonnements/declarations/" + premiere + "/refus").with(user(plateforme))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Montant non reçu\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("statut").value("REFUSEE"));
+        long seconde = lire(mvc.perform(multipart("/api/abonnement/factures/" + facture + "/declarations").file(recu)
+                .param("moyenId", String.valueOf(moyen)).param("reference", "OM-125").header("Authorization", admin))
+            .andExpect(status().isCreated())).get("id").asLong();
+        mvc.perform(post("/api/plateforme/abonnements/declarations/" + seconde + "/validation").with(user(plateforme)))
+            .andExpect(status().isOk()).andExpect(jsonPath("statut").value("VALIDEE"));
+        mvc.perform(post("/api/plateforme/abonnements/declarations/" + seconde + "/validation").with(user(plateforme)))
+            .andExpect(status().isConflict());
+
+        JsonNode vue = lire(mvc.perform(get("/api/abonnement").header("Authorization", admin)).andExpect(status().isOk()));
+        assertEquals("ACTIF", vue.get("etat").asText());
+        assertEquals(0, vue.get("facturesOuvertes").size());
+        JsonNode miennes = lire(mvc.perform(get("/api/abonnement/declarations").header("Authorization", admin)));
+        assertEquals("VALIDEE", miennes.get(0).get("statut").asText());
+        assertEquals("Montant non reçu", miennes.get(1).get("motifRefus").asText());
+    }
+
+    @Test
     void telephoneMalien() {
         assertEquals("+22370000001", PaiementAbonnementService.normaliserTelephone("70 00 00 01"));
         assertEquals("+22376543210", PaiementAbonnementService.normaliserTelephone("00223 76-54-32-10"));
