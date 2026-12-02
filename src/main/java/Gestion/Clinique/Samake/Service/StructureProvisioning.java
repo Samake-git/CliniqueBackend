@@ -38,14 +38,18 @@ public class StructureProvisioning {
                 || adresse != null && adresse.length() > 255)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type, téléphone ou adresse invalide.");
         if (demande.nom() == null || demande.nom().isBlank() || demande.nom().length() > 180
-                || demande.email() == null || !demande.email().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+                || demande.email() == null || !demande.email().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
                 || demande.password() == null || demande.password().length() < 12 || demande.password().length() > 72
                 || demande.modules() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String email = demande.email().trim().toLowerCase(java.util.Locale.ROOT);
         var role = roles.findByNom("ADMIN").orElseThrow();
         var manager = factory.createEntityManager();
         var transaction = manager.getTransaction();
         try {
             transaction.begin();
+            Number existants = (Number) manager.createNativeQuery("select count(*) from utilisateur where lower(email) = ?")
+                .setParameter(1, email).getSingleResult();
+            if (existants.longValue() > 0) throw new IllegalStateException("Adresse déjà utilisée");
             Structure structure = new Structure();
             structure.setNom(demande.nom().trim());
             structure.setModules(new HashSet<>(demande.modules()));
@@ -58,7 +62,7 @@ public class StructureProvisioning {
             // Bootstrap the first account atomically with its structure; no tenant session exists yet.
             manager.createNativeQuery("insert into utilisateur (tenant_id, structure_id, email, password, nom, prenom, role_id) values (?, ?, ?, ?, ?, ?, ?)")
                 .setParameter(1, structure.getId()).setParameter(2, structure.getId())
-                .setParameter(3, demande.email().trim()).setParameter(4, passwords.encode(demande.password()))
+                .setParameter(3, email).setParameter(4, passwords.encode(demande.password()))
                 .setParameter(5, "Administration").setParameter(6, structure.getNom()).setParameter(7, role.getId()).executeUpdate();
             transaction.commit();
             return structure;

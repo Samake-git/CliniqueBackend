@@ -354,6 +354,21 @@ class AbonnementWorkflowTest {
     }
 
     @Test
+    void lAdresseEMailNeTientPasCompteDesMajuscules() throws Exception {
+        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nom\":\"Clinique Casse\",\"email\":\" Direction@Casse.TEST \",\"password\":\"password-test-12345\"}"))
+            .andExpect(status().isCreated());
+        for (String saisie : new String[]{"direction@casse.test", "Direction@Casse.TEST", " DIRECTION@casse.test "}) {
+            mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"" + saisie + "\",\"password\":\"password-test-12345\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("email").value("direction@casse.test"));
+        }
+        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nom\":\"Clinique Casse bis\",\"email\":\"DIRECTION@casse.test\",\"password\":\"password-test-12345\"}"))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
     void telephoneMalien() {
         assertEquals("+22370000001", PaiementAbonnementService.normaliserTelephone("70 00 00 01"));
         assertEquals("+22376543210", PaiementAbonnementService.normaliserTelephone("00223 76-54-32-10"));

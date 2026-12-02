@@ -20,12 +20,15 @@ public class UtilisateurService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        var structures = jdbc.queryForList("select tenant_id from utilisateur where email = ?", Long.class, username);
-        if (structures.size() != 1 || structures.get(0) == null) {
+        // L'adresse e-mail ne tient pas compte des majuscules (PostgreSQL compare les textes à l'identique).
+        String saisie = username == null ? "" : username.trim();
+        var comptes = jdbc.queryForList("select email, tenant_id from utilisateur where lower(email) = lower(?)", saisie);
+        if (comptes.size() != 1 || comptes.get(0).get("tenant_id") == null) {
             throw new UsernameNotFoundException("Identifiants incorrects");
         }
-        StructureContext.set(structures.get(0));
-        return utilisateurRepository.findByEmail(username)
+        String email = (String) comptes.get(0).get("email");
+        StructureContext.set(((Number) comptes.get(0).get("tenant_id")).longValue());
+        return utilisateurRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("Utilisateur non trouvé : " + username));
     }
 
