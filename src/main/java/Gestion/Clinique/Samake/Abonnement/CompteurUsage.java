@@ -36,7 +36,8 @@ public class CompteurUsage implements HibernatePropertiesCustomizer {
         Consultation.class, ModuleStructure.CONSULTATIONS,
         Analyse.class, ModuleStructure.LABORATOIRE,
         Delivrance.class, ModuleStructure.PHARMACIE,
-        RendezVous.class, ModuleStructure.RENDEZ_VOUS);
+        RendezVous.class, ModuleStructure.RENDEZ_VOUS,
+        Gestion.Clinique.Samake.Hospitalisation.Sejour.class, ModuleStructure.HOSPITALISATION);
 
     private static final String INSERTION =
         "insert into consommation_usage (structure_id, module_structure, reference, jour, enregistre_le) values (?, ?, ?, ?, ?)";

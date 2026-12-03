@@ -43,4 +43,18 @@ class StructureSchemaMigrationTest {
             }
         }
     }
+
+    @Test
+    void moduleListsFrozenByOldSchemasAcceptNewModules() throws Exception {
+        var source = new DriverManagerDataSource("jdbc:h2:mem:legacy-modules;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
+        try (Connection connection = source.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE structure_module (structure_id BIGINT NOT NULL, module VARCHAR(255) NOT NULL "
+                    + "CHECK (module IN ('ACCUEIL','CONSULTATIONS','LABORATOIRE','PHARMACIE','RENDEZ_VOUS')))");
+        }
+        new StructureSchemaMigration().structureSchemaMigrationRunner(source);
+        new StructureSchemaMigration().structureSchemaMigrationRunner(source);
+        try (Connection connection = source.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("INSERT INTO structure_module VALUES (1, 'HOSPITALISATION')");
+        }
+    }
 }

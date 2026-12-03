@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import javax.sql.DataSource;
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -54,6 +55,7 @@ public class StructureSchemaMigration {
                 }
             }
             supprimerUniciteGlobaleDesLots(connection);
+            ouvrirListesDeModules(connection);
         }
         return new MigrationState(initializeLegacyModules);
     }
@@ -87,5 +89,58 @@ public class StructureSchemaMigration {
             }
         }
     }
+    /**
+     * Hibernate fige la liste des modules dans les colonnes énumérées à leur création (contrainte CHECK sur PostgreSQL et H2,
+     * type ENUM sur MySQL/MariaDB) et ne la met jamais à jour. Ces listes sont retirées quand un module plus récent
+     * (Hospitalisation) y manque, pour que les tables existantes acceptent les nouveaux modules.
+     */
+    static void ouvrirListesDeModules(Connection connection) throws SQLException {
+        String produit = connection.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
+        boolean mariadb = produit.contains("mariadb");
+        boolean mysql = mariadb || produit.contains("mysql");
+        String schema = mysql ? connection.getCatalog() : connection.getSchema();
+        List<String[]> contraintes = new ArrayList<>();
+        String requete = """
+                SELECT tc.table_schema, tc.table_name, tc.constraint_name, cc.check_clause FROM information_schema.table_constraints tc
+                JOIN information_schema.check_constraints cc ON cc.constraint_name = tc.constraint_name
+                  AND cc.constraint_schema = tc.constraint_schema
+                WHERE tc.constraint_type = 'CHECK'""";
+        try (Statement statement = connection.createStatement(); ResultSet lignes = statement.executeQuery(requete)) {
+            while (lignes.next()) {
+                String clause = lignes.getString(4);
+                if (schema != null && !schema.equalsIgnoreCase(lignes.getString(1))) continue;
+                if (clause == null || !clause.contains("RENDEZ_VOUS") || !clause.contains("PHARMACIE")
+                        || clause.contains("HOSPITALISATION")) continue;
+                contraintes.add(new String[]{lignes.getString(2), lignes.getString(3)});
+            }
+        } catch (SQLException ignoree) {
+            // Base sans vue check_constraints (MySQL 5.7) : il n'y a alors pas de contrainte CHECK à retirer.
+        }
+        for (String[] contrainte : contraintes) {
+            if (!contrainte[0].matches("[A-Za-z0-9_]+") || !contrainte[1].matches("[A-Za-z0-9_]+")) continue;
+            String guillemet = mysql ? "`" : "\"";
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("ALTER TABLE " + guillemet + contrainte[0] + guillemet
+                        + (mysql && !mariadb ? " DROP CHECK " : " DROP CONSTRAINT ") + guillemet + contrainte[1] + guillemet);
+            }
+        }
+        if (!mysql) return;
+        List<String[]> colonnes = new ArrayList<>();
+        String enumerees = """
+                SELECT table_name, column_name, is_nullable FROM information_schema.columns
+                WHERE table_schema = DATABASE() AND data_type = 'enum' AND column_type LIKE '%RENDEZ_VOUS%'
+                  AND column_type LIKE '%PHARMACIE%' AND column_type NOT LIKE '%HOSPITALISATION%'""";
+        try (Statement statement = connection.createStatement(); ResultSet lignes = statement.executeQuery(enumerees)) {
+            while (lignes.next()) colonnes.add(new String[]{lignes.getString(1), lignes.getString(2), lignes.getString(3)});
+        }
+        for (String[] colonne : colonnes) {
+            if (!colonne[0].matches("[A-Za-z0-9_]+") || !colonne[1].matches("[A-Za-z0-9_]+")) continue;
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("ALTER TABLE `" + colonne[0] + "` MODIFY COLUMN `" + colonne[1] + "` VARCHAR(40)"
+                        + ("NO".equalsIgnoreCase(colonne[2]) ? " NOT NULL" : ""));
+            }
+        }
+    }
+
     public record MigrationState(boolean initializeLegacyModules) {}
 }

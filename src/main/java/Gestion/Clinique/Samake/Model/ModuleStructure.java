@@ -5,7 +5,8 @@ public enum ModuleStructure {
     CONSULTATIONS("Consultations", "Consultations médicales et prescriptions", "consultation", "consultations"),
     LABORATOIRE("Laboratoire", "Demandes d’analyses, résultats, validation et références", "analyse", "analyses"),
     PHARMACIE("Pharmacie", "Lots, stock et délivrances d’ordonnances", "délivrance", "délivrances"),
-    RENDEZ_VOUS("Rendez-vous", "Planning des médecins et prise de rendez-vous", "rendez-vous", "rendez-vous");
+    RENDEZ_VOUS("Rendez-vous", "Planning des médecins et prise de rendez-vous", "rendez-vous", "rendez-vous"),
+    HOSPITALISATION("Hospitalisation", "Services, chambres, lits, admissions et séjours", "séjour", "séjours");
 
     private final String libelle;
     private final String description;
@@ -32,6 +33,7 @@ public enum ModuleStructure {
             case "LABORATOIRE" -> LABORATOIRE;
             case "PHARMACIE" -> PHARMACIE;
             case "RENDEZ_VOUS" -> RENDEZ_VOUS;
+            case "HOSPITALISATION" -> HOSPITALISATION;
             default -> null;
         };
     }

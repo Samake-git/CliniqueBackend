@@ -685,6 +685,89 @@ class SamakeApplicationTests {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void hospitalisationAdmissionTransfertSortieEtFacturation() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String base = "/api/hospitalisation";
+        String plan = envoyer(admin, base + "/unites", Map.of("nom", "Médecine (démo hospitalisation)"), 201);
+        long uniteId = trouver(json.readTree(plan).get("unites"), "nom", "Médecine (démo hospitalisation)").get("id").asLong();
+        envoyer(admin, base + "/unites", Map.of("nom", "MÉDECINE (démo hospitalisation)"), 409);
+        plan = envoyer(admin, base + "/chambres", Map.of("uniteId", uniteId, "numero", "H101", "categorie", "COMMUNE",
+                "tarifNuitee", 5000, "nombreLits", 2), 201);
+        var chambre = trouver(trouver(json.readTree(plan).get("unites"), "id", String.valueOf(uniteId)).get("chambres"), "numero", "H101");
+        long chambreId = chambre.get("id").asLong();
+        long lit1 = chambre.get("lits").get(0).get("id").asLong();
+        long lit2 = chambre.get("lits").get(1).get("id").asLong();
+        envoyer(admin, base + "/chambres", Map.of("uniteId", uniteId, "numero", "H102", "tarifNuitee", 2.5), 400);
+
+        Patient patient = new Patient();
+        patient.setNom("Patient démo hospitalisation");
+        patient = patients.save(patient);
+        Patient autre = new Patient();
+        autre.setNom("Autre patient hospitalisation");
+        autre = patients.save(autre);
+
+        // Admission : au moins une nuitée est due dès l'entrée, au tarif de la chambre.
+        String admis = envoyer(admin, base + "/sejours", Map.of("patientId", patient.getId(), "litId", lit1,
+                "motif", "Paludisme grave"), 201);
+        long sejour = json.readTree(admis).get("id").asLong();
+        String chemin = base + "/sejours/" + sejour;
+        mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.enCours").value(true)).andExpect(jsonPath("$.facturation.nuitees").value(5000))
+                .andExpect(jsonPath("$.facturation.reste").value(5000));
+        envoyer(admin, base + "/sejours", Map.of("patientId", patient.getId(), "litId", lit2, "motif", "Doublon"), 409);
+        envoyer(admin, base + "/sejours", Map.of("patientId", autre.getId(), "litId", lit1, "motif", "Lit occupé"), 409);
+
+        // Transfert : l'ancien lit part au nettoyage, le tarif reste celui figé au placement.
+        envoyer(admin, chemin + "/transfert", Map.of("litId", lit2, "motif", "Rapprochement du poste de soins"), 200);
+        mvc.perform(put(base + "/chambres/" + chambreId).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "numero", "H101", "categorie", "COMMUNE", "tarifNuitee", 8000))))
+                .andExpect(status().isOk());
+        envoyer(admin, base + "/sejours", Map.of("patientId", autre.getId(), "litId", lit1, "motif", "Nettoyage"), 409);
+        String dossier = envoyer(admin, chemin + "/actes", Map.of("libelle", "Perfusion", "quantite", 2, "prixUnitaire", 1500), 200);
+        var vue = json.readTree(dossier);
+        org.junit.jupiter.api.Assertions.assertEquals(2, vue.get("placements").size());
+        org.junit.jupiter.api.Assertions.assertEquals(5000, vue.get("facturation").get("nuitees").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(8000, vue.get("facturation").get("total").asLong());
+        long acte = vue.get("actes").get(0).get("id").asLong();
+
+        String reference = java.util.UUID.randomUUID().toString();
+        envoyer(admin, chemin + "/paiements", Map.of("montant", 9000, "mode", "ESPECES", "reference", reference), 409);
+        envoyer(admin, chemin + "/paiements", Map.of("montant", 8000, "mode", "MOBILE_MONEY", "reference", reference), 400);
+        envoyer(admin, chemin + "/paiements", Map.of("montant", 8000, "mode", "ESPECES", "reference", reference), 200);
+        String paye = envoyer(admin, chemin + "/paiements", Map.of("montant", 8000, "mode", "ESPECES", "reference", reference), 200);
+        org.junit.jupiter.api.Assertions.assertEquals(0, json.readTree(paye).get("facturation").get("reste").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(1, json.readTree(paye).get("facturation").get("paiements").size());
+        envoyer(admin, chemin + "/actes/" + acte + "/annuler", Map.of("motif", "Erreur"), 409);
+
+        // Sortie : le séjour est clos, plus d'acte possible, le lit attend son nettoyage.
+        envoyer(admin, chemin + "/sortie", Map.of("mode", "DOMICILE", "resume", "Guéri"), 200);
+        envoyer(admin, chemin + "/actes", Map.of("libelle", "Tardif", "quantite", 1, "prixUnitaire", 100), 409);
+        envoyer(admin, base + "/lits/" + lit1 + "/etat", Map.of("etat", "OCCUPE"), 400);
+        plan = envoyer(admin, base + "/lits/" + lit1 + "/etat", Map.of("etat", "LIBRE"), 200);
+        var lits = trouver(trouver(json.readTree(plan).get("unites"), "id", String.valueOf(uniteId)).get("chambres"), "numero", "H101")
+                .get("lits");
+        org.junit.jupiter.api.Assertions.assertEquals("LIBRE", trouver(lits, "id", String.valueOf(lit1)).get("etat").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("NETTOYAGE", trouver(lits, "id", String.valueOf(lit2)).get("etat").asText());
+        mvc.perform(get(base + "/sejours").param("enCours", "false").param("recherche", "démo hospitalisation")
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(sejour))
+                .andExpect(jsonPath("$[0].modeSortie").value("DOMICILE"));
+        envoyer(admin, base + "/sejours", Map.of("patientId", patient.getId(), "litId", lit1, "motif", "Réadmission"), 201);
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
+        for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
+        throw new AssertionError("Introuvable : " + champ + " = " + valeur);
+    }
+
+    private String envoyer(String jeton, String chemin, Map<String, ?> corps, int attendu) throws Exception {
+        return mvc.perform(post(chemin).header(HttpHeaders.AUTHORIZATION, jeton)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps)))
+                .andExpect(status().is(attendu)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
     private String login(String email, String password) throws Exception {
         String response = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("email", email, "password", password))))

@@ -136,6 +136,18 @@ public class Security {
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements/{reglement}/annuler");
         allow(requests, PHARMACIE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances");
         allow(requests, PHARMACIE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances/{mouvement}/annuler");
+        allow(requests, HOSPITALISATION_READ, HttpMethod.GET, "/api/hospitalisation/plan", "/api/hospitalisation/sejours",
+                "/api/hospitalisation/sejours/{id}");
+        allow(requests, HOSPITALISATION_GERER, HttpMethod.POST, "/api/hospitalisation/unites", "/api/hospitalisation/chambres",
+                "/api/hospitalisation/lits");
+        allow(requests, HOSPITALISATION_GERER, HttpMethod.PUT, "/api/hospitalisation/unites/{id}", "/api/hospitalisation/chambres/{id}",
+                "/api/hospitalisation/lits/{id}");
+        allow(requests, HOSPITALISATION_CREATE, HttpMethod.POST, "/api/hospitalisation/sejours");
+        allow(requests, HOSPITALISATION_UPDATE, HttpMethod.POST, "/api/hospitalisation/lits/{id}/etat",
+                "/api/hospitalisation/sejours/{id}/transfert", "/api/hospitalisation/sejours/{id}/sortie",
+                "/api/hospitalisation/sejours/{id}/actes", "/api/hospitalisation/sejours/{id}/actes/{acte}/annuler");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/hospitalisation/sejours/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/hospitalisation/sejours/{id}/paiements/{reglement}/annuler");
         requests.anyRequest().denyAll();
     }
 
