@@ -1,0 +1,339 @@
+code;libelle
+A00.9;Choléra, sans précision
+A01.0;Fièvre typhoïde
+A01.4;Paratyphoïde, sans précision
+A03.9;Shigellose, sans précision
+A06.0;Dysenterie amibienne aiguë
+A06.9;Amibiase, sans précision
+A07.1;Giardiase [lambliase]
+A08.4;Infection intestinale virale, sans précision
+A09.0;Gastroentérites et colites d'origine infectieuse, autres et non précisées
+A09.9;Gastroentérite et colite d'origine non précisée
+A15.0;Tuberculose pulmonaire, confirmée par examen microscopique de l'expectoration
+A16.2;Tuberculose pulmonaire, sans mention de confirmation bactériologique ou histologique
+A18.0;Tuberculose des os et des articulations
+A19.9;Tuberculose miliaire, sans précision
+A27.9;Leptospirose, sans précision
+A30.9;Lèpre, sans précision
+A33;Tétanos néonatal
+A35;Autres formes de tétanos
+A37.9;Coqueluche, sans précision
+A39.0;Méningite à méningocoques
+A39.9;Infection à méningocoques, sans précision
+A41.9;Sepsis, sans précision
+A46;Érysipèle
+A50.9;Syphilis congénitale, sans précision
+A53.9;Syphilis, sans précision
+A54.9;Infection gonococcique, sans précision
+A56.0;Infection à Chlamydia des voies génito-urinaires basses
+A59.0;Trichomonase urogénitale
+A60.0;Infection des organes génitaux et des voies génito-urinaires due au virus de l'herpès
+A63.0;Condylomes anogénitaux (vénériens)
+A64;Maladies sexuellement transmises, sans précision
+A82.9;Rage, sans précision
+A90;Dengue [dengue classique]
+A91;Fièvre hémorragique due au virus de la dengue
+A95.9;Fièvre jaune, sans précision
+A96.2;Fièvre de Lassa
+A98.4;Maladie à virus Ebola
+B01.9;Varicelle, sans complication
+B02.9;Zona, sans complication
+B05.9;Rougeole, sans complication
+B06.9;Rubéole, sans complication
+B15.9;Hépatite aiguë A, sans coma hépatique
+B16.9;Hépatite aiguë B, sans agent delta et sans coma hépatique
+B17.1;Hépatite aiguë C
+B18.1;Hépatite virale chronique B sans agent delta
+B18.2;Hépatite virale chronique C
+B20.9;Maladie par VIH, ayant entraîné une maladie infectieuse ou parasitaire non précisée
+B24;Immunodéficience humaine virale [VIH], sans précision
+B26.9;Oreillons, sans complication
+B34.9;Infection virale, sans précision
+B35.0;Teigne de la barbe et du cuir chevelu
+B35.4;Teigne de la peau glabre
+B36.0;Pityriasis versicolor
+B37.0;Stomatite candidosique
+B37.3;Candidose de la vulve et du vagin
+B37.9;Candidose, sans précision
+B50.0;Paludisme à Plasmodium falciparum avec complications cérébrales
+B50.8;Autres formes graves et compliquées du paludisme à Plasmodium falciparum
+B50.9;Paludisme à Plasmodium falciparum, sans précision
+B51.9;Paludisme à Plasmodium vivax, sans complication
+B52.9;Paludisme à Plasmodium malariae, sans complication
+B53.0;Paludisme à Plasmodium ovale
+B54;Paludisme, sans précision
+B55.0;Leishmaniose viscérale
+B55.1;Leishmaniose cutanée
+B56.9;Trypanosomiase africaine, sans précision
+B65.0;Schistosomiase due à Schistosoma haematobium [schistosomiase urinaire]
+B65.1;Schistosomiase due à Schistosoma mansoni [schistosomiase intestinale]
+B65.9;Schistosomiase, sans précision
+B68.9;Taeniase, sans précision
+B72;Dracunculose
+B73;Onchocercose
+B74.0;Filariose due à Wuchereria bancrofti
+B76.9;Ankylostomiase, sans précision
+B77.9;Ascaridiase, sans précision
+B79;Trichocéphalose
+B80;Oxyurose
+B82.9;Parasitose intestinale, sans précision
+B86;Gale
+B99;Maladies infectieuses, autres et non précisées
+C16.9;Tumeur maligne de l'estomac, sans précision
+C18.9;Tumeur maligne du côlon, sans précision
+C22.0;Carcinome hépatocellulaire
+C34.9;Tumeur maligne des bronches ou du poumon, sans précision
+C50.9;Tumeur maligne du sein, sans précision
+C53.9;Tumeur maligne du col de l'utérus, sans précision
+C61;Tumeur maligne de la prostate
+C67.9;Tumeur maligne de la vessie, sans précision
+C80.9;Tumeur maligne de siège primitif non précisé
+C91.0;Leucémie lymphoblastique aiguë
+C92.0;Leucémie myéloïde aiguë
+D25.9;Léiomyome de l'utérus, sans précision
+D36.9;Tumeur bénigne de siège non précisé
+D50.9;Anémie par carence en fer, sans précision
+D52.9;Anémie par carence en acide folique, sans précision
+D53.9;Anémie nutritionnelle, sans précision
+D57.0;Anémie à hématies falciformes [drépanocytose] avec crises
+D57.1;Anémie à hématies falciformes [drépanocytose] sans crises
+D57.3;Trait drépanocytaire
+D58.2;Autres hémoglobinopathies
+D64.9;Anémie, sans précision
+D69.6;Thrombopénie, sans précision
+D70;Agranulocytose
+E03.9;Hypothyroïdie, sans précision
+E04.9;Goitre non toxique, sans précision
+E05.0;Thyrotoxicose avec goitre diffus [maladie de Basedow]
+E05.9;Thyrotoxicose, sans précision
+E10.9;Diabète sucré de type 1, sans complication
+E11.9;Diabète sucré de type 2, sans complication
+E11.6;Diabète sucré de type 2, avec autres complications précisées
+E14.9;Diabète sucré, sans précision, sans complication
+E16.2;Hypoglycémie, sans précision
+E40;Kwashiorkor
+E41;Marasme nutritionnel
+E43;Malnutrition protéino-énergétique grave, sans précision
+E44.0;Malnutrition protéino-énergétique modérée
+E44.1;Malnutrition protéino-énergétique légère
+E46;Malnutrition protéino-énergétique, sans précision
+E50.9;Avitaminose A, sans précision
+E55.0;Rachitisme évolutif
+E66.9;Obésité, sans précision
+E78.0;Hypercholestérolémie essentielle
+E78.5;Hyperlipidémie, sans précision
+E86;Hypovolémie (déshydratation)
+E87.1;Hypo-osmolarité et hyponatrémie
+E87.6;Hypokaliémie
+F10.2;Troubles mentaux et du comportement liés à l'utilisation d'alcool : syndrome de dépendance
+F20.9;Schizophrénie, sans précision
+F29;Psychose non organique, sans précision
+F31.9;Trouble affectif bipolaire, sans précision
+F32.9;Épisode dépressif, sans précision
+F41.1;Anxiété généralisée
+F41.9;Trouble anxieux, sans précision
+F43.1;État de stress post-traumatique
+G03.9;Méningite, sans précision
+G04.9;Encéphalite, myélite et encéphalomyélite, sans précision
+G40.9;Épilepsie, sans précision
+G41.9;État de mal épileptique, sans précision
+G43.9;Migraine, sans précision
+G44.2;Céphalée dite de tension
+G51.0;Paralysie faciale [paralysie de Bell]
+G62.9;Polynévrite, sans précision
+G80.9;Paralysie cérébrale, sans précision
+H10.9;Conjonctivite, sans précision
+H25.9;Cataracte sénile, sans précision
+H26.9;Cataracte, sans précision
+H40.9;Glaucome, sans précision
+H52.1;Myopie
+H66.9;Otite moyenne, sans précision
+H60.9;Otite externe, sans précision
+H61.2;Bouchon de cérumen
+H81.1;Vertige paroxystique bénin
+H91.9;Perte de l'audition, sans précision
+I10;Hypertension essentielle (primitive)
+I11.9;Cardiopathie hypertensive sans insuffisance cardiaque (congestive)
+I20.9;Angine de poitrine, sans précision
+I21.9;Infarctus aigu du myocarde, sans précision
+I25.9;Cardiopathie ischémique chronique, sans précision
+I05.9;Maladie de la valvule mitrale, sans précision
+I09.9;Cardiopathie rhumatismale, sans précision
+I26.9;Embolie pulmonaire, sans mention de cœur pulmonaire aigu
+I42.9;Myocardiopathie, sans précision
+I48;Fibrillation et flutter auriculaires
+I50.9;Insuffisance cardiaque, sans précision
+I61.9;Hémorragie intracérébrale, sans précision
+I63.9;Infarctus cérébral, sans précision
+I64;Accident vasculaire cérébral, non précisé comme étant hémorragique ou par infarctus
+I80.2;Phlébite et thrombophlébite d'autres vaisseaux profonds des membres inférieurs
+I83.9;Varices des membres inférieurs sans ulcère ou inflammation
+I84.9;Hémorroïdes sans complication, sans précision
+I95.9;Hypotension, sans précision
+J00;Rhinopharyngite aiguë [rhume banal]
+J01.9;Sinusite aiguë, sans précision
+J02.9;Pharyngite aiguë, sans précision
+J03.9;Amygdalite aiguë, sans précision
+J04.0;Laryngite aiguë
+J06.9;Infection aiguë des voies respiratoires supérieures, sans précision
+J11.1;Grippe avec d'autres manifestations respiratoires, virus non identifié
+J12.9;Pneumopathie virale, sans précision
+J15.9;Pneumopathie bactérienne, sans précision
+J18.0;Bronchopneumonie, sans précision
+J18.9;Pneumopathie, sans précision
+J20.9;Bronchite aiguë, sans précision
+J21.9;Bronchiolite aiguë, sans précision
+J30.4;Rhinite allergique, sans précision
+J32.9;Sinusite chronique, sans précision
+J40;Bronchite, non précisée comme aiguë ou chronique
+J44.9;Maladie pulmonaire obstructive chronique, sans précision
+J45.9;Asthme, sans précision
+J46;État de mal asthmatique
+J81;Œdème pulmonaire
+J90;Épanchement pleural, non classé ailleurs
+K02.9;Carie dentaire, sans précision
+K04.7;Abcès périapical sans fistule
+K05.1;Gingivite chronique
+K12.1;Autres formes de stomatite
+K21.9;Reflux gastro-œsophagien sans œsophagite
+K25.9;Ulcère de l'estomac, sans précision
+K26.9;Ulcère du duodénum, sans précision
+K29.7;Gastrite, sans précision
+K30;Dyspepsie
+K35.8;Appendicite aiguë, autre et sans précision
+K40.9;Hernie inguinale, unilatérale ou sans précision, sans occlusion ni gangrène
+K42.9;Hernie ombilicale sans occlusion ni gangrène
+K56.6;Occlusion intestinale, autre et sans précision
+K59.0;Constipation
+K59.1;Diarrhée fonctionnelle
+K74.6;Cirrhose du foie, autre et sans précision
+K76.9;Maladie du foie, sans précision
+K80.2;Calcul de la vésicule biliaire sans cholécystite
+K81.0;Cholécystite aiguë
+K85.9;Pancréatite aiguë, sans précision
+K92.2;Hémorragie gastro-intestinale, sans précision
+L01.0;Impétigo
+L02.9;Abcès cutané, furoncle et anthrax, sans précision
+L03.9;Phlegmon, sans précision
+L08.9;Infection localisée de la peau et du tissu cellulaire sous-cutané, sans précision
+L20.9;Dermite atopique, sans précision
+L23.9;Dermite allergique de contact, de cause non précisée
+L30.9;Dermite, sans précision
+L50.9;Urticaire, sans précision
+L70.0;Acné vulgaire
+L89.9;Ulcère de décubitus, sans précision
+M10.9;Goutte, sans précision
+M13.9;Arthrite, sans précision
+M15.9;Polyarthrose, sans précision
+M17.9;Gonarthrose, sans précision
+M19.9;Arthrose, sans précision
+M54.2;Cervicalgie
+M54.5;Lombalgie basse
+M54.9;Dorsalgie, sans précision
+M79.1;Myalgie
+M79.6;Douleur au niveau d'un membre
+M81.9;Ostéoporose, sans précision
+M86.9;Ostéomyélite, sans précision
+N10;Néphrite tubulo-interstitielle aiguë (pyélonéphrite aiguë)
+N17.9;Insuffisance rénale aiguë, sans précision
+N18.9;Maladie rénale chronique, sans précision
+N20.0;Calcul du rein
+N30.0;Cystite aiguë
+N39.0;Infection des voies urinaires, siège non précisé
+N40;Hyperplasie de la prostate
+N41.0;Prostatite aiguë
+N45.9;Orchite, épididymite et épididymo-orchite sans abcès
+N46;Stérilité de l'homme
+N70.9;Salpingite et ovarite, sans précision
+N73.9;Affection inflammatoire pelvienne de la femme, sans précision
+N76.0;Vaginite aiguë
+N83.2;Kystes de l'ovaire, autres et sans précision
+N92.0;Menstruation excessive et fréquente avec cycle régulier
+N94.6;Dysménorrhée, sans précision
+N95.1;Ménopause et périménopause
+N97.9;Stérilité de la femme, sans précision
+O00.9;Grossesse extra-utérine, sans précision
+O03.9;Avortement spontané, complet ou sans précision, sans complication
+O06.9;Avortement, sans précision, complet ou sans précision, sans complication
+O13;Hypertension gestationnelle [liée à la grossesse] sans protéinurie significative
+O14.9;Pré-éclampsie, sans précision
+O15.9;Éclampsie, sans précision quant à la période
+O20.0;Menace d'avortement
+O21.0;Hyperémèse gravidique bénigne
+O23.4;Infection des voies urinaires au cours de la grossesse, sans précision
+O24.4;Diabète sucré survenant au cours de la grossesse
+O44.1;Placenta praevia avec hémorragie
+O45.9;Décollement prématuré du placenta, sans précision
+O47.9;Faux travail, sans précision
+O60.0;Travail prématuré sans accouchement
+O62.2;Autres formes d'inertie utérine
+O72.1;Autres hémorragies immédiatement après l'accouchement
+O80.9;Accouchement unique et spontané, sans précision
+O82.9;Accouchement par césarienne, sans précision
+O85;Infection puerpérale
+O99.0;Anémie compliquant la grossesse, l'accouchement et la puerpéralité
+P05.9;Retard de croissance fœtale, sans précision
+P07.3;Autres enfants nés avant terme (prématurés)
+P21.9;Asphyxie obstétricale, sans précision
+P22.9;Détresse respiratoire du nouveau-né, sans précision
+P36.9;Sepsis bactérien du nouveau-né, sans précision
+P59.9;Ictère néonatal, sans précision
+Q21.0;Communication interventriculaire
+Q35.9;Fente palatine, sans précision
+Q36.9;Fente labiale unilatérale
+Q65.9;Malformation congénitale de la hanche, sans précision
+Q90.9;Syndrome de Down, sans précision
+R05;Toux
+R06.0;Dyspnée
+R10.4;Douleurs abdominales, autres et non précisées
+R11;Nausées et vomissements
+R17;Ictère, sans précision
+R19.7;Diarrhée, sans précision
+R50.9;Fièvre, sans précision
+R51;Céphalée
+R53;Malaise et fatigue
+R55;Syncope et collapsus
+R56.0;Convulsions fébriles
+R56.8;Convulsions, autres et non précisées
+R57.9;Choc, sans précision
+R63.4;Perte de poids anormale
+R73.9;Hyperglycémie, sans précision
+S00.9;Lésion traumatique superficielle de la tête, partie non précisée
+S06.0;Commotion cérébrale
+S06.9;Lésion traumatique intracrânienne, sans précision
+S09.9;Lésion traumatique de la tête, sans précision
+S42.0;Fracture de la clavicule
+S52.5;Fracture de l'extrémité inférieure du radius
+S62.6;Fracture d'un autre doigt
+S72.0;Fracture du col du fémur
+S82.2;Fracture de la diaphyse du tibia
+S83.6;Entorse et foulure de parties autres et non précisées du genou
+S93.4;Entorse et foulure de la cheville
+T07;Lésions traumatiques multiples, sans précision
+T14.0;Lésion superficielle d'une partie du corps non précisée
+T14.1;Plaie ouverte d'une partie du corps non précisée
+T14.2;Fracture d'une partie du corps non précisée
+T30.0;Brûlure, partie du corps non précisée, degré non précisé
+T50.9;Intoxication par médicaments et substances biologiques, autres et sans précision
+T60.9;Effet toxique d'un pesticide, sans précision
+T63.0;Effet toxique d'un venin de serpent
+T63.2;Effet toxique d'un venin de scorpion
+T78.2;Choc anaphylactique, sans précision
+T78.4;Allergie, sans précision
+T88.7;Effet indésirable d'un médicament, sans précision
+V89.2;Personne blessée dans un accident de transport impliquant un véhicule à moteur, non précisé, en circulation
+W19;Chute, sans précision
+W54;Morsure ou coup donné par un chien
+X59;Exposition à des facteurs non précisés
+Z00.0;Examen médical général
+Z00.1;Examen de routine de l'enfant
+Z01.4;Examen gynécologique (général) (de routine)
+Z23.8;Nécessité d'une vaccination contre une autre maladie infectieuse
+Z30.0;Conseils et avis généraux concernant la contraception
+Z30.4;Surveillance de contraceptifs
+Z32.1;Grossesse confirmée
+Z34.9;Surveillance d'une grossesse normale, sans précision
+Z35.9;Surveillance d'une grossesse à haut risque, sans précision
+Z39.2;Surveillance post-partum de routine
+Z71.9;Conseil, sans précision
+Z76.2;Surveillance médicale et soins médicaux d'autres nourrissons et enfants en bonne santé

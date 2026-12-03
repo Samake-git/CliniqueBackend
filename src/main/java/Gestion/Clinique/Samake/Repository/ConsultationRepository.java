@@ -17,6 +17,9 @@ public interface ConsultationRepository extends JpaRepository<Consultation, Inte
     // Méthode pour récupérer les consultations par patient
     List<Consultation> findByPatient(Patient patient);
     boolean existsByTicket_Id(Long ticketId);
+    /** Dernières consultations d'un patient, pour la chronologie du dossier. */
+    List<Consultation> findTop20ByPatient_IdOrderByDateCreationDesc(Long patientId);
+    long countByPatient_Id(Long patientId);
 
     /** Consultations de la structure, une page à la fois, filtrées par patient, contenu ou numéro. */
     @Query("""

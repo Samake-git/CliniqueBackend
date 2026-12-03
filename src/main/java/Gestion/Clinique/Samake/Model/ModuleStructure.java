@@ -28,7 +28,7 @@ public enum ModuleStructure {
     public static ModuleStructure forPermission(String permission) {
         return switch (permission.substring(0, permission.indexOf('.'))) {
             case "ACCUEIL", "CAISSE", "TRIAGE" -> ACCUEIL;
-            case "CONSULTATIONS", "PRESCRIPTIONS" -> CONSULTATIONS;
+            case "CONSULTATIONS", "PRESCRIPTIONS", "DOSSIER" -> CONSULTATIONS;
             case "LABORATOIRE" -> LABORATOIRE;
             case "PHARMACIE" -> PHARMACIE;
             case "RENDEZ_VOUS" -> RENDEZ_VOUS;

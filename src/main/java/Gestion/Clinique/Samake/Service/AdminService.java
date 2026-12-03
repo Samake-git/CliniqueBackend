@@ -318,10 +318,12 @@ public class AdminService {
         patientExistant.setPhone(patientModifie.getPhone());
         patientExistant.setSexe(patientModifie.getSexe());
         patientExistant.setAdresse(patientModifie.getAdresse());
-        patientExistant.setAge(patientModifie.getAge());
+        Gestion.Clinique.Samake.Dossier.IdentiteClinique.recopier(patientModifie, patientExistant);
         patientExistant.setPoids(patientModifie.getPoids());
         patientExistant.setEthenie(patientModifie.getEthenie());
-        patientExistant.setPhotos(patientModifie.getPhotos());
+        if (patientModifie.getPhotos() != null) {
+            patientExistant.setPhotos(patientModifie.getPhotos());
+        }
 
         // Si un nouveau mot de passe est fourni, mettre à jour le mot de passe
         if (nouveauMotDePasse != null && !nouveauMotDePasse.isEmpty()) {

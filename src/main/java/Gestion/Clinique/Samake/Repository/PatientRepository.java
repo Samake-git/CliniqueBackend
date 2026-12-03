@@ -19,7 +19,8 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
             where (p.status is null or p.status <> Gestion.Clinique.Samake.Model.StatusCompte.DESACTIVE)
               and (locate(:terme, lower(concat(coalesce(p.nom, ''), ' ', coalesce(p.prenom, '')))) > 0
                 or locate(:terme, lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, '')))) > 0
-                or locate(:terme, coalesce(p.phone, '')) > 0)
+                or locate(:terme, coalesce(p.phone, '')) > 0
+                or locate(:terme, lower(coalesce(p.numeroDossier, ''))) > 0)
             order by p.nom, p.prenom, p.id
             """)
     List<PatientAccueil> rechercherPourAccueil(String terme, Pageable page);

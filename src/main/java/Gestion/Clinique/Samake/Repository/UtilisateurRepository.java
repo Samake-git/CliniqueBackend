@@ -33,7 +33,8 @@ public interface UtilisateurRepository extends JpaRepository<Utilisateur, Long> 
     @Query("""
         select u from Utilisateur u where u.roleType.nom = 'PATIENT' and (:motif = '%%'
           or lower(concat(coalesce(u.prenom, ''), ' ', coalesce(u.nom, ''), ' ', coalesce(u.phone, ''), ' ',
-                          coalesce(u.email, ''), ' ', cast(u.id as string))) like :motif escape '\\')
+                          coalesce(u.email, ''), ' ', cast(u.id as string))) like :motif escape '\\'
+          or u.id in (select p.id from Patient p where lower(coalesce(p.numeroDossier, '')) like :motif escape '\\'))
         """)
     Page<Utilisateur> rechercherPatients(String motif, Pageable page);
 

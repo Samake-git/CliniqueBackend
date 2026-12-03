@@ -96,6 +96,12 @@ public class Security {
         allow(requests, TRIAGE_READ, HttpMethod.GET, "/api/triage/tickets/{id}");
         allow(requests, TRIAGE_CREATE, HttpMethod.POST, "/api/triage/tickets/{id}");
         allow(requests, TRIAGE_UPDATE, HttpMethod.PUT, "/api/triage/tickets/{id}");
+        allow(requests, DOSSIER_READ, HttpMethod.GET, "/api/dossiers/{patientId}", "/api/cim10");
+        allow(requests, DOSSIER_CREATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies",
+                "/api/dossiers/{patientId}/antecedents", "/api/dossiers/{patientId}/diagnostics");
+        allow(requests, DOSSIER_UPDATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies/{id}/retirer",
+                "/api/dossiers/{patientId}/antecedents/{id}/retirer", "/api/dossiers/{patientId}/diagnostics/{id}/confirmer",
+                "/api/dossiers/{patientId}/diagnostics/{id}/annuler");
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets", "/api/caisse/tickets/{id}");
         allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture",
                 "/api/caisse/tickets/{id}/facture/lignes", "/api/caisse/tickets/{id}/facture/lignes/{position}/retirer");

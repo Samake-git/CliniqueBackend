@@ -30,6 +30,14 @@ public class Triage extends StructureEntity  {
     private Integer diastolique;
     private Integer pouls;
     private Integer saturation;
+    /** Poids en kilogrammes. */
+    private Double poids;
+    /** Taille en centimètres. */
+    private Integer taille;
+    /** Fréquence respiratoire en cycles par minute. */
+    private Integer frequenceRespiratoire;
+    /** Glycémie capillaire en g/L. */
+    private Double glycemie;
     @Column(length = 2000)
     private String observations;
     @Column(length = 2000)
@@ -57,5 +65,21 @@ public class Triage extends StructureEntity  {
         this.motifCorrection = motifCorrection;
         this.auteurId = auteurId;
         this.dateSaisie = Instant.now();
+    }
+
+    /** Mensurations et constantes complémentaires, facultatives. */
+    public Triage avecMesures(Double poids, Integer taille, Integer frequenceRespiratoire, Double glycemie) {
+        this.poids = poids;
+        this.taille = taille;
+        this.frequenceRespiratoire = frequenceRespiratoire;
+        this.glycemie = glycemie;
+        return this;
+    }
+
+    /** Indice de masse corporelle, quand le poids et la taille sont connus. */
+    public Double getImc() {
+        if (poids == null || taille == null || taille <= 0) return null;
+        double metres = taille / 100.0;
+        return Math.round(poids / (metres * metres) * 10) / 10.0;
     }
 }

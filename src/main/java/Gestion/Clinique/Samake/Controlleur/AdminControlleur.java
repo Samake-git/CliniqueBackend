@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.Dossier.DossierPatientService;
+import Gestion.Clinique.Samake.Dossier.IdentiteClinique;
 import org.springframework.data.domain.Sort;
 import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.Acces;
@@ -61,6 +63,8 @@ public class AdminControlleur {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private AdminService adminService;
+    @Autowired
+    private DossierPatientService dossiersPatients;
     @Autowired
     private ObjectMapper objectMapper;
 
@@ -458,7 +462,7 @@ public class AdminControlleur {
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
-            @RequestParam("age") int age,
+            @ModelAttribute IdentiteClinique identite,
             @RequestParam("poids") String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
@@ -477,7 +481,8 @@ public class AdminControlleur {
             nouvelUtilisateur.setPhone(phone);
             nouvelUtilisateur.setSexe(sexe);
             nouvelUtilisateur.setAdresse(adresse);
-            nouvelUtilisateur.setAge(age);
+            identite.appliquer(nouvelUtilisateur);
+            dossiersPatients.attribuerNumero(nouvelUtilisateur);
             nouvelUtilisateur.setPoids(poids);
             // Gérer le mot de passe
             if (motDePasse == null || motDePasse.isEmpty()) {
@@ -508,6 +513,8 @@ public class AdminControlleur {
             adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
         }
@@ -525,7 +532,7 @@ public class AdminControlleur {
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
-            @RequestParam("age") int age,
+            @ModelAttribute IdentiteClinique identite,
             @RequestParam("poids") String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
@@ -539,7 +546,7 @@ public class AdminControlleur {
         patientModifie.setPhone(phone);
         patientModifie.setSexe(sexe);
         patientModifie.setAdresse(adresse);
-        patientModifie.setAge(age);
+        identite.appliquer(patientModifie);
         patientModifie.setPoids(poids);
         patientModifie.setEthenie(ethenie);
 

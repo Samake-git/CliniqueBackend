@@ -54,7 +54,8 @@ public class TriageService {
         Triage saisie = new Triage(ticket, revision, demande.priorite(), demande.temperature(),
                 demande.systolique(), demande.diastolique(), demande.pouls(), demande.saturation(),
                 nettoyer(demande.observations()), nettoyer(demande.soins()),
-                correction ? nettoyer(demande.motifCorrection()) : null, auteurId);
+                correction ? nettoyer(demande.motifCorrection()) : null, auteurId)
+                .avecMesures(demande.poids(), demande.taille(), demande.frequenceRespiratoire(), demande.glycemie());
         return new Revision(revisions.save(saisie));
     }
 
@@ -76,7 +77,11 @@ public class TriageService {
         if ((demande.systolique() == null) != (demande.diastolique() == null)
                 || !positif(demande.systolique()) || !positif(demande.diastolique()) || !positif(demande.pouls())
                 || demande.temperature() != null && (!Double.isFinite(demande.temperature()) || demande.temperature() <= 0)
-                || demande.saturation() != null && (demande.saturation() < 0 || demande.saturation() > 100)) {
+                || demande.saturation() != null && (demande.saturation() < 0 || demande.saturation() > 100)
+                || demande.poids() != null && (!Double.isFinite(demande.poids()) || demande.poids() <= 0 || demande.poids() > 400)
+                || demande.taille() != null && (demande.taille() < 20 || demande.taille() > 260)
+                || demande.frequenceRespiratoire() != null && (demande.frequenceRespiratoire() <= 0 || demande.frequenceRespiratoire() > 120)
+                || demande.glycemie() != null && (!Double.isFinite(demande.glycemie()) || demande.glycemie() <= 0 || demande.glycemie() > 10)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vérifiez les valeurs et les unités saisies.");
         }
         if (!longueurValide(demande.observations(), 2000) || !longueurValide(demande.soins(), 2000)) {
@@ -102,17 +107,21 @@ public class TriageService {
 
     public record Demande(Priorite priorite, Double temperature, Integer systolique, Integer diastolique,
                           Integer pouls, Integer saturation, String observations, String soins,
-                          String motifCorrection, Integer revision) {}
+                          String motifCorrection, Integer revision,
+                          Double poids, Integer taille, Integer frequenceRespiratoire, Double glycemie) {}
 
     public record Fiche(Long ticketId, Long patientId, String prenom, String nom, boolean cloture, List<Revision> revisions) {}
 
     public record Revision(int revision, Priorite priorite, Double temperature, Integer systolique,
                            Integer diastolique, Integer pouls, Integer saturation, String observations,
-                           String soins, String motifCorrection, Instant dateSaisie, Long auteurId) {
-        Revision(Triage saisie) {
+                           String soins, String motifCorrection, Instant dateSaisie, Long auteurId,
+                           Double poids, Integer taille, Integer frequenceRespiratoire, Double glycemie, Double imc) {
+        public Revision(Triage saisie) {
             this(saisie.getRevision(), saisie.getPriorite(), saisie.getTemperature(), saisie.getSystolique(),
                     saisie.getDiastolique(), saisie.getPouls(), saisie.getSaturation(), saisie.getObservations(),
-                    saisie.getSoins(), saisie.getMotifCorrection(), saisie.getDateSaisie(), saisie.getAuteurId());
+                    saisie.getSoins(), saisie.getMotifCorrection(), saisie.getDateSaisie(), saisie.getAuteurId(),
+                    saisie.getPoids(), saisie.getTaille(), saisie.getFrequenceRespiratoire(), saisie.getGlycemie(),
+                    saisie.getImc());
         }
     }
 }
