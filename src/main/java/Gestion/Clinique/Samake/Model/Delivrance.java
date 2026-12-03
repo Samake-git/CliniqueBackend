@@ -24,6 +24,8 @@ public class Delivrance extends StructureEntity  {
     private String referenceSaisie;
     private int quantite;
     private int quantiteAutorisee;
+    /** Prix de vente unitaire figé au moment de la délivrance (null pour l'historique antérieur). */
+    private Long prixUnitaire;
     private Long auteur;
     private Instant horodatage;
     private Long annulePar;
@@ -32,7 +34,8 @@ public class Delivrance extends StructureEntity  {
     private String motifAnnulation;
 
     public Delivrance(PrescriptionDetail detail, LotPharmacie lot, String referenceSaisie,
-                      int quantite, int quantiteAutorisee, Long auteur) {
+                      int quantite, int quantiteAutorisee, Long auteur, long prixUnitaire) {
+        this.prixUnitaire = prixUnitaire;
         this.detail = detail;
         this.lot = lot;
         this.referenceSaisie = referenceSaisie;
@@ -41,6 +44,8 @@ public class Delivrance extends StructureEntity  {
         this.auteur = auteur;
         this.horodatage = Instant.now();
     }
+
+    public long montant() { return prixUnitaire == null ? 0 : prixUnitaire * quantite; }
 
     public void annuler(Long auteur, String motif) {
         this.annulePar = auteur;

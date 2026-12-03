@@ -127,8 +127,13 @@ public class Security {
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/tableau-de-bord/caisse", "/api/tableau-de-bord/caisse/total");
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets/{id}/analyses");
         allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/analyses/{analyseId}");
-        allow(requests, PHARMACIE_READ, HttpMethod.GET, "/api/pharmacie/lots", "/api/pharmacie/ordonnances/{id}");
-        allow(requests, PHARMACIE_STOCK, HttpMethod.POST, "/api/pharmacie/lots");
+        allow(requests, PHARMACIE_READ, HttpMethod.GET, "/api/pharmacie/lots", "/api/pharmacie/ordonnances/{id}",
+                "/api/pharmacie/medicaments", "/api/pharmacie/alertes", "/api/pharmacie/alertes/stock-bas",
+                "/api/pharmacie/alertes/peremptions", "/api/pharmacie/alertes/perimes");
+        allow(requests, PHARMACIE_STOCK, HttpMethod.POST, "/api/pharmacie/lots", "/api/pharmacie/medicaments");
+        allow(requests, PHARMACIE_STOCK, HttpMethod.PUT, "/api/pharmacie/medicaments/{id}");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements/{reglement}/annuler");
         allow(requests, PHARMACIE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances");
         allow(requests, PHARMACIE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances/{mouvement}/annuler");
         requests.anyRequest().denyAll();

@@ -6,6 +6,7 @@ import Gestion.Clinique.Samake.Model.Analyse.Etape;
 import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.PaiementRepository;
 import Gestion.Clinique.Samake.Repository.ReglementFactureRepository;
+import Gestion.Clinique.Samake.Repository.ReglementPharmacieRepository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,9 +30,11 @@ public class TableauDeBordController {
     private final AnalyseRepository analyses;
     private final PaiementRepository paiements;
     private final ReglementFactureRepository reglements;
+    private final ReglementPharmacieRepository pharmacie;
 
     public TableauDeBordController(AnalyseRepository analyses, PaiementRepository paiements,
-                                   ReglementFactureRepository reglements) {
+                                   ReglementFactureRepository reglements, ReglementPharmacieRepository pharmacie) {
+        this.pharmacie = pharmacie;
         this.analyses = analyses;
         this.paiements = paiements;
         this.reglements = reglements;
@@ -62,6 +65,9 @@ public class TableauDeBordController {
         reglements.findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(debut, fin)
                 .forEach(p -> totaux.merge(p.getDatePaiement().atZone(BAMAKO).toLocalDate(),
                         (double) p.getMontant(), Double::sum));
+        pharmacie.findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(debut, fin)
+                .forEach(p -> totaux.merge(p.getDatePaiement().atZone(BAMAKO).toLocalDate(),
+                        (double) p.getMontant(), Double::sum));
         return totaux.entrySet().stream().map(jour -> new JourCaisse(jour.getKey(), jour.getValue())).toList();
     }
 
@@ -69,7 +75,7 @@ public class TableauDeBordController {
     @ModuleRequis(ModuleStructure.ACCUEIL)
     @GetMapping("/caisse/total")
     public double totalCaisse() {
-        return paiements.totalHistorique() + reglements.totalEncaissements();
+        return paiements.totalHistorique() + reglements.totalEncaissements() + pharmacie.totalEncaissements();
     }
 
     public record JourCaisse(LocalDate date, double montant) {}

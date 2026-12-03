@@ -512,6 +512,99 @@ class SamakeApplicationTests {
     }
 
     @Test
+    void pharmacieReferentielFacturationEtAlertes() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String medicaments = "/api/pharmacie/medicaments";
+        String fiche = json.writeValueAsString(Map.of("nom", "Amoxicilline fictive", "forme", "Gélule", "dosage", "500 mg",
+                "presentation", "Boîte de 12 (démo)", "prixVente", 750, "seuilAlerte", 20));
+        String cree = mvc.perform(post(medicaments).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(fiche))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.stock").value(0))
+                .andExpect(jsonPath("$.stockBas").value(true))
+                .andReturn().getResponse().getContentAsString();
+        long medicamentId = json.readTree(cree).get("id").asLong();
+        mvc.perform(post(medicaments).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(fiche.replace("Amoxicilline", "AMOXICILLINE")))
+                .andExpect(status().isConflict());
+        mvc.perform(post(medicaments).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(fiche.replace("750", "7.5").replace("fictive", "bis")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/pharmacie/alertes").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stockBas[?(@.nom == 'Amoxicilline fictive')]").exists());
+
+        // Réception depuis le référentiel : le nom et la présentation viennent de la fiche.
+        String lot = mvc.perform(post("/api/pharmacie/lots").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "medicamentId", medicamentId, "numeroLot", "AMX-DEMO-1", "quantite", 30,
+                                "peremption", java.time.LocalDate.now().plusDays(30).toString()))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.produit").value("Amoxicilline fictive"))
+                .andExpect(jsonPath("$.presentation").value("Boîte de 12 (démo)"))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(medicaments).param("recherche", "amoxicilline").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].stock").value(30))
+                .andExpect(jsonPath("$[0].stockBas").value(false));
+        mvc.perform(put(medicaments + "/" + medicamentId).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(fiche.replace("Amoxicilline fictive", "Autre nom")))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/pharmacie/alertes/peremptions").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.numeroLot == 'AMX-DEMO-1')]").exists());
+
+        Patient patient = new Patient();
+        patient.setNom("Patient démo facturation pharmacie");
+        patient = patients.save(patient);
+        String prescription = mvc.perform(post("/api/medecin/prescriptions/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("patient", Map.of("id", patient.getId()),
+                                "prescriptionDetails", java.util.List.of(Map.of("nomMedicament", "Amoxicilline fictive"))))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var ordonnance = json.readTree(prescription);
+        String path = "/api/pharmacie/ordonnances/" + ordonnance.get("id").asInt();
+        int ligne = ordonnance.get("prescriptionDetails").get(0).get("id").asInt();
+        String delivre = mvc.perform(post(path + "/delivrances").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "detailId", ligne, "lotId", json.readTree(lot).get("id").asLong(), "quantite", 12,
+                                "quantiteAutorisee", 12, "reference", java.util.UUID.randomUUID().toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lignes[0].montant").value(9000))
+                .andExpect(jsonPath("$.lignes[0].mouvements[0].prixUnitaire").value(750))
+                .andExpect(jsonPath("$.facturation.reste").value(9000))
+                .andReturn().getResponse().getContentAsString();
+        long mouvement = json.readTree(delivre).get("lignes").get(0).get("mouvements").get(0).get("id").asLong();
+        // Le stock restant (18) passe sous le seuil de 20 : l'alerte réapparaît.
+        mvc.perform(get("/api/pharmacie/alertes/stock-bas").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.nom == 'Amoxicilline fictive')].stock").value(18));
+
+        String reglement = "{\"montant\":5000,\"mode\":\"ESPECES\",\"reference\":\"7d1e2b9a-3c4f-4e5a-8b6c-9d0e1f2a3b4c\"}";
+        mvc.perform(post(path + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(reglement.replace("5000", "9001")))
+                .andExpect(status().isConflict());
+        String paye = mvc.perform(post(path + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(reglement))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facturation.encaisse").value(5000))
+                .andExpect(jsonPath("$.facturation.reste").value(4000))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post(path + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(reglement))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facturation.paiements.length()").value(1));
+        mvc.perform(post(path + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"montant\":4000,\"mode\":\"MOBILE_MONEY\",\"reference\":\"8e2f3c0b-4d5a-4f6b-9c7d-0e1f2a3b4c5d\"}"))
+                .andExpect(status().isBadRequest());
+        // Une délivrance déjà encaissée ne se corrige qu'après annulation du règlement.
+        mvc.perform(post(path + "/delivrances/" + mouvement + "/annuler").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Erreur de lot\"}"))
+                .andExpect(status().isConflict());
+        long reglementId = json.readTree(paye).get("facturation").get("paiements").get(0).get("id").asLong();
+        mvc.perform(post(path + "/paiements/" + reglementId + "/annuler").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Erreur de montant\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facturation.encaisse").value(0))
+                .andExpect(jsonPath("$.facturation.paiements[0].motifAnnulation").value("Erreur de montant"));
+        mvc.perform(post(path + "/delivrances/" + mouvement + "/annuler").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Erreur de lot\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facturation.total").value(0));
+    }
+
+    @Test
     void staffPermissionsApplyToExistingSessionsAndAdminCanManageThem() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         Departement departement = new Departement();

@@ -26,6 +26,9 @@ public class LotPharmacie extends StructureEntity  {
     private int quantiteInitiale;
     private int disponible;
     private Long receptionnePar;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "medicament_id")
+    private Medicament medicament;
     private Instant receptionneLe;
 
     public LotPharmacie(String produit, String presentation, String numeroLot,
@@ -39,6 +42,8 @@ public class LotPharmacie extends StructureEntity  {
         this.receptionnePar = auteur;
         this.receptionneLe = Instant.now();
     }
+
+    public void rattacher(Medicament medicament) { this.medicament = medicament; }
 
     public void retirer(int quantite) { disponible -= quantite; }
 
