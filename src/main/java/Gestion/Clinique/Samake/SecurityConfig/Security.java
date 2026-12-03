@@ -161,6 +161,11 @@ public class Security {
         allow(requests, ASSURANCES_GERER, HttpMethod.PUT, "/api/assurances/organismes/{id}", "/api/assurances/conventions/{id}");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements/{paiement}/annuler");
+        allow(requests, SOINS_READ, HttpMethod.GET, "/api/soins/tableau", "/api/soins/sejours/{id}");
+        allow(requests, SOINS_PRESCRIRE, HttpMethod.GET, "/api/soins/medicaments");
+        allow(requests, SOINS_PRESCRIRE, HttpMethod.POST, "/api/soins/sejours/{id}/lignes", "/api/soins/lignes/{id}/arret");
+        allow(requests, SOINS_CREATE, HttpMethod.POST, "/api/soins/lignes/{id}/administrations", "/api/soins/administrations/{id}/annuler",
+                "/api/soins/sejours/{id}/constantes", "/api/soins/sejours/{id}/transmissions");
         requests.anyRequest().denyAll();
     }
 

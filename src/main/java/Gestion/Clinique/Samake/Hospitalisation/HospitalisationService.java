@@ -267,6 +267,14 @@ public class HospitalisationService {
         return vue(sejour);
     }
 
+    /** Acte facturé par les soins infirmiers (prise d'un médicament fourni par la structure, soin tarifé). */
+    @Transactional
+    public ActeSejour facturerSoin(Long id, String libelle, int quantite, long prixUnitaire, Long auteur) {
+        Sejour sejour = sejourEnCours(id);
+        String texte = libelle.length() > 120 ? libelle.substring(0, 120) : libelle;
+        return actes.saveAndFlush(new ActeSejour(sejour, texte, quantite, prixUnitaire, auteur));
+    }
+
     @Transactional
     public Dossier annulerActe(Long id, Long acteId, Annulation demande, Long auteur) {
         Sejour sejour = verrouiller(id);

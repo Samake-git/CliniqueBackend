@@ -8,7 +8,8 @@ public enum ModuleStructure {
     RENDEZ_VOUS("Rendez-vous", "Planning des médecins et prise de rendez-vous", "rendez-vous", "rendez-vous"),
     HOSPITALISATION("Hospitalisation", "Services, chambres, lits, admissions et séjours", "séjour", "séjours"),
     ASSURANCES("Assurances et tiers payant", "Organismes, conventions, prises en charge et bordereaux", "prise en charge",
-            "prises en charge");
+            "prises en charge"),
+    SOINS("Soins infirmiers", "Plan de soins, administrations, constantes et transmissions", "administration", "administrations");
 
     private final String libelle;
     private final String description;
@@ -37,6 +38,7 @@ public enum ModuleStructure {
             case "RENDEZ_VOUS" -> RENDEZ_VOUS;
             case "HOSPITALISATION" -> HOSPITALISATION;
             case "ASSURANCES" -> ASSURANCES;
+            case "SOINS" -> SOINS;
             default -> null;
         };
     }

@@ -4,11 +4,13 @@ import Gestion.Clinique.Samake.Hospitalisation.HospitalisationService.*;
 import Gestion.Clinique.Samake.Model.ModuleStructure;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.FacturationService;
+import Gestion.Clinique.Samake.Soins.AdministrationRepository;
 import Gestion.Clinique.Samake.config.ModuleRequis;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -17,8 +19,12 @@ import java.util.List;
 @RequestMapping("/api/hospitalisation")
 public class HospitalisationController {
     private final HospitalisationService hospitalisation;
+    private final AdministrationRepository administrations;
 
-    public HospitalisationController(HospitalisationService hospitalisation) { this.hospitalisation = hospitalisation; }
+    public HospitalisationController(HospitalisationService hospitalisation, AdministrationRepository administrations) {
+        this.hospitalisation = hospitalisation;
+        this.administrations = administrations;
+    }
 
     @GetMapping("/plan")
     public Plan plan() { return hospitalisation.plan(); }
@@ -86,6 +92,11 @@ public class HospitalisationController {
     @PostMapping("/sejours/{id}/actes/{acte}/annuler")
     public Dossier annulerActe(@PathVariable Long id, @PathVariable Long acte, @RequestBody FacturationService.Annulation demande,
                                @AuthenticationPrincipal Utilisateur auteur) {
+        // Un acte né d'une prise enregistrée en soins infirmiers s'annule depuis la fiche de soins, qui remet aussi le stock.
+        if (administrations.existsByActe_Id(acte)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cet acte vient d’une prise enregistrée en soins infirmiers : annulez la prise depuis la fiche de soins.");
+        }
         return hospitalisation.annulerActe(id, acte, demande, auteur.getId());
     }
 

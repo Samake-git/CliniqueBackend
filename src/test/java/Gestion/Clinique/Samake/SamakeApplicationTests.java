@@ -851,6 +851,114 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals(8000, creance.get("enAttente").asLong());
     }
 
+    @Test
+    void soinsInfirmiersPlanAdministrationsStockEtFacturation() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var zone = java.time.ZoneId.of("Africa/Bamako");
+        var prevue = java.time.ZonedDateTime.now(zone).minusMinutes(30).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+        String jour = prevue.toLocalDate().toString();
+        String horaire = prevue.toLocalTime().toString();
+
+        long medicamentId = json.readTree(envoyer(admin, "/api/pharmacie/medicaments", Map.of("nom", "Ceftriaxone soins démo",
+                "forme", "Injectable", "dosage", "1 g", "presentation", "Flacon", "prixVente", 2500, "seuilAlerte", 0), 201)).get("id").asLong();
+        long lot = json.readTree(envoyer(admin, "/api/pharmacie/lots", Map.of("medicamentId", medicamentId, "numeroLot", "CEF-SOINS-1",
+                "quantite", 3, "peremption", java.time.LocalDate.now().plusMonths(6).toString()), 201)).get("id").asLong();
+
+        String plan = envoyer(admin, "/api/hospitalisation/unites", Map.of("nom", "Médecine (démo soins)"), 201);
+        long uniteId = trouver(json.readTree(plan).get("unites"), "nom", "Médecine (démo soins)").get("id").asLong();
+        plan = envoyer(admin, "/api/hospitalisation/chambres", Map.of("uniteId", uniteId, "numero", "S1", "categorie", "COMMUNE",
+                "tarifNuitee", 4000, "nombreLits", 1), 201);
+        long lit = trouver(trouver(json.readTree(plan).get("unites"), "id", String.valueOf(uniteId)).get("chambres"), "numero", "S1")
+                .get("lits").get(0).get("id").asLong();
+        Patient patient = new Patient();
+        patient.setNom("Patient démo soins");
+        patient = patients.save(patient);
+        long sejour = json.readTree(envoyer(admin, "/api/hospitalisation/sejours", Map.of("patientId", patient.getId(), "litId", lit,
+                "motif", "Méningite"), 201)).get("id").asLong();
+        String base = "/api/soins/sejours/" + sejour;
+
+        // Plan : un médicament fourni par la clinique, un médicament acheté dehors, un soin tarifé « si besoin ».
+        envoyer(admin, base + "/lignes", Map.of("type", "MEDICAMENT", "provenance", "STRUCTURE", "libelle", "Sans référentiel"), 400);
+        envoyer(admin, base + "/lignes", Map.of("type", "MEDICAMENT", "provenance", "PATIENT", "libelle", "Artésunate", "horaires", java.util.List.of("8h")), 400);
+        envoyer(admin, base + "/lignes", Map.of("type", "MEDICAMENT", "provenance", "STRUCTURE", "medicamentId", medicamentId,
+                "dose", "1 g", "voie", "INTRAVEINEUSE", "horaires", java.util.List.of(horaire), "debut", jour), 201);
+        envoyer(admin, base + "/lignes", Map.of("type", "MEDICAMENT", "provenance", "PATIENT", "libelle", "Artésunate 60 mg (acheté par la famille)",
+                "voie", "INTRAVEINEUSE", "horaires", java.util.List.of(horaire), "debut", jour), 201);
+        var fiche = json.readTree(envoyer(admin, base + "/lignes", Map.of("type", "SOIN", "libelle", "Pansement", "tarif", 1000), 201));
+        long ceftriaxone = trouver(fiche.get("lignes"), "provenance", "STRUCTURE").get("id").asLong();
+        long artesunate = trouver(fiche.get("lignes"), "provenance", "PATIENT").get("id").asLong();
+        long pansement = trouver(fiche.get("lignes"), "type", "SOIN").get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals(3, trouver(fiche.get("lignes"), "id", String.valueOf(ceftriaxone)).get("stock").asLong());
+
+        fiche = json.readTree(mvc.perform(get(base).param("jour", jour).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertEquals(2, fiche.get("planning").size());
+        String heure = fiche.get("planning").get(0).get("heure").asText();
+        org.junit.jupiter.api.Assertions.assertEquals("A_FAIRE", fiche.get("planning").get(0).get("etat").asText());
+
+        // Prise du médicament fourni : une unité sort du lot et 2 500 F s'ajoutent au séjour, une seule fois.
+        String reference = java.util.UUID.randomUUID().toString();
+        Map<String, Object> prise = Map.of("prevueLe", heure, "statut", "ADMINISTRE", "reference", reference);
+        fiche = json.readTree(envoyer(admin, "/api/soins/lignes/" + ceftriaxone + "/administrations", prise, 200));
+        envoyer(admin, "/api/soins/lignes/" + ceftriaxone + "/administrations", prise, 200);
+        envoyer(admin, "/api/soins/lignes/" + ceftriaxone + "/administrations", Map.of("prevueLe", heure, "statut", "ADMINISTRE",
+                "reference", java.util.UUID.randomUUID().toString()), 409);
+        envoyer(admin, "/api/soins/lignes/" + ceftriaxone + "/administrations", Map.of("prevueLe", prevue.plusMinutes(7).toInstant().toString(),
+                "statut", "ADMINISTRE", "reference", java.util.UUID.randomUUID().toString()), 400);
+        long administration = trouver(fiche.get("administrations"), "ligneId", String.valueOf(ceftriaxone)).get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals(2, trouver(fiche.get("lignes"), "id", String.valueOf(ceftriaxone)).get("stock").asLong());
+
+        // Médicament acheté dehors : administré et tracé, sans stock ni facturation. Un refus exige un motif.
+        envoyer(admin, "/api/soins/lignes/" + artesunate + "/administrations", Map.of("prevueLe", heure, "statut", "REFUSE",
+                "reference", java.util.UUID.randomUUID().toString()), 400);
+        envoyer(admin, "/api/soins/lignes/" + artesunate + "/administrations", Map.of("prevueLe", heure, "statut", "ADMINISTRE",
+                "reference", java.util.UUID.randomUUID().toString()), 200);
+        envoyer(admin, "/api/soins/lignes/" + pansement + "/administrations", Map.of("statut", "ADMINISTRE",
+                "reference", java.util.UUID.randomUUID().toString()), 200);
+        String chemin = "/api/hospitalisation/sejours/" + sejour;
+        mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.facturation.actes").value(3500)).andExpect(jsonPath("$.actes.length()").value(2));
+        // L'acte d'une prise ne s'annule pas depuis le séjour : la fiche de soins remet aussi le stock.
+        long acteSoin = json.readTree(mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andReturn().getResponse()
+                .getContentAsString()).get("actes").get(0).get("id").asLong();
+        envoyer(admin, chemin + "/actes/" + acteSoin + "/annuler", Map.of("motif", "Essai"), 409);
+
+        // Annulation : l'unité revient dans le lot et l'acte facturé est annulé.
+        fiche = json.readTree(envoyer(admin, "/api/soins/administrations/" + administration + "/annuler", Map.of("motif", "Erreur de saisie"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(3, trouver(fiche.get("lignes"), "id", String.valueOf(ceftriaxone)).get("stock").asLong());
+        mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(jsonPath("$.facturation.actes").value(1000));
+        mvc.perform(get("/api/pharmacie/lots").param("recherche", "Ceftriaxone soins").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].disponible").value(3));
+
+        // Stock insuffisant : la prise est refusée, rien n'est facturé.
+        long grosse = trouver(json.readTree(envoyer(admin, base + "/lignes", Map.of("type", "MEDICAMENT", "provenance", "STRUCTURE",
+                "medicamentId", medicamentId, "quantiteParPrise", 5), 201)).get("lignes"), "quantiteParPrise", "5").get("id").asLong();
+        envoyer(admin, "/api/soins/lignes/" + grosse + "/administrations", Map.of("statut", "ADMINISTRE",
+                "reference", java.util.UUID.randomUUID().toString()), 409);
+
+        // Surveillance et transmissions.
+        envoyer(admin, base + "/constantes", Map.of(), 400);
+        envoyer(admin, base + "/constantes", Map.of("tensionSystolique", 80, "tensionDiastolique", 120), 400);
+        fiche = json.readTree(envoyer(admin, base + "/constantes", Map.of("temperature", 39.2, "tensionSystolique", 120,
+                "tensionDiastolique", 80, "pouls", 104, "saturation", 96, "douleur", 4), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(39.2, fiche.get("constantes").get(0).get("temperature").asDouble());
+        fiche = json.readTree(envoyer(admin, base + "/transmissions", Map.of("categorie", "CONSIGNE", "texte", "Surveiller la fièvre toutes les 4 h"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("CONSIGNE", fiche.get("transmissions").get(0).get("categorie").asText());
+        String tableau = mvc.perform(get("/api/soins/tableau").param("jour", jour).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var ligneTableau = trouver(json.readTree(tableau), "sejourId", String.valueOf(sejour));
+        org.junit.jupiter.api.Assertions.assertEquals(104, ligneTableau.get("derniereConstante").get("pouls").asInt());
+
+        // Arrêt, puis sortie : le dossier de soins passe en lecture seule.
+        envoyer(admin, "/api/soins/lignes/" + grosse + "/arret", Map.of(), 400);
+        envoyer(admin, "/api/soins/lignes/" + grosse + "/arret", Map.of("motif", "Posologie erronée"), 200);
+        envoyer(admin, "/api/soins/lignes/" + pansement + "/administrations", Map.of("statut", "ADMINISTRE",
+                "reference", java.util.UUID.randomUUID().toString()), 200);
+        envoyer(admin, chemin + "/sortie", Map.of("mode", "DOMICILE"), 200);
+        envoyer(admin, base + "/transmissions", Map.of("texte", "Après sortie"), 409);
+        mvc.perform(get(base).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andExpect(jsonPath("$.enCours").value(false));
+    }
+
     private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
         for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
         throw new AssertionError("Introuvable : " + champ + " = " + valeur);
