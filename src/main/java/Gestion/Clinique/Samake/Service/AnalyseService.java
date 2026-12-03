@@ -21,9 +21,6 @@ public class AnalyseService {
     @Autowired
     private AnalyseRepository analyseRepository;
 
-    @Autowired
-    private PaiementRepository paiementRepository;
-
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
@@ -122,45 +119,6 @@ public class AnalyseService {
         return analyseRepository.count();
     }
 
-
-    // Méthode pour payer une analyse
-    // Méthode pour payer une analyse
-    @Transactional
-    public String payerAnalyse(Long analyseId) throws Exception {
-        Utilisateur utilisateur = getUtilisateurConnecte();
-        if (analyseId < Integer.MIN_VALUE || analyseId > Integer.MAX_VALUE) {
-            return "Analyse introuvable.";
-        }
-        Optional<Analyse> analyseOptional = analyseRepository.findForUpdateById(analyseId.intValue());
-
-        if (analyseOptional.isPresent()) {
-            Analyse analyse = analyseOptional.get();
-            verifierCircuitHistorique(analyse);
-
-            if (!analyse.isEstPaye()) {
-                // Récupérer le prix de l'analyse à partir de TypeAnalyse
-                double prixAnalyse = analyse.getTypeAnalyse().getPrix();
-
-                // Créer et enregistrer le paiement
-                Paiement paiement = new Paiement();
-                paiement.setAnalyse(analyse);
-                paiement.setUtilisateur(utilisateur); // Utilisateur connecté
-                paiement.setMontant((float) prixAnalyse);
-                paiement.setDatePaiement(new Date());
-                paiement.setEstPaye(true);
-
-                paiementRepository.save(paiement); // Enregistrement du paiement
-                analyse.setEstPaye(true);
-                analyseRepository.save(analyse); // Mise à jour de l'analyse
-
-                return "Le paiement de l'analyse a été effectué avec succès. Prix : " + prixAnalyse;
-            } else {
-                return "Cette analyse a déjà été payée.";
-            }
-        } else {
-            return "Analyse introuvable.";
-        }
-    }
 
     private void verifierCircuitHistorique(Analyse analyse) {
         if (analyse.getEtape() != null) {

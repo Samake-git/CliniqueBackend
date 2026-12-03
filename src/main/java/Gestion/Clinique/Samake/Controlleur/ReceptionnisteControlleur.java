@@ -33,9 +33,6 @@ public class ReceptionnisteControlleur {
     private MotifConsultationService motifConsultationService;
 
     @Autowired
-    private PaiementService paiementService;
-
-    @Autowired
     private AnalyseService analyseService;
     @Autowired
     private AdminService adminService;
@@ -198,49 +195,6 @@ public class ReceptionnisteControlleur {
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);  // Retourne un statut 404 si le motif n'est pas trouvé
         }
-    }
-
-
-    // Endpoint Payement
-
-    @PostMapping("/ticket/payer/{ticketId}")
-    public ResponseEntity<Map<String, String>> payerTicket(@PathVariable Long ticketId) throws Exception {
-        String message = ticketService.payerTicket(ticketId);
-
-        // Créer une réponse JSON
-        Map<String, String> response = new HashMap<>();
-        response.put("message", message);
-
-        return ResponseEntity.ok(response);
-    }
-
-    @ModuleRequis({ModuleStructure.LABORATOIRE, ModuleStructure.ACCUEIL})
-    @PostMapping("/analyse/payer/{analyseId}")
-    public ResponseEntity<Map<String, String>> payerAnalyse(@PathVariable Long analyseId) throws Exception {
-        String message= analyseService.payerAnalyse(analyseId);
-
-        // Créer une réponse JSON
-        Map<String, String> response = new HashMap<>();
-        response.put("message", message);
-
-        return ResponseEntity.ok(response);
-    }
-
-
-    @PostMapping("/payement/annuler/{id}")
-    public ResponseEntity<String> annulerPaiement(@PathVariable Long id) {
-        try {
-            String message = paiementService.annulerPaiement(id);
-            return ResponseEntity.ok(message);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
-        }
-    }
-
-    @GetMapping("/payement/somme")
-    public ResponseEntity<Double> getSommeTotalDesPaiements() {
-        double somme = paiementService.calculerSommeTotalDesPaiements();
-        return ResponseEntity.ok(somme);
     }
 
 

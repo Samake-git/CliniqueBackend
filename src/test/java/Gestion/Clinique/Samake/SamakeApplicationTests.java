@@ -154,18 +154,19 @@ class SamakeApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(paiement))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(2500))
                 .andReturn().getResponse().getContentAsString();
-        mvc.perform(get("/api/receptionniste/payement/somme").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$").value(1500.0));
         String graphiqueCaisse = "/api/tableau-de-bord/caisse";
         mvc.perform(get(graphiqueCaisse).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[13].montant").value(1500.0));
+        mvc.perform(get(graphiqueCaisse + "/total").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").value(1500.0));
         long reglementId = json.readTree(paye).get("paiements").get(0).get("id").asLong();
         mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content(paiement))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.paiements.length()").value(1));
+        // L'ancien encaissement direct n'existe plus : tout passe par la facture.
         mvc.perform(post("/api/receptionniste/ticket/payer/{id}", ticketId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isConflict());
+                .andExpect(status().is4xxClientError());
         mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(paiement.replace("1500", "3000").replace("fe77eb3734ee", "fe77eb3734ef")))
@@ -174,10 +175,10 @@ class SamakeApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Erreur de saisie\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(4000))
                 .andExpect(jsonPath("$.paiements[0].motifAnnulation").value("Erreur de saisie"));
-        mvc.perform(get("/api/receptionniste/payement/somme").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$").value(0.0));
         mvc.perform(get(graphiqueCaisse).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[13].montant").value(0.0));
+        mvc.perform(get(graphiqueCaisse + "/total").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").value(0.0));
         String mobile = "{\"montant\":4000,\"mode\":\"MOBILE_MONEY\",\"reference\":\"5b0f7f0e-0d1c-4c55-9a52-0c1d2e3f4a5b\"";
         mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content(mobile + "}"))
@@ -364,12 +365,11 @@ class SamakeApplicationTests {
         mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].analyseId").value(analyseId))
                 .andExpect(jsonPath("$[0].resultat").doesNotExist());
-        for (int tentative = 0; tentative < 2; tentative++) {
-            mvc.perform(post(facturePath + "/analyses/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(5200));
-        }
-        mvc.perform(post("/api/receptionniste/analyse/payer/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
+        // La facture a déjà été encaissée : aucune analyse ne peut plus y être ajoutée.
+        mvc.perform(post(facturePath + "/analyses/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isConflict());
+        mvc.perform(post("/api/receptionniste/analyse/payer/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().is4xxClientError());
 
         String ordonnances = "/api/medecin/prescriptions";
         String ordonnance = mvc.perform(post(ordonnances + "/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
@@ -549,8 +549,6 @@ class SamakeApplicationTests {
         mvc.perform(post("/api/receptionniste/ticket/Creer").header(HttpHeaders.AUTHORIZATION, staff)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/receptionniste/ticket/payer/1").header(HttpHeaders.AUTHORIZATION, staff))
-                .andExpect(status().isForbidden());
         mvc.perform(get("/api/medecin/patients/afficherTous").header(HttpHeaders.AUTHORIZATION, staff))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/permissions").header(HttpHeaders.AUTHORIZATION, staff))
@@ -582,6 +580,16 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.permissionsPersonnalisees").value(false));
         mvc.perform(get("/api/receptionniste/ticket/afficherTous").header(HttpHeaders.AUTHORIZATION, staff))
                 .andExpect(status().isOk());
+        // Un réceptionniste ne peut pas annuler un encaissement, ni par défaut ni par droit personnalisé.
+        mvc.perform(get("/api/auth/permissions").header(HttpHeaders.AUTHORIZATION, staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItem("CAISSE.CREATE")))
+                .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("CAISSE.UPDATE"))));
+        mvc.perform(put(droits).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"permissions\":[\"CAISSE.READ\",\"CAISSE.UPDATE\"]}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/caisse/tickets/1/facture/paiements/1/annuler").header(HttpHeaders.AUTHORIZATION, staff)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"motif\":\"Essai\"}"))
+                .andExpect(status().isForbidden());
     }
 
     private String login(String email, String password) throws Exception {

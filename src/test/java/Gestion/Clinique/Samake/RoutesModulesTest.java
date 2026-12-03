@@ -72,7 +72,6 @@ class RoutesModulesTest {
         Map<String, RegleAcces> attendues = Map.ofEntries(
             Map.entry("POST /api/caisse/tickets/{ticketId}/facture/paiements", RegleAcces.modules(ACCUEIL)),
             Map.entry("POST /api/caisse/tickets/{ticketId}/facture/analyses/{analyseId}", RegleAcces.modules(LABORATOIRE, ACCUEIL)),
-            Map.entry("POST /api/receptionniste/analyse/payer/{analyseId}", RegleAcces.modules(LABORATOIRE, ACCUEIL)),
             Map.entry("GET /api/laboratoire/demandes", RegleAcces.modules(LABORATOIRE)),
             Map.entry("POST /api/pharmacie/lots", RegleAcces.modules(PHARMACIE)),
             Map.entry("POST /api/medecin/Consultation/ajouter", RegleAcces.modules(CONSULTATIONS)),

@@ -68,10 +68,6 @@ public class Security {
                 .requestMatchers("/files", "/upload").hasRole("ADMIN");
 
         // Specific actions take precedence over the service rules below.
-        allow(requests, CAISSE_CREATE, HttpMethod.POST,
-                "/api/receptionniste/ticket/payer/{id}", "/api/receptionniste/analyse/payer/{id}");
-        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/receptionniste/payement/annuler/{id}");
-        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/receptionniste/payement/somme");
         allow(requests, PATIENTS_READ, HttpMethod.GET, "/api/admin/utilisateurs/patients/count",
                 "/api/receptionniste/ticket/Patient_total");
         allow(requests, PATIENTS_CREATE, HttpMethod.POST, "/api/admin/ajouter/Patient");
@@ -122,7 +118,7 @@ public class Security {
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/types/{id}/references/imports");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/suivis-critiques", "/api/laboratoire/suivis-critiques/total");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/suivis-critiques/{id}/contacts");
-        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/tableau-de-bord/caisse");
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/tableau-de-bord/caisse", "/api/tableau-de-bord/caisse/total");
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets/{id}/analyses");
         allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/analyses/{analyseId}");
         allow(requests, PHARMACIE_READ, HttpMethod.GET, "/api/pharmacie/lots", "/api/pharmacie/ordonnances/{id}");

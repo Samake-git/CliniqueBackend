@@ -1,13 +1,11 @@
 package Gestion.Clinique.Samake.Repository;
 
 import Gestion.Clinique.Samake.Model.Paiement;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Date;
 import java.util.List;
-import java.util.Optional;
 
 public interface PaiementRepository extends JpaRepository<Paiement, Long> {
     interface Encaissement {
@@ -18,9 +16,7 @@ public interface PaiementRepository extends JpaRepository<Paiement, Long> {
     List<Encaissement> findByEstPayeTrueAndEstAnnuleFalseAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(
             Date debut, Date fin);
 
-    // Méthode pour obtenir la somme totale des paiements
-    List<Paiement> findByEstPayeTrueAndEstAnnuleFalse();
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<Paiement> findForUpdateById(Long id);
+    /** Encaissements historiques de l'ancien circuit, conservés en lecture seule pour les totaux. */
+    @Query("select coalesce(sum(p.montant), 0) from Paiement p where p.estPaye = true and p.estAnnule = false")
+    double totalHistorique();
 }

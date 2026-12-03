@@ -65,5 +65,12 @@ public class TableauDeBordController {
         return totaux.entrySet().stream().map(jour -> new JourCaisse(jour.getKey(), jour.getValue())).toList();
     }
 
+    /** Total encaissé par la structure : règlements de facture actifs et encaissements historiques. */
+    @ModuleRequis(ModuleStructure.ACCUEIL)
+    @GetMapping("/caisse/total")
+    public double totalCaisse() {
+        return paiements.totalHistorique() + reglements.totalEncaissements();
+    }
+
     public record JourCaisse(LocalDate date, double montant) {}
 }

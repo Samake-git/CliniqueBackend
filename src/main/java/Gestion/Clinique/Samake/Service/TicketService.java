@@ -4,14 +4,12 @@ import Gestion.Clinique.Samake.DTO.PatientAccueil;
 import Gestion.Clinique.Samake.DTO.TicketRequest;
 import Gestion.Clinique.Samake.Model.MotifConsultation;
 import Gestion.Clinique.Samake.Model.Patient;
-import Gestion.Clinique.Samake.Model.Paiement;
 import Gestion.Clinique.Samake.Model.Ticket;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.MotifConsultationRepository;
 import Gestion.Clinique.Samake.Repository.ConsultationRepository;
 import Gestion.Clinique.Samake.Repository.FactureRepository;
 import Gestion.Clinique.Samake.Repository.PatientRepository;
-import Gestion.Clinique.Samake.Repository.PaiementRepository;
 import Gestion.Clinique.Samake.Repository.TicketRepository;
 import Gestion.Clinique.Samake.Repository.TriageRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
@@ -31,9 +29,6 @@ public class TicketService {
 
     @Autowired
     private TicketRepository ticketRepository;
-
-    @Autowired
-    private PaiementRepository paiementRepository;
 
     @Autowired
     private MotifConsultationRepository motifConsultationRepository;
@@ -203,42 +198,5 @@ public class TicketService {
             if (ligne[0] != null) ticketsByCreationDate.put(ligne[0].toString(), ((Number) ligne[1]).longValue());
         }
         return ticketsByCreationDate;
-    }
-
-
-    // Méthode pour payer un ticket
-
-    @Transactional
-    public String payerTicket(Long ticketId) throws Exception {
-        Utilisateur utilisateur = getUtilisateurConnecte();
-        Optional<Ticket> ticketOptional = ticketRepository.findForUpdateById(ticketId);
-
-        if (ticketOptional.isPresent()) {
-            Ticket ticket = ticketOptional.get();
-
-            if (factureRepository.existsByTicket_Id(ticketId)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Encaissez ce ticket depuis sa facture.");
-            }
-            if (!ticket.isEstPaye()) {
-                double montantAPayer = ticket.getMotifConsultation().getPrix();
-
-                Paiement paiement = new Paiement();
-                paiement.setTicket(ticket);
-                paiement.setUtilisateur(utilisateur);
-                paiement.setMontant((float) montantAPayer);
-                paiement.setDatePaiement(new Date());
-                paiement.setEstPaye(true);
-                paiementRepository.save(paiement);
-                ticket.setEstPaye(true);
-                ticket.setDatePaiement(new Date());
-                ticketRepository.save(ticket);
-
-                return "Le paiement du ticket a été effectué avec succès. Montant : " + montantAPayer;
-            } else {
-                return "Ce ticket a déjà été payé.";
-            }
-        } else {
-            return "Ticket introuvable.";
-        }
     }
 }
