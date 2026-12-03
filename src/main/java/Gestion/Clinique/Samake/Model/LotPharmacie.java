@@ -8,7 +8,8 @@ import java.time.LocalDate;
 import java.time.Instant;
 
 @Entity
-@Table(uniqueConstraints = @UniqueConstraint(columnNames = {"produit", "presentation", "numero_lot"}))
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_lot_pharmacie_structure",
+        columnNames = {"tenant_id", "produit", "presentation", "numero_lot"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class LotPharmacie extends StructureEntity  {
