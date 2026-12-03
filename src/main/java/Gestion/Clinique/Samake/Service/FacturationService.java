@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Service;
 
+import Gestion.Clinique.Samake.Assurance.PriseEnCharge.Source;
+import Gestion.Clinique.Samake.Assurance.TiersPayant;
 import Gestion.Clinique.Samake.Model.Facture;
 import Gestion.Clinique.Samake.Model.Analyse;
 import Gestion.Clinique.Samake.Model.Facture.Ligne;
@@ -30,8 +32,11 @@ public class FacturationService {
     private final FactureRepository factures;
     private final ReglementFactureRepository reglements;
     private final AnalyseRepository analyses;
+    private final TiersPayant tiersPayant;
 
-    public FacturationService(TicketRepository tickets, FactureRepository factures, ReglementFactureRepository reglements, AnalyseRepository analyses) {
+    public FacturationService(TicketRepository tickets, FactureRepository factures, ReglementFactureRepository reglements,
+                              AnalyseRepository analyses, TiersPayant tiersPayant) {
+        this.tiersPayant = tiersPayant;
         this.tickets = tickets;
         this.factures = factures;
         this.reglements = reglements;
@@ -148,8 +153,8 @@ public class FacturationService {
             }
             return vue(facture);
         }
-        if (montant > total(facture) - encaisse(historique)) {
-            throw erreur(HttpStatus.CONFLICT, "Le montant dépasse le reste à payer.");
+        if (montant > total(facture) - part(facture) - encaisse(historique)) {
+            throw erreur(HttpStatus.CONFLICT, "Le montant dépasse le reste à payer par le patient.");
         }
         reglements.save(new ReglementFacture(facture, reference, montant, demande.mode(), caissier, externe));
         synchroniserTicket(ticketId, facture);
@@ -173,7 +178,8 @@ public class FacturationService {
     /** Le ticket est « payé » tant que sa facture est soldée : listes, tableau de bord et caisse restent d'accord. */
     private void synchroniserTicket(Long ticketId, Facture facture) {
         reglements.flush();
-        boolean soldee = total(facture) > 0 && total(facture) - encaisse(reglements.findByFacture_IdOrderByIdAsc(facture.getId())) <= 0;
+        boolean soldee = total(facture) > 0
+                && total(facture) - part(facture) - encaisse(reglements.findByFacture_IdOrderByIdAsc(facture.getId())) <= 0;
         Ticket ticket = tickets.findById(ticketId).orElseThrow();
         if (ticket.isEstPaye() != soldee) {
             ticket.setEstPaye(soldee);
@@ -197,9 +203,22 @@ public class FacturationService {
     }
 
     private void verifierModificationLignes(Facture facture) {
+        tiersPayant.verifierModifiable(Source.FACTURE, facture.getTicket().getId());
         if (!reglements.findByFacture_IdOrderByIdAsc(facture.getId()).isEmpty()) {
             throw erreur(HttpStatus.CONFLICT, "Les actes sont figés après le premier encaissement.");
         }
+    }
+
+    /** Part de l'organisme payeur (tiers payant) ; le patient ne règle que le reste. */
+    private long part(Facture facture) {
+        return tiersPayant.part(Source.FACTURE, facture.getTicket().getId(), total(facture));
+    }
+
+    /** Resynchronise le ticket après l'ajout ou le retrait d'une prise en charge. */
+    @Transactional
+    public void priseEnChargeModifiee(Long ticketId) {
+        verrouillerTicket(ticketId);
+        factures.findByTicket_Id(ticketId).ifPresent(facture -> synchroniserTicket(ticketId, facture));
     }
 
     private long total(Facture facture) {
@@ -235,17 +254,21 @@ public class FacturationService {
         var paiements = reglements.findByFacture_IdOrderByIdAsc(facture.getId());
         long total = total(facture);
         long encaisse = encaisse(paiements);
+        Long ticketId = facture.getTicket().getId();
+        long part = tiersPayant.part(Source.FACTURE, ticketId, total);
         return new VueFacture(facture.getId(), facture.getDateCreation(), List.copyOf(facture.getLignes()),
-                total, encaisse, total - encaisse, paiements.stream().map(Recu::new).toList());
+                total, encaisse, total - part - encaisse, paiements.stream().map(Recu::new).toList(), part,
+                tiersPayant.vue(Source.FACTURE, ticketId, total));
     }
 
     private ResponseStatusException erreur(HttpStatus statut, String message) {
         return new ResponseStatusException(statut, message);
     }
 
-    public record Visite(Long ticketId, String prenom, String nom, boolean dejaEncaisse) {
+    public record Visite(Long ticketId, String prenom, String nom, boolean dejaEncaisse, Long patientId) {
         Visite(Ticket ticket) {
-            this(ticket.getId(), ticket.getPatient().getPrenom(), ticket.getPatient().getNom(), ticket.isEstPaye());
+            this(ticket.getId(), ticket.getPatient().getPrenom(), ticket.getPatient().getNom(), ticket.isEstPaye(),
+                    ticket.getPatient().getId());
         }
     }
 
@@ -254,7 +277,7 @@ public class FacturationService {
     public record Annulation(String motif) {}
     public record Dossier(Visite visite, VueFacture facture) {}
     public record VueFacture(Long id, Instant dateCreation, List<Ligne> lignes, long total, long encaisse,
-                             long reste, List<Recu> paiements) {}
+                             long reste, List<Recu> paiements, long partAssureur, TiersPayant.Vue priseEnCharge) {}
     public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, Instant annuleLe,
                        Long annulePar, String motifAnnulation, String referenceExterne) {
         Recu(ReglementFacture reglement) {

@@ -5,7 +5,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import javax.sql.DataSource;
 import java.sql.*;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -110,7 +112,7 @@ public class StructureSchemaMigration {
                 String clause = lignes.getString(4);
                 if (schema != null && !schema.equalsIgnoreCase(lignes.getString(1))) continue;
                 if (clause == null || !clause.contains("RENDEZ_VOUS") || !clause.contains("PHARMACIE")
-                        || clause.contains("HOSPITALISATION")) continue;
+                        || Arrays.stream(ModuleStructure.values()).allMatch(m -> clause.contains(m.name()))) continue;
                 contraintes.add(new String[]{lignes.getString(2), lignes.getString(3)});
             }
         } catch (SQLException ignoree) {
@@ -127,11 +129,15 @@ public class StructureSchemaMigration {
         if (!mysql) return;
         List<String[]> colonnes = new ArrayList<>();
         String enumerees = """
-                SELECT table_name, column_name, is_nullable FROM information_schema.columns
+                SELECT table_name, column_name, is_nullable, column_type FROM information_schema.columns
                 WHERE table_schema = DATABASE() AND data_type = 'enum' AND column_type LIKE '%RENDEZ_VOUS%'
-                  AND column_type LIKE '%PHARMACIE%' AND column_type NOT LIKE '%HOSPITALISATION%'""";
+                  AND column_type LIKE '%PHARMACIE%'""";
         try (Statement statement = connection.createStatement(); ResultSet lignes = statement.executeQuery(enumerees)) {
-            while (lignes.next()) colonnes.add(new String[]{lignes.getString(1), lignes.getString(2), lignes.getString(3)});
+            while (lignes.next()) {
+                String type = lignes.getString(4);
+                if (Arrays.stream(ModuleStructure.values()).allMatch(m -> type.contains(m.name()))) continue;
+                colonnes.add(new String[]{lignes.getString(1), lignes.getString(2), lignes.getString(3)});
+            }
         }
         for (String[] colonne : colonnes) {
             if (!colonne[0].matches("[A-Za-z0-9_]+") || !colonne[1].matches("[A-Za-z0-9_]+")) continue;

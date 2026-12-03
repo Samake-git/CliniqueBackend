@@ -148,6 +148,19 @@ public class Security {
                 "/api/hospitalisation/sejours/{id}/actes", "/api/hospitalisation/sejours/{id}/actes/{acte}/annuler");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/hospitalisation/sejours/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/hospitalisation/sejours/{id}/paiements/{reglement}/annuler");
+        allow(requests, ASSURANCES_READ, HttpMethod.GET, "/api/assurances/organismes", "/api/assurances/patients/{patientId}/couvertures",
+                "/api/assurances/prises-en-charge/{source}/{id}", "/api/assurances/creances", "/api/assurances/organismes/{id}/a-facturer",
+                "/api/assurances/bordereaux", "/api/assurances/bordereaux/{id}");
+        allow(requests, ASSURANCES_CREATE, HttpMethod.POST, "/api/assurances/patients/{patientId}/couvertures",
+                "/api/assurances/couvertures/{id}/resilier", "/api/assurances/prises-en-charge/{source}/{id}");
+        allow(requests, ASSURANCES_CREATE, HttpMethod.DELETE, "/api/assurances/prises-en-charge/{source}/{id}");
+        allow(requests, ASSURANCES_GERER, HttpMethod.POST, "/api/assurances/organismes", "/api/assurances/conventions",
+                "/api/assurances/bordereaux", "/api/assurances/bordereaux/{id}/lignes/{ligne}/retirer",
+                "/api/assurances/bordereaux/{id}/abandonner", "/api/assurances/bordereaux/{id}/envoyer",
+                "/api/assurances/bordereaux/{id}/lignes/{ligne}/rejet");
+        allow(requests, ASSURANCES_GERER, HttpMethod.PUT, "/api/assurances/organismes/{id}", "/api/assurances/conventions/{id}");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements/{paiement}/annuler");
         requests.anyRequest().denyAll();
     }
 

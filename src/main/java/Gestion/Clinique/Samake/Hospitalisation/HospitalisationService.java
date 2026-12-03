@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Hospitalisation;
 
+import Gestion.Clinique.Samake.Assurance.PriseEnCharge.Source;
+import Gestion.Clinique.Samake.Assurance.TiersPayant;
 import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.Model.ReglementFacture.Mode;
 import Gestion.Clinique.Samake.Service.FacturationService.Annulation;
@@ -38,9 +40,12 @@ public class HospitalisationService {
     private final PlacementRepository placements;
     private final ActeSejourRepository actes;
     private final ReglementSejourRepository reglements;
+    private final TiersPayant tiersPayant;
 
     public HospitalisationService(UniteRepository unites, ChambreRepository chambres, LitRepository lits, SejourRepository sejours,
-                                  PlacementRepository placements, ActeSejourRepository actes, ReglementSejourRepository reglements) {
+                                  PlacementRepository placements, ActeSejourRepository actes, ReglementSejourRepository reglements,
+                                  TiersPayant tiersPayant) {
+        this.tiersPayant = tiersPayant;
         this.unites = unites;
         this.chambres = chambres;
         this.lits = lits;
@@ -269,8 +274,10 @@ public class HospitalisationService {
         ActeSejour acte = actes.findBySejour_IdOrderByIdAsc(id).stream().filter(a -> a.getId().equals(acteId)).findFirst()
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Acte introuvable."));
         if (acte.getAnnuleLe() != null) return vue(sejour);
+        tiersPayant.verifierModifiable(Source.SEJOUR, id);
         Facturation facturation = facturation(sejour);
-        if (facturation.total() - acte.montant() < facturation.encaisse()) {
+        long totalApres = facturation.total() - acte.montant();
+        if (totalApres - tiersPayant.part(Source.SEJOUR, id, totalApres) < facturation.encaisse()) {
             throw erreur(HttpStatus.CONFLICT, "Cet acte est déjà réglé : annulez d’abord le règlement en caisse.");
         }
         acte.annuler(auteur, motif);
@@ -342,12 +349,14 @@ public class HospitalisationService {
         return periodes;
     }
 
-    private static Facturation facturation(List<Placement> liste, List<ActeSejour> actes, List<ReglementSejour> paiements, Sejour sejour) {
+    private Facturation facturation(List<Placement> liste, List<ActeSejour> actes, List<ReglementSejour> paiements, Sejour sejour) {
         long nuitees = periodes(liste, sejour).stream().mapToLong(p -> p.nuits() * p.placement().getTarifNuitee()).sum();
         long montantActes = actes.stream().mapToLong(ActeSejour::montant).sum();
         long encaisse = paiements.stream().filter(r -> r.getAnnuleLe() == null).mapToLong(ReglementSejour::getMontant).sum();
         long total = nuitees + montantActes;
-        return new Facturation(nuitees, montantActes, total, encaisse, total - encaisse, paiements.stream().map(Recu::new).toList());
+        long part = tiersPayant.part(Source.SEJOUR, sejour.getId(), total);
+        return new Facturation(nuitees, montantActes, total, encaisse, total - part - encaisse, paiements.stream().map(Recu::new).toList(),
+                part, tiersPayant.vue(Source.SEJOUR, sejour.getId(), total));
     }
 
     private Dossier vue(Sejour sejour) {
@@ -507,7 +516,8 @@ public class HospitalisationService {
                     a.getAuteur(), a.getAnnuleLe(), a.getMotifAnnulation());
         }
     }
-    public record Facturation(long nuitees, long actes, long total, long encaisse, long reste, List<Recu> paiements) {}
+    public record Facturation(long nuitees, long actes, long total, long encaisse, long reste, List<Recu> paiements,
+                              long partAssureur, TiersPayant.Vue priseEnCharge) {}
     public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, String referenceExterne,
                        Instant annuleLe, Long annulePar, String motifAnnulation) {
         Recu(ReglementSejour r) {

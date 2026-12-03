@@ -757,6 +757,100 @@ class SamakeApplicationTests {
         envoyer(admin, base + "/sejours", Map.of("patientId", patient.getId(), "litId", lit1, "motif", "Réadmission"), 201);
     }
 
+    @Test
+    void assurancePriseEnChargeBordereauRejetEtRecouvrement() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String base = "/api/assurances";
+        var organismes = json.readTree(envoyer(admin, base + "/organismes", Map.of("nom", "AMO démo tiers payant", "type", "AMO",
+                "delaiPaiementJours", 30), 201));
+        long organismeId = trouver(organismes, "nom", "AMO démo tiers payant").get("id").asLong();
+        envoyer(admin, base + "/conventions", Map.of("organismeId", organismeId, "nom", "Convention 80 %", "tauxActes", 80,
+                "tauxPharmacie", 80, "tauxHospitalisation", 120), 400);
+        organismes = json.readTree(envoyer(admin, base + "/conventions", Map.of("organismeId", organismeId, "nom", "Convention 80 %",
+                "tauxActes", 80, "tauxPharmacie", 70, "tauxHospitalisation", 80, "plafondParDocument", 10000), 201));
+        long conventionId = trouver(organismes, "id", String.valueOf(organismeId)).get("conventions").get(0).get("id").asLong();
+
+        Patient patient = new Patient();
+        patient.setNom("Assuré démo tiers payant");
+        patient = patients.save(patient);
+        Patient autre = new Patient();
+        autre.setNom("Autre assuré tiers payant");
+        autre = patients.save(autre);
+        var couvertures = json.readTree(envoyer(admin, base + "/patients/" + patient.getId() + "/couvertures",
+                Map.of("conventionId", conventionId, "numeroAssure", "AMO-0001"), 201));
+        long couverture = couvertures.get(0).get("id").asLong();
+        envoyer(admin, base + "/patients/" + autre.getId() + "/couvertures",
+                Map.of("conventionId", conventionId, "numeroAssure", "AMO-0002", "qualite", "ENFANT"), 400);
+
+        // Séjour de 15 000 F : 80 % = 12 000 F, ramenés au plafond de 10 000 F ; le patient doit 5 000 F.
+        String plan = envoyer(admin, "/api/hospitalisation/unites", Map.of("nom", "Chirurgie (démo assurance)"), 201);
+        long uniteId = trouver(json.readTree(plan).get("unites"), "nom", "Chirurgie (démo assurance)").get("id").asLong();
+        plan = envoyer(admin, "/api/hospitalisation/chambres", Map.of("uniteId", uniteId, "numero", "A1", "categorie", "COMMUNE",
+                "tarifNuitee", 10000, "nombreLits", 1), 201);
+        long lit = trouver(trouver(json.readTree(plan).get("unites"), "id", String.valueOf(uniteId)).get("chambres"), "numero", "A1")
+                .get("lits").get(0).get("id").asLong();
+        long sejour = json.readTree(envoyer(admin, "/api/hospitalisation/sejours", Map.of("patientId", patient.getId(), "litId", lit,
+                "motif", "Appendicectomie"), 201)).get("id").asLong();
+        String chemin = "/api/hospitalisation/sejours/" + sejour;
+        long acte = json.readTree(envoyer(admin, chemin + "/actes", Map.of("libelle", "Bloc", "quantite", 1, "prixUnitaire", 5000), 200))
+                .get("actes").get(0).get("id").asLong();
+
+        String pec = base + "/prises-en-charge/SEJOUR/" + sejour;
+        mvc.perform(get(pec).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isNoContent());
+        envoyer(admin, pec, Map.of("couvertureId", 999999), 404);
+        var vue = json.readTree(envoyer(admin, pec, Map.of("couvertureId", couverture, "numeroBon", "BON-77"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(10000, vue.get("partAssureur").asLong());
+        envoyer(admin, pec, Map.of("couvertureId", couverture), 409);
+        mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.facturation.partAssureur").value(10000))
+                .andExpect(jsonPath("$.facturation.reste").value(5000))
+                .andExpect(jsonPath("$.facturation.priseEnCharge.numeroBon").value("BON-77"));
+
+        String reference = java.util.UUID.randomUUID().toString();
+        envoyer(admin, chemin + "/paiements", Map.of("montant", 6000, "mode", "ESPECES", "reference", reference), 409);
+        envoyer(admin, chemin + "/paiements", Map.of("montant", 5000, "mode", "ESPECES", "reference", reference), 200);
+
+        // Le bordereau n'accepte que les séjours terminés dont la part patient est soldée.
+        java.time.LocalDate jour = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Map<String, Object> periode = Map.of("organismeId", organismeId, "debut", jour.minusDays(1).toString(), "fin", jour.toString());
+        envoyer(admin, base + "/bordereaux", periode, 409);
+        envoyer(admin, chemin + "/sortie", Map.of("mode", "DOMICILE", "resume", "Suites simples"), 200);
+        var bordereau = json.readTree(envoyer(admin, base + "/bordereaux", periode, 201));
+        long bordereauId = bordereau.get("resume").get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals(10000, bordereau.get("resume").get("montant").asLong());
+        org.junit.jupiter.api.Assertions.assertTrue(bordereau.get("resume").get("numero").asText().startsWith("BRD-"));
+        long ligne = bordereau.get("lignes").get(0).get("id").asLong();
+
+        // Une fois facturé, le document est verrouillé.
+        envoyer(admin, chemin + "/actes/" + acte + "/annuler", Map.of("motif", "Erreur"), 409);
+        mvc.perform(delete(pec).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isConflict());
+
+        String b = base + "/bordereaux/" + bordereauId;
+        String paiement = java.util.UUID.randomUUID().toString();
+        envoyer(admin, b + "/paiements", Map.of("montant", 8000, "mode", "VIREMENT", "reference", paiement, "referenceExterne", "VIR-1"), 409);
+        envoyer(admin, b + "/lignes/" + ligne + "/rejet", Map.of("montant", 2000, "motif", "Acte non couvert"), 409);
+        envoyer(admin, b + "/envoyer", Map.of(), 200);
+        bordereau = json.readTree(envoyer(admin, b + "/lignes/" + ligne + "/rejet", Map.of("montant", 2000, "motif", "Acte non couvert"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(8000, bordereau.get("resume").get("reste").asLong());
+        envoyer(admin, b + "/paiements", Map.of("montant", 9000, "mode", "ESPECES", "reference", paiement), 409);
+        envoyer(admin, b + "/paiements", Map.of("montant", 8000, "mode", "VIREMENT", "reference", paiement), 400);
+        bordereau = json.readTree(envoyer(admin, b + "/paiements", Map.of("montant", 8000, "mode", "VIREMENT", "reference", paiement,
+                "referenceExterne", "VIR-1"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("REGLE", bordereau.get("resume").get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(0, bordereau.get("resume").get("reste").asLong());
+        long recouvrement = bordereau.get("paiements").get(0).get("id").asLong();
+        bordereau = json.readTree(envoyer(admin, b + "/paiements/" + recouvrement + "/annuler", Map.of("motif", "Chèque rejeté"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("ENVOYE", bordereau.get("resume").get("statut").asText());
+
+        // Le rejet ne retombe pas sur le patient : sa part reste de 5 000 F, déjà soldée.
+        mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.facturation.reste").value(0));
+        String creances = mvc.perform(get(base + "/creances").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        var creance = trouver(json.readTree(creances), "organismeId", String.valueOf(organismeId));
+        org.junit.jupiter.api.Assertions.assertEquals(8000, creance.get("enAttente").asLong());
+    }
+
     private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
         for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
         throw new AssertionError("Introuvable : " + champ + " = " + valeur);

@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Service;
 
+import Gestion.Clinique.Samake.Assurance.PriseEnCharge.Source;
+import Gestion.Clinique.Samake.Assurance.TiersPayant;
 import Gestion.Clinique.Samake.Model.*;
 import Gestion.Clinique.Samake.Model.ReglementFacture.Mode;
 import Gestion.Clinique.Samake.Repository.*;
@@ -33,9 +35,11 @@ public class PharmacieService {
     private final MedicamentRepository medicaments;
     private final ReglementPharmacieRepository reglements;
     private static final ZoneId ZONE = ZoneId.of("Africa/Bamako");
+    private final TiersPayant tiersPayant;
 
     public PharmacieService(PrescriptionRepository prescriptions, LotPharmacieRepository lots, DelivranceRepository delivrances,
-                            MedicamentRepository medicaments, ReglementPharmacieRepository reglements) {
+                            MedicamentRepository medicaments, ReglementPharmacieRepository reglements, TiersPayant tiersPayant) {
+        this.tiersPayant = tiersPayant;
         this.prescriptions = prescriptions;
         this.lots = lots;
         this.delivrances = delivrances;
@@ -186,6 +190,7 @@ public class PharmacieService {
         if (ordonnance.getPatient() == null || demande.reference() == null || demande.lotId() == null) {
             throw erreur(HttpStatus.BAD_REQUEST, "Sélectionnez une ordonnance et un lot valides.");
         }
+        tiersPayant.verifierModifiable(Source.ORDONNANCE, (long) id);
         int quantite = quantite(demande.quantite());
         int autorisee = quantite(demande.quantiteAutorisee());
         PrescriptionDetail detail = ordonnance.getPrescriptionDetails().stream()
@@ -240,8 +245,10 @@ public class PharmacieService {
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Délivrance introuvable."));
         String motif = texte(correction.motif(), 300);
         if (mouvement.getAnnuleLe() == null) {
+            tiersPayant.verifierModifiable(Source.ORDONNANCE, (long) id);
             long totalApres = montant(historique) - mouvement.montant();
-            if (encaisse(reglements.findByPrescription_IdOrderByIdAsc(id)) > totalApres) {
+            long patientApres = totalApres - tiersPayant.part(Source.ORDONNANCE, (long) id, totalApres);
+            if (encaisse(reglements.findByPrescription_IdOrderByIdAsc(id)) > patientApres) {
                 throw erreur(HttpStatus.CONFLICT, "Cette délivrance est déjà encaissée : annulez d’abord le règlement correspondant.");
             }
             verrouillerLot(mouvement.getLot().getId()).restaurer(mouvement.getQuantite());
@@ -273,7 +280,8 @@ public class PharmacieService {
             }
             return vue(ordonnance);
         }
-        long reste = montant(delivrances.findByDetail_Prescription_IdOrderByIdAsc(id)) - encaisse(historique);
+        long total = montant(delivrances.findByDetail_Prescription_IdOrderByIdAsc(id));
+        long reste = total - tiersPayant.part(Source.ORDONNANCE, (long) id, total) - encaisse(historique);
         if (montant > reste) throw erreur(HttpStatus.CONFLICT, "Le montant dépasse le reste à payer.");
         reglements.saveAndFlush(new ReglementPharmacie(ordonnance, reference, montant, demande.mode(), caissier, externe));
         return vue(ordonnance);
@@ -306,8 +314,11 @@ public class PharmacieService {
         long montant = montant(historique);
         long encaisse = encaisse(paiements);
         Patient patient = ordonnance.getPatient();
+        long part = tiersPayant.part(Source.ORDONNANCE, (long) ordonnance.getId(), montant);
         return new Ordonnance(ordonnance.getId(), patient == null ? null : patient.getPrenom() + " " + patient.getNom(), lignes,
-                new Facturation(montant, encaisse, montant - encaisse, paiements.stream().map(Recu::new).toList()));
+                new Facturation(montant, encaisse, montant - part - encaisse, paiements.stream().map(Recu::new).toList(), part,
+                        tiersPayant.vue(Source.ORDONNANCE, (long) ordonnance.getId(), montant)),
+                patient == null ? null : patient.getId());
     }
 
     private List<Delivrance> mouvements(int ordonnance, int detail) {
@@ -422,8 +433,9 @@ public class PharmacieService {
                     lot.getReceptionneLe(), lot.getReceptionnePar());
         }
     }
-    public record Ordonnance(int id, String patient, List<Ligne> lignes, Facturation facturation) {}
-    public record Facturation(long total, long encaisse, long reste, List<Recu> paiements) {}
+    public record Ordonnance(int id, String patient, List<Ligne> lignes, Facturation facturation, Long patientId) {}
+    public record Facturation(long total, long encaisse, long reste, List<Recu> paiements, long partAssureur,
+                              TiersPayant.Vue priseEnCharge) {}
     public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, String referenceExterne,
                        Instant annuleLe, Long annulePar, String motifAnnulation) {
         Recu(ReglementPharmacie r) {
