@@ -9,7 +9,8 @@ public enum ModuleStructure {
     HOSPITALISATION("Hospitalisation", "Services, chambres, lits, admissions et séjours", "séjour", "séjours"),
     ASSURANCES("Assurances et tiers payant", "Organismes, conventions, prises en charge et bordereaux", "prise en charge",
             "prises en charge"),
-    SOINS("Soins infirmiers", "Plan de soins, administrations, constantes et transmissions", "administration", "administrations");
+    SOINS("Soins infirmiers", "Plan de soins, administrations, constantes et transmissions", "administration", "administrations"),
+    MATERNITE("Maternité", "Suivi prénatal, accouchements, nouveau-nés et suites de couches", "acte de maternité", "actes de maternité");
 
     private final String libelle;
     private final String description;
@@ -39,6 +40,7 @@ public enum ModuleStructure {
             case "HOSPITALISATION" -> HOSPITALISATION;
             case "ASSURANCES" -> ASSURANCES;
             case "SOINS" -> SOINS;
+            case "MATERNITE" -> MATERNITE;
             default -> null;
         };
     }

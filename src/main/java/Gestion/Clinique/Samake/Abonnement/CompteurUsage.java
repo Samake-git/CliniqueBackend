@@ -31,15 +31,17 @@ import java.util.Map;
  */
 @Configuration
 public class CompteurUsage implements HibernatePropertiesCustomizer {
-    static final Map<Class<?>, ModuleStructure> ACTES = Map.of(
-        Ticket.class, ModuleStructure.ACCUEIL,
-        Consultation.class, ModuleStructure.CONSULTATIONS,
-        Analyse.class, ModuleStructure.LABORATOIRE,
-        Delivrance.class, ModuleStructure.PHARMACIE,
-        RendezVous.class, ModuleStructure.RENDEZ_VOUS,
-        Gestion.Clinique.Samake.Hospitalisation.Sejour.class, ModuleStructure.HOSPITALISATION,
-        Gestion.Clinique.Samake.Assurance.PriseEnCharge.class, ModuleStructure.ASSURANCES,
-        Gestion.Clinique.Samake.Soins.Administration.class, ModuleStructure.SOINS);
+    static final Map<Class<?>, ModuleStructure> ACTES = Map.ofEntries(
+        Map.entry(Ticket.class, ModuleStructure.ACCUEIL),
+        Map.entry(Consultation.class, ModuleStructure.CONSULTATIONS),
+        Map.entry(Analyse.class, ModuleStructure.LABORATOIRE),
+        Map.entry(Delivrance.class, ModuleStructure.PHARMACIE),
+        Map.entry(RendezVous.class, ModuleStructure.RENDEZ_VOUS),
+        Map.entry(Gestion.Clinique.Samake.Hospitalisation.Sejour.class, ModuleStructure.HOSPITALISATION),
+        Map.entry(Gestion.Clinique.Samake.Assurance.PriseEnCharge.class, ModuleStructure.ASSURANCES),
+        Map.entry(Gestion.Clinique.Samake.Soins.Administration.class, ModuleStructure.SOINS),
+        Map.entry(Gestion.Clinique.Samake.Maternite.ConsultationPrenatale.class, ModuleStructure.MATERNITE),
+        Map.entry(Gestion.Clinique.Samake.Maternite.Accouchement.class, ModuleStructure.MATERNITE));
 
     private static final String INSERTION =
         "insert into consommation_usage (structure_id, module_structure, reference, jour, enregistre_le) values (?, ?, ?, ?, ?)";
@@ -70,7 +72,9 @@ public class CompteurUsage implements HibernatePropertiesCustomizer {
             if (module == null || !(evenement.getEntity() instanceof StructureEntity acte) || acte.getTenantId() == null
                     || evenement.getId() == null) return;
             long structureId = acte.getTenantId();
-            String reference = evenement.getId().toString();
+            // Deux sortes d'actes du même module ne doivent pas partager une référence : l'accouchement est préfixé.
+            String reference = (acte instanceof Gestion.Clinique.Samake.Maternite.Accouchement ? "accouchement-" : "")
+                    + evenement.getId();
             evenement.getSession().doWork(connexion -> {
                 try (PreparedStatement insertion = connexion.prepareStatement(INSERTION)) {
                     insertion.setLong(1, structureId);

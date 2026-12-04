@@ -166,6 +166,12 @@ public class Security {
         allow(requests, SOINS_PRESCRIRE, HttpMethod.POST, "/api/soins/sejours/{id}/lignes", "/api/soins/lignes/{id}/arret");
         allow(requests, SOINS_CREATE, HttpMethod.POST, "/api/soins/lignes/{id}/administrations", "/api/soins/administrations/{id}/annuler",
                 "/api/soins/sejours/{id}/constantes", "/api/soins/sejours/{id}/transmissions");
+        allow(requests, MATERNITE_READ, HttpMethod.GET, "/api/maternite/tableau", "/api/maternite/grossesses/{id}",
+                "/api/maternite/patients/{id}/grossesses");
+        allow(requests, MATERNITE_CREATE, HttpMethod.POST, "/api/maternite/grossesses", "/api/maternite/grossesses/{id}/consultations",
+                "/api/maternite/grossesses/{id}/accouchement", "/api/maternite/grossesses/{id}/suites");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler");
         requests.anyRequest().denyAll();
     }
 

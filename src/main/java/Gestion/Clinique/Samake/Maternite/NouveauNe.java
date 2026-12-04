@@ -1,0 +1,78 @@
+package Gestion.Clinique.Samake.Maternite;
+
+import Gestion.Clinique.Samake.Model.Patient;
+import Gestion.Clinique.Samake.Model.StructureEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+/** Enfant né d'un accouchement : état à la naissance, mensurations, Apgar et soins immédiats. */
+@Entity
+@Table(name = "nouveau_ne")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class NouveauNe extends StructureEntity {
+    public enum Sexe { M, F, INDETERMINE }
+    public enum Issue { VIVANT, MORT_NE_FRAIS, MORT_NE_MACERE, DECEDE_NEONATAL }
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "accouchement_id", nullable = false)
+    private Accouchement accouchement;
+    private int rang;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 12)
+    private Sexe sexe;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Issue issue;
+    private Integer poids;
+    private Double taille;
+    private Double perimetreCranien;
+    private Integer apgar1;
+    private Integer apgar5;
+    private Integer apgar10;
+    private boolean reanimation;
+    private boolean allaitementPrecoce;
+    private boolean vitamineK;
+    private boolean vaccinsNaissance;
+    @Column(length = 500)
+    private String observations;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "patient_id")
+    private Patient patient;
+
+    NouveauNe(Accouchement accouchement, int rang, Sexe sexe, Issue issue) {
+        this.accouchement = accouchement;
+        this.rang = rang;
+        this.sexe = sexe;
+        this.issue = issue;
+    }
+
+    void mesures(Integer poids, Double taille, Double perimetreCranien, Integer apgar1, Integer apgar5, Integer apgar10) {
+        this.poids = poids;
+        this.taille = taille;
+        this.perimetreCranien = perimetreCranien;
+        this.apgar1 = apgar1;
+        this.apgar5 = apgar5;
+        this.apgar10 = apgar10;
+    }
+
+    void soins(boolean reanimation, boolean allaitementPrecoce, boolean vitamineK, boolean vaccinsNaissance, String observations) {
+        this.reanimation = reanimation;
+        this.allaitementPrecoce = allaitementPrecoce;
+        this.vitamineK = vitamineK;
+        this.vaccinsNaissance = vaccinsNaissance;
+        this.observations = observations;
+    }
+
+    void rattacher(Patient patient) { this.patient = patient; }
+
+    public boolean vivant() { return issue == Issue.VIVANT; }
+
+    /** Petit poids de naissance : moins de 2 500 g. */
+    public boolean petitPoids() { return poids != null && poids < 2500; }
+}

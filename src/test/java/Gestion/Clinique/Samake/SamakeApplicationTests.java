@@ -959,6 +959,109 @@ class SamakeApplicationTests {
         mvc.perform(get(base).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andExpect(jsonPath("$.enCours").value(false));
     }
 
+    @Test
+    void materniteGrossesseConsultationsAccouchementEtSuites() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Patient mere = new Patient();
+        mere.setNom("Diarra");
+        mere.setPrenom("Awa");
+        mere.setSexe("Femme");
+        mere = patients.save(mere);
+        Patient homme = new Patient();
+        homme.setNom("Traoré");
+        homme.setSexe("Homme");
+        homme = patients.save(homme);
+
+        // Ouverture : DDR à 30 semaines, terme calculé à DDR + 280 jours, risques déduits des antécédents.
+        var ddr = aujourdHui.minusWeeks(30);
+        envoyer(admin, "/api/maternite/grossesses", Map.of("patientId", homme.getId(), "ddr", ddr.toString(), "gestite", 1), 400);
+        envoyer(admin, "/api/maternite/grossesses", Map.of("patientId", mere.getId(), "ddr", ddr.toString(), "gestite", 1, "parite", 1), 400);
+        var dossier = json.readTree(envoyer(admin, "/api/maternite/grossesses", Map.of("patientId", mere.getId(), "ddr", ddr.toString(),
+                "gestite", 3, "parite", 1, "avortements", 1, "cesariennes", 1, "enfantsVivants", 1,
+                "risques", java.util.List.of("DREPANOCYTOSE")), 201));
+        long grossesse = dossier.get("id").asLong();
+        String base = "/api/maternite/grossesses/" + grossesse;
+        org.junit.jupiter.api.Assertions.assertEquals(ddr.plusDays(280).toString(), dossier.get("termePrevu").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(210, dossier.get("ageGestationnel").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("risques").toString().contains("UTERUS_CICATRICIEL"));
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("risques").toString().contains("DREPANOCYTOSE"));
+        envoyer(admin, "/api/maternite/grossesses", Map.of("patientId", mere.getId(), "ddr", ddr.toString(), "gestite", 3), 409);
+
+        // CPN : tension élevée et protéinurie → alerte de pré-éclampsie ; dates incohérentes refusées.
+        var cpn = new java.util.HashMap<String, Object>(Map.of("faiteLe", aujourdHui.toString(), "tensionSystolique", 150,
+                "tensionDiastolique", 95, "proteinurie", "DEUX_CROIX", "hauteurUterine", 26, "bruitsCoeur", 140, "dosePaludisme", 2,
+                "ferAcideFolique", true, "prochainRendezVous", aujourdHui.plusDays(14).toString()));
+        dossier = json.readTree(envoyer(admin, base + "/consultations", cpn, 201));
+        org.junit.jupiter.api.Assertions.assertEquals(1, dossier.get("consultations").get(0).get("numero").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(210, dossier.get("consultations").get(0).get("ageGestationnel").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("pré-éclampsie"));
+        envoyer(admin, base + "/consultations", Map.of("faiteLe", aujourdHui.plusDays(1).toString()), 400);
+        envoyer(admin, base + "/consultations", Map.of("prochainRendezVous", aujourdHui.minusDays(1).toString()), 400);
+        envoyer(admin, base + "/consultations", Map.of("tensionSystolique", 120), 400);
+        mvc.perform(get("/api/maternite/tableau").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.indicateurs.aRisque").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        // Annulation de la CPN : l'alerte disparaît, la consultation suivante reprend le numéro 1.
+        long premiere = dossier.get("consultations").get(0).get("id").asLong();
+        envoyer(admin, "/api/maternite/consultations/" + premiere + "/annuler", Map.of("motif", ""), 400);
+        dossier = json.readTree(envoyer(admin, "/api/maternite/consultations/" + premiere + "/annuler", Map.of("motif", "Mauvaise patiente"), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("pré-éclampsie"));
+        dossier = json.readTree(envoyer(admin, base + "/consultations", Map.of("tensionSystolique", 110, "tensionDiastolique", 70,
+                "hauteurUterine", 27, "poids", 64.5), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(1, trouver(dossier.get("consultations"), "annuleLe", "null").get("numero").asInt());
+
+        // Accouchement : jumeaux dont un mort-né, hémorragie ; dossier patient ouvert pour l'enfant vivant.
+        var vivant = new java.util.HashMap<String, Object>(Map.of("sexe", "F", "poids", 2300, "taille", 46.5, "apgar1", 6, "apgar5", 8,
+                "allaitementPrecoce", true, "vitamineK", true, "creerDossier", true, "prenom", "Fanta"));
+        var accouchement = new java.util.HashMap<String, Object>(Map.of("survenuLe", java.time.Instant.now().minusSeconds(3600).toString(),
+                "mode", "VOIE_BASSE", "delivrance", "DIRIGEE", "perteSanguine", 650, "perinee", "DECHIRURE_SIMPLE", "accoucheur", "Sage-femme Koné",
+                "enfants", java.util.List.of(vivant, Map.of("sexe", "M", "issue", "MORT_NE_FRAIS", "poids", 1900, "apgar5", 3))));
+        envoyer(admin, base + "/accouchement", Map.of("mode", "VOIE_BASSE", "enfants", java.util.List.of()), 400);
+        dossier = json.readTree(envoyer(admin, base + "/accouchement", accouchement, 201));
+        org.junit.jupiter.api.Assertions.assertEquals("ACCOUCHEE", dossier.get("statut").asText());
+        var enfants = dossier.get("accouchement").get("enfants");
+        org.junit.jupiter.api.Assertions.assertEquals(2, enfants.size());
+        org.junit.jupiter.api.Assertions.assertTrue(enfants.get(1).get("apgar5").isNull());
+        long enfantId = enfants.get(0).get("patientId").asLong();
+        org.junit.jupiter.api.Assertions.assertTrue(enfants.get(0).get("numeroDossier").asText().startsWith("KY-"));
+        org.junit.jupiter.api.Assertions.assertTrue(enfants.get(1).get("patientId").isNull());
+        Patient enfant = patients.findById(enfantId).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals("Diarra", enfant.getNom());
+        org.junit.jupiter.api.Assertions.assertEquals("Femme", enfant.getSexe());
+        org.junit.jupiter.api.Assertions.assertEquals(aujourdHui, enfant.getDateNaissance());
+        String alertes = dossier.get("alertes").toString();
+        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("Hémorragie"), alertes);
+        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("mort-né"), alertes);
+        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("petit poids"), alertes);
+        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("consultation postnatale"), alertes);
+        envoyer(admin, base + "/accouchement", accouchement, 409);
+        envoyer(admin, base + "/consultations", Map.of("poids", 60), 409);
+
+        // Suites de couches.
+        dossier = json.readTree(envoyer(admin, base + "/suites", Map.of("tensionSystolique", 120, "tensionDiastolique", 80,
+                "temperature", 37.2, "lochies", "NORMALES", "allaitement", "EXCLUSIF", "planification", "Implant"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(1, dossier.get("suites").size());
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("consultation postnatale"));
+        envoyer(admin, base + "/suites", Map.of("faiteLe", aujourdHui.minusDays(3).toString()), 400);
+
+        // Avant 22 SA, l'issue s'enregistre comme une interruption.
+        Patient autre = new Patient();
+        autre.setNom("Coulibaly");
+        autre.setSexe("Femme");
+        autre = patients.save(autre);
+        long precoce = json.readTree(envoyer(admin, "/api/maternite/grossesses", Map.of("patientId", autre.getId(),
+                "ddr", aujourdHui.minusWeeks(10).toString(), "gestite", 1), 201)).get("id").asLong();
+        envoyer(admin, "/api/maternite/grossesses/" + precoce + "/accouchement", Map.of("mode", "VOIE_BASSE",
+                "enfants", java.util.List.of(Map.of("sexe", "F"))), 400);
+        envoyer(admin, "/api/maternite/grossesses/" + precoce + "/interruption", Map.of("motif", ""), 400);
+        dossier = json.readTree(envoyer(admin, "/api/maternite/grossesses/" + precoce + "/interruption",
+                Map.of("motif", "Fausse couche spontanée"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("INTERROMPUE", dossier.get("statut").asText());
+        mvc.perform(get("/api/maternite/patients/" + mere.getId() + "/grossesses").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].enfantsVivants").value(1));
+    }
+
     private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
         for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
         throw new AssertionError("Introuvable : " + champ + " = " + valeur);
