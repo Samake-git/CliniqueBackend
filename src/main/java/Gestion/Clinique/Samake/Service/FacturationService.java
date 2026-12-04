@@ -103,8 +103,10 @@ public class FacturationService {
     @Transactional
     public VueFacture ajouterAnalyse(Long ticketId, int analyseId) {
         Facture facture = facturePourModification(ticketId);
-        // Comme les autres actes : aucune analyse ne s'ajoute après le premier encaissement.
-        verifierModificationLignes(facture);
+        // Contrairement aux autres actes, une analyse validée s'ajoute même après un premier encaissement : le patient
+        // règle souvent la consultation d'abord, et son résultat ne lui est remis qu'une fois l'analyse payée.
+        // Seule une facture déjà portée sur un bordereau de tiers payant reste figée.
+        tiersPayant.verifierModifiable(Source.FACTURE, facture.getTicket().getId());
         if (facture.getLignes().stream().anyMatch(ligne -> Integer.valueOf(analyseId).equals(ligne.analyseId()))) {
             return vue(facture);
         }

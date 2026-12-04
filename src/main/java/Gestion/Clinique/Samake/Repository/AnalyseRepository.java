@@ -32,6 +32,7 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     @Query("select a from Analyse a where a.id = (select s.analyseId from SuiviCritique s where s.id = :suiviId)")
     Optional<Analyse> verrouillerPourSuivi(long suiviId);
     List<Analyse> findByPatient(Patient patient);
+    List<Analyse> findByPatient_IdAndEtapeOrderByIdDesc(Long patientId, Analyse.Etape etape);
     List<Analyse> findByEtapeIsNull();
     long countByPatient(Patient patient);
     boolean existsByConsultation_Id(Integer consultationId);

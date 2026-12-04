@@ -29,6 +29,8 @@ public class ResultatExamenService {
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
+    @Autowired
+    private ResultatsLaboratoirePatient resultatsPatient;
 
 
     private Utilisateur getUtilisateurConnecte() throws Exception {
@@ -110,6 +112,7 @@ public class ResultatExamenService {
     }
 
     // Récupérer les résultats d'examen pour le patient connecté
+    @Transactional(readOnly = true)
     public List<ResultatExamen> getResultatsByConnectedPatient() throws Exception {
         // Récupérer l'utilisateur connecté
         Utilisateur utilisateur = getUtilisateurConnecte();
@@ -122,6 +125,9 @@ public class ResultatExamenService {
         // Récupérer le patient
         Patient patient = (Patient) utilisateur;
 
-        return resultatExamenRepository.trouverResultatsPourPatient(patient.getId());
+        // Un résultat du circuit laboratoire n'apparaît au patient qu'une fois l'analyse réglée à la caisse.
+        return resultatExamenRepository.trouverResultatsPourPatient(patient.getId()).stream()
+                .filter(r -> r.getAnalyse() == null || r.getAnalyse().getEtape() == null || resultatsPatient.regle(r.getAnalyse()))
+                .toList();
     }
 }

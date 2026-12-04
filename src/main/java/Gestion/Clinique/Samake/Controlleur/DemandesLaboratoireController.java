@@ -7,6 +7,7 @@ import Gestion.Clinique.Samake.Model.MesureLaboratoire;
 import Gestion.Clinique.Samake.Model.RapportLaboratoire;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.LaboratoireService;
+import Gestion.Clinique.Samake.Service.ResultatsLaboratoirePatient;
 import Gestion.Clinique.Samake.Service.LaboratoireService.Vue;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,8 +22,12 @@ import java.time.Instant;
 @RequestMapping("/api/laboratoire/demandes")
 public class DemandesLaboratoireController {
     private final LaboratoireService labo;
+    private final ResultatsLaboratoirePatient resultatsPatient;
 
-    public DemandesLaboratoireController(LaboratoireService labo) { this.labo = labo; }
+    public DemandesLaboratoireController(LaboratoireService labo, ResultatsLaboratoirePatient resultatsPatient) {
+        this.labo = labo;
+        this.resultatsPatient = resultatsPatient;
+    }
 
     @GetMapping
     public ResponseEntity<List<Vue>> liste(@RequestParam(required = false) Integer consultation, @RequestParam(required = false) Etape etape,
@@ -39,7 +44,7 @@ public class DemandesLaboratoireController {
 
     @GetMapping("/{id}/rapports/{revision}")
     public RapportPublie rapport(@PathVariable int id, @PathVariable int revision) {
-        return new RapportPublie(labo.rapport(id, revision), labo.consulter(id).versionRapport());
+        return new RapportPublie(labo.rapport(id, revision), labo.consulter(id).versionRapport(), resultatsPatient.regle(id));
     }
 
     @PostMapping
@@ -101,5 +106,6 @@ public class DemandesLaboratoireController {
     public record Validation(Instant saisiLe, String communication, String conclusion) {}
     public record Rectification(int revision, String motif, List<MesureLaboratoire> mesures, String texte, String communication,
                                 String conclusion) {}
-    public record RapportPublie(RapportLaboratoire rapport, Integer versionActive) {}
+    /** regle : l’analyse est réglée à la caisse, le patient peut donc retrouver ce compte rendu dans son application. */
+    public record RapportPublie(RapportLaboratoire rapport, Integer versionActive, boolean regle) {}
 }

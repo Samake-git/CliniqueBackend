@@ -355,19 +355,49 @@ class SamakeApplicationTests {
         var publies = resultatsExamen.trouverResultatsPourPatient(patient.getId());
         org.junit.jupiter.api.Assertions.assertEquals(2, publies.size());
         org.junit.jupiter.api.Assertions.assertTrue(publies.stream().allMatch(ligne -> ligne.getVersionRapport() == 2));
+        // Publié mais pas encore réglé : le patient ne voit rien, ni dans l'ancien affichage ni en PDF.
         mvc.perform(get("/api/patient/Resultat_Analyse/afficher").header(HttpHeaders.AUTHORIZATION, portail))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].versionRapport").value(2))
-                .andExpect(jsonPath("$[1].versionRapport").value(2))
-                .andExpect(jsonPath("$[2]").doesNotExist());
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        String resultatsPatient = "/api/patient/laboratoire/resultats";
+        mvc.perform(get(resultatsPatient).header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(analyseId))
+                .andExpect(jsonPath("$[0].disponible").value(false)).andExpect(jsonPath("$[0].montant").value(1200));
+        mvc.perform(get(resultatsPatient + "/" + analyseId + "/pdf").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isPaymentRequired());
+        mvc.perform(get(resultatsPatient).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isForbidden());
+        mvc.perform(get(demande + "/rapports/2").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.regle").value(false));
         mvc.perform(get("/api/tableau-de-bord/laboratoire").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.A_VALIDER").value(0))
                 .andExpect(jsonPath("$.VALIDEE").value(1));
         mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].analyseId").value(analyseId))
                 .andExpect(jsonPath("$[0].resultat").doesNotExist());
-        // La facture a déjà été encaissée : aucune analyse ne peut plus y être ajoutée.
+        // La consultation était déjà réglée : l'analyse validée s'ajoute quand même, et le reste dû est l'analyse.
         mvc.perform(post(facturePath + "/analyses/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(1200));
+        mvc.perform(post(facturePath + "/lignes").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"libelle\":\"Acte tardif\",\"quantite\":1,\"prixUnitaire\":500}"))
                 .andExpect(status().isConflict());
+        mvc.perform(get(resultatsPatient + "/" + analyseId + "/pdf").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isPaymentRequired());
+        mvc.perform(post(facturePath + "/paiements").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"montant\":1200,\"mode\":\"ESPECES\",\"reference\":\"4c1d7a52-8e0b-4b3e-9a7d-2f6c1e0b9a11\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(0));
+        mvc.perform(get("/api/patient/Resultat_Analyse/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].versionRapport").value(2))
+                .andExpect(jsonPath("$[1].versionRapport").value(2))
+                .andExpect(jsonPath("$[2]").doesNotExist());
+        mvc.perform(get(resultatsPatient).header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].disponible").value(true))
+                .andExpect(jsonPath("$[0].message").doesNotExist());
+        byte[] pdf = mvc.perform(get(resultatsPatient + "/" + analyseId + "/pdf").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
+                .andReturn().getResponse().getContentAsByteArray();
+        org.junit.jupiter.api.Assertions.assertEquals("%PDF", new String(pdf, 0, 4, StandardCharsets.ISO_8859_1));
+        mvc.perform(get(demande + "/rapports/2").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.regle").value(true));
         mvc.perform(post("/api/receptionniste/analyse/payer/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().is4xxClientError());
 
