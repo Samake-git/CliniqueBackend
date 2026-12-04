@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import Gestion.Clinique.Samake.Maternite.Grossesse;
 import Gestion.Clinique.Samake.Maternite.GrossesseRepository;
+import Gestion.Clinique.Samake.QualiteLabo.QualiteLaboratoire;
 
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -46,12 +47,14 @@ public class LaboratoireService {
     private final SuiviCritiqueRepository suivis;
     private final GrossesseRepository grossesses;
     private final CatalogueLaboratoire catalogueReference;
+    private final QualiteLaboratoire qualite;
 
     public LaboratoireService(AnalyseRepository analyses, ConsultationRepository consultations,
                              TypeAnalyseRepository types, ResultatExamenRepository resultats,
                              UtilisateurRepository utilisateurs, RapportLaboratoireRepository rapports,
                              SuiviCritiqueRepository suivis, GrossesseRepository grossesses,
-                             CatalogueLaboratoire catalogueReference) {
+                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite) {
+        this.qualite = qualite;
         this.grossesses = grossesses;
         this.catalogueReference = catalogueReference;
         this.analyses = analyses;
@@ -209,11 +212,20 @@ public class LaboratoireService {
 
     @Transactional
     public Vue saisir(int id, String valeur, List<MesureLaboratoire> mesures, Long auteurId) {
+        return saisir(id, valeur, mesures, null, auteurId);
+    }
+
+    /** Saisie des résultats ; l’appareil choisi doit être en service et son contrôle de qualité ne doit pas être rejeté. */
+    @Transactional
+    public Vue saisir(int id, String valeur, List<MesureLaboratoire> mesures, Long appareilId, Long auteurId) {
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.PRELEVEE);
         if (analyse.getCodeEchantillon() != null && analyse.getRecuLe() == null) {
             throw erreur(HttpStatus.CONFLICT, "Enregistrez la réception de l’échantillon avant la saisie.");
         }
+        String appareil = appareilId == null ? null : qualite.verifier(appareilId, analyse.getTypeAnalyse().getId(), true);
+        analyse.setAppareilId(appareilId);
+        analyse.setAppareilUtilise(appareil);
         List<ReferenceLaboratoire> catalogue = analyse.getTypeAnalyse().getReferences();
         List<MesureLaboratoire> lignes = verifierMesures(analyse, mesures, catalogue, analyse.getMesures());
         analyse.getMesures().clear();
@@ -225,7 +237,7 @@ public class LaboratoireService {
         }
         analyse.setSaisiLe(Instant.now().truncatedTo(ChronoUnit.MICROS));
         analyse.setSaisiPar(auteurId);
-        historiser(analyse, "SAISIE", auteurId, null);
+        historiser(analyse, "SAISIE", auteurId, appareil == null ? null : "Appareil : " + appareil);
         analyse.setEtape(Etape.A_VALIDER);
         return new Vue(analyse);
     }
@@ -248,6 +260,7 @@ public class LaboratoireService {
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.A_VALIDER);
         verifierSaisie(analyse, saisieAttendue);
+        if (analyse.getAppareilId() != null) qualite.verifier(analyse.getAppareilId(), analyse.getTypeAnalyse().getId(), false);
         return produireRapport(analyse, auteur, 1, analyse.getTypeAnalyse().getNom(), null, communication, conclusion);
     }
 
@@ -875,7 +888,7 @@ public class LaboratoireService {
                       String motifAnnulation, String codeEchantillon, String natureEchantillon, Instant recuLe,
                       Integer versionRapport, List<EvenementLaboratoire> journal, Analyse.Priorite priorite,
                       Instant demandeLe, Integer delaiMinutes, Instant echeance, boolean enRetard, Boolean dansLesDelais,
-                      String bilan, String renseignements, String echantillonAttendu) {
+                      String bilan, String renseignements, String echantillonAttendu, Long appareilId, String appareil) {
         public Vue(Analyse analyse) {
             this(analyse.getId(), analyse.getConsultation().getId(), analyse.getConsultation().getTicket().getId(),
                     analyse.getPatient().getPrenom() + " " + analyse.getPatient().getNom(),
@@ -887,7 +900,8 @@ public class LaboratoireService {
                     analyse.getPriorite(), analyse.getDemandeLe(), analyse.getDelaiMinutes(), analyse.getEcheance(),
                     retard(analyse), analyse.getEtape() == Etape.VALIDEE && analyse.getEcheance() != null && analyse.getTermineLe() != null
                             ? !analyse.getTermineLe().isAfter(analyse.getEcheance()) : null,
-                    analyse.getBilan(), analyse.getRenseignements(), analyse.getTypeAnalyse().getEchantillon());
+                    analyse.getBilan(), analyse.getRenseignements(), analyse.getTypeAnalyse().getEchantillon(),
+                    analyse.getAppareilId(), analyse.getAppareilId() == null ? null : analyse.getAppareilUtilise());
         }
     }
 }

@@ -1273,6 +1273,143 @@ class SamakeApplicationTests {
         for (var demande : urgentes) org.junit.jupiter.api.Assertions.assertEquals("URGENT", demande.get("priorite").asText());
     }
 
+    @Test
+    void laboratoireQualiteWestgardEtAppareils() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var catalogue = json.readTree(mvc.perform(get("/api/laboratoire/catalogue").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var aImporter = new java.util.ArrayList<Map<String, Object>>();
+        for (String code : java.util.List.of("GLY", "CREA")) {
+            if (trouver(catalogue.get("examens"), "code", code).get("typeId").isNull()) aImporter.add(Map.of("code", code, "prix", 2000));
+        }
+        if (!aImporter.isEmpty()) envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", aImporter), 201);
+        catalogue = json.readTree(mvc.perform(get("/api/laboratoire/catalogue").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        int gly = trouver(catalogue.get("examens"), "code", "GLY").get("typeId").asInt();
+        int crea = trouver(catalogue.get("examens"), "code", "CREA").get("typeId").asInt();
+        var references = json.readTree(mvc.perform(get("/api/laboratoire/types/" + gly + "/references").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        String parametre = references.get(0).get("parametre").asText();
+
+        // Appareil : maintenance planifiée tous les 30 jours depuis une mise en service il y a 40 jours → en retard.
+        var appareil = json.readTree(envoyer(admin, "/api/laboratoire/qualite/appareils", Map.of("nom", "Automate biochimie QC",
+                "fabricant", "Mindray", "modele", "BS-240", "section", "Biochimie", "frequenceMaintenance", 30,
+                "miseEnService", java.time.LocalDate.now().minusDays(40).toString(), "typeIds", java.util.List.of(gly)), 201));
+        long appareilId = appareil.get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertTrue(appareil.get("maintenanceEnRetard").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals("SANS_CONTROLE", appareil.get("etatControle").asText());
+        envoyer(admin, "/api/laboratoire/qualite/appareils", Map.of("nom", "automate BIOCHIMIE qc"), 409);
+
+        // Matériel de contrôle : paramètre mesuré de l'examen, examen réalisé par l'appareil.
+        String qc = "/api/laboratoire/qualite/controles";
+        Map<String, Object> lot = new java.util.HashMap<>(Map.of("appareilId", appareilId, "typeId", gly, "parametre", parametre,
+                "niveau", "Normal", "lot", "QC-26-A", "cible", 1.00, "ecartType", 0.05,
+                "peremption", java.time.LocalDate.now().plusDays(90).toString()));
+        var controle = json.readTree(envoyer(admin, qc, lot, 201));
+        long controleId = controle.get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals("A_FAIRE", controle.get("etat").asText());
+        envoyer(admin, qc, lot, 409);
+        var faux = new java.util.HashMap<>(lot);
+        faux.put("parametre", "Inexistant");
+        envoyer(admin, qc, faux, 400);
+        faux = new java.util.HashMap<>(lot);
+        faux.put("typeId", crea);
+        envoyer(admin, qc, faux, 400);
+        faux = new java.util.HashMap<>(lot);
+        faux.put("ecartType", 0);
+        envoyer(admin, qc, faux, 400);
+
+        // Westgard : conforme, alerte 1-2s puis rejet 2-2s.
+        String mesures = qc + "/" + controleId + "/mesures";
+        org.junit.jupiter.api.Assertions.assertEquals("ACCEPTE", json.readTree(envoyer(admin, mesures, Map.of("valeur", 1.02), 201)).get("statut").asText());
+        var disponibles = json.readTree(mvc.perform(get("/api/laboratoire/qualite/disponibles").param("typeId", String.valueOf(gly))
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertEquals("CONFORME", trouver(disponibles, "id", String.valueOf(appareilId)).get("etatControle").asText());
+        var alerte = json.readTree(envoyer(admin, mesures, Map.of("valeur", 1.12), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("ALERTE", alerte.get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("1-2s", alerte.get("regles").asText());
+        var rejet = json.readTree(envoyer(admin, mesures, Map.of("valeur", 1.13, "commentaire", "Deuxième passage haut"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("REJETE", rejet.get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("2-2s", rejet.get("regles").asText());
+        disponibles = json.readTree(mvc.perform(get("/api/laboratoire/qualite/disponibles").param("typeId", String.valueOf(gly))
+                .header(HttpHeaders.AUTHORIZATION, admin)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(trouver(disponibles, "id", String.valueOf(appareilId)).get("bloque").asBoolean());
+
+        // Un résultat patient ne peut pas être produit sur l'appareil tant que le contrôle est rejeté.
+        Patient patient = new Patient();
+        patient.setNom("Coulibaly");
+        patient.setPrenom("Awa");
+        patient.setSexe("Femme");
+        patient.setPhone("70009988");
+        patient.setDateNaissance(java.time.LocalDate.now().minusYears(42));
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("patient-qualite@example.test");
+        patient.setPassword(motsDePasse.encode("test-patient-qualite"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Contrôle glycémie");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        String demande = demandeLabo(admin, consultationLabo(admin, patient, motif), gly);
+        var contexte = json.readTree(mvc.perform(get(demande + "/contexte").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var lignes = mesuresLabo(contexte, Map.of(references.get(0).get("code").asText(), "0.95"));
+        envoyer(admin, demande + "/saisir", Map.of("mesures", lignes, "appareilId", appareilId), 409);
+
+        // Action corrective documentée, nouveau passage conforme : la saisie redevient possible.
+        String action = "/api/laboratoire/qualite/mesures/";
+        mvc.perform(put(action + rejet.get("id").asLong() + "/action").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"Recalibration du glucose\"}")).andExpect(status().isOk());
+        mvc.perform(put(action + rejet.get("id").asLong() + "/action").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"\"}")).andExpect(status().isBadRequest());
+        var conforme = json.readTree(envoyer(admin, mesures, Map.of("valeur", 0.99), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("ACCEPTE", conforme.get("statut").asText());
+        mvc.perform(put(action + conforme.get("id").asLong() + "/action").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"Rien\"}")).andExpect(status().isConflict());
+        var saisie = json.readTree(envoyer(admin, demande + "/saisir", Map.of("mesures", lignes, "appareilId", appareilId), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("Automate biochimie QC", saisie.get("appareil").asText());
+
+        // Panne puis réparation : le contrôle doit être repassé avant de valider.
+        String interventions = "/api/laboratoire/qualite/appareils/" + appareilId + "/interventions";
+        var enPanne = json.readTree(envoyer(admin, interventions, Map.of("nature", "PANNE", "description", "Erreur lampe"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("EN_PANNE", enPanne.get("statut").asText());
+        disponibles = json.readTree(mvc.perform(get("/api/laboratoire/qualite/disponibles").param("typeId", String.valueOf(gly))
+                .header(HttpHeaders.AUTHORIZATION, admin)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(trouver(disponibles, "id", String.valueOf(appareilId)).get("message").asText().contains("en panne"));
+        var repare = json.readTree(envoyer(admin, interventions, Map.of("nature", "REPARATION", "description", "Lampe remplacée",
+                "intervenant", "Technicien fournisseur"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("A_REFAIRE", repare.get("etatControle").asText());
+        envoyer(admin, demande + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 409);
+        envoyer(admin, mesures, Map.of("valeur", 1.01), 201);
+        envoyer(admin, demande + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+
+        // Maintenance enregistrée : plus en retard. Historique et série de Levey-Jennings.
+        var entretenu = json.readTree(envoyer(admin, interventions, Map.of("nature", "MAINTENANCE", "description", "Maintenance mensuelle"), 201));
+        org.junit.jupiter.api.Assertions.assertFalse(entretenu.get("maintenanceEnRetard").asBoolean());
+        envoyer(admin, interventions, Map.of("nature", "MAINTENANCE", "description", "Futur",
+                "date", java.time.LocalDate.now().plusDays(2).toString()), 400);
+        var historique = json.readTree(mvc.perform(get(interventions).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertEquals(3, historique.size());
+        var serie = json.readTree(mvc.perform(get(mesures).param("jours", "30").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertEquals(5, serie.get("mesures").size());
+        org.junit.jupiter.api.Assertions.assertEquals(4, serie.get("statistiques").get("n").asInt());
+
+        // Une série commencée ne change pas de cible ; un appareil hors service ne passe plus de contrôle.
+        var modifie = new java.util.HashMap<>(lot);
+        modifie.put("cible", 1.10);
+        mvc.perform(put(qc + "/" + controleId).header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(modifie))).andExpect(status().isConflict());
+        modifie = new java.util.HashMap<>(lot);
+        modifie.put("actif", false);
+        mvc.perform(put(qc + "/" + controleId).header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(modifie))).andExpect(status().isOk());
+        envoyer(admin, mesures, Map.of("valeur", 1.0), 409);
+        envoyer(admin, interventions, Map.of("nature", "MISE_HORS_SERVICE", "description", "Remplacé"), 201);
+        envoyer(admin, interventions, Map.of("nature", "MAINTENANCE", "description", "Impossible"), 409);
+    }
+
     private int consultationLabo(String admin, Patient patient, MotifConsultation motif) throws Exception {
         var ticket = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Laboratoire",
                 "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201));

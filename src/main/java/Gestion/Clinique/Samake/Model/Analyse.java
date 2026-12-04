@@ -101,6 +101,9 @@ public class Analyse extends StructureEntity  {
     @JsonIgnore
     @Column(length = 300)
     private String renseignements;
+    /** Appareil sur lequel le résultat a été produit (son nom est aussi gardé dans appareilUtilise). */
+    @JsonIgnore
+    private Long appareilId;
 
     public Priorite getPriorite() { return priorite == null ? Priorite.ROUTINE : priorite; }
 

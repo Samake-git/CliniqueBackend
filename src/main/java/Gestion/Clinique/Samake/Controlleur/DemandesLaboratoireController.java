@@ -61,7 +61,7 @@ public class DemandesLaboratoireController {
 
     @PostMapping("/{id}/saisir")
     public Vue saisir(@PathVariable int id, @RequestBody Saisie demande, @AuthenticationPrincipal Utilisateur auteur) {
-        return labo.saisir(id, demande.texte(), demande.mesures(), auteur.getId());
+        return labo.saisir(id, demande.texte(), demande.mesures(), demande.appareilId(), auteur.getId());
     }
 
     @PostMapping("/{id}/classer")
@@ -93,7 +93,7 @@ public class DemandesLaboratoireController {
     }
 
     public record Demande(int consultationId, int typeId) {}
-    public record Saisie(String texte, List<MesureLaboratoire> mesures) {}
+    public record Saisie(String texte, List<MesureLaboratoire> mesures, Long appareilId) {}
     public record Classification(List<MesureLaboratoire> mesures, Integer revision) {}
     public record Prelevement(String code, String nature) {}
     public record Reception(boolean accepte, String motif) {}

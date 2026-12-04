@@ -121,6 +121,13 @@ public class Security {
         requests.requestMatchers(HttpMethod.PUT, "/api/laboratoire/demandes/{id}/priorite")
                 .hasAnyAuthority("ROLE_ADMIN", LABORATOIRE_CREATE.code(), LABORATOIRE_UPDATE.code(), LABORATOIRE_VALIDER.code());
         allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/prelever-lot", "/api/laboratoire/echantillons/reception");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/qualite/appareils", "/api/laboratoire/qualite/appareils/{id}/interventions",
+                "/api/laboratoire/qualite/disponibles", "/api/laboratoire/qualite/controles", "/api/laboratoire/qualite/controles/{id}/mesures");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/qualite/appareils", "/api/laboratoire/qualite/controles");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/qualite/appareils/{id}", "/api/laboratoire/qualite/controles/{id}");
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/qualite/appareils/{id}/interventions",
+                "/api/laboratoire/qualite/controles/{id}/mesures");
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.PUT, "/api/laboratoire/qualite/mesures/{id}/action");
         allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/{id}/prelever",
                 "/api/laboratoire/demandes/{id}/saisir", "/api/laboratoire/demandes/{id}/annuler",
                 "/api/laboratoire/demandes/{id}/reception");
