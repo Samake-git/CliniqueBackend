@@ -1071,10 +1071,14 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertTrue(trouver(catalogue.get("examens"), "code", "NFS").get("typeId").isNull());
 
         // Import de trois examens du catalogue de référence ; un second import du même examen est refusé.
-        var types = json.readTree(envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", java.util.List.of(
-                Map.of("code", "NFS", "prix", 3000), Map.of("code", "CREA", "prix", 2500), Map.of("code", "TDR_PALU", "prix", 1500))), 201));
+        // La créatinine peut déjà avoir été importée par le test des bilans (base partagée entre les tests).
+        var creaDeja = trouver(catalogue.get("examens"), "code", "CREA").get("typeId");
+        var choixImport = new java.util.ArrayList<Map<String, Object>>(java.util.List.of(
+                Map.of("code", "NFS", "prix", 3000), Map.of("code", "TDR_PALU", "prix", 1500)));
+        if (creaDeja.isNull()) choixImport.add(Map.of("code", "CREA", "prix", 2500));
+        var types = json.readTree(envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", choixImport), 201));
         int nfs = trouver(types, "codeCatalogue", "NFS").get("id").asInt();
-        int crea = trouver(types, "codeCatalogue", "CREA").get("id").asInt();
+        int crea = creaDeja.isNull() ? trouver(types, "codeCatalogue", "CREA").get("id").asInt() : creaDeja.asInt();
         int tdr = trouver(types, "codeCatalogue", "TDR_PALU").get("id").asInt();
         org.junit.jupiter.api.Assertions.assertEquals("Hématologie", trouver(types, "codeCatalogue", "NFS").get("discipline").asText());
         envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", java.util.List.of(Map.of("code", "NFS", "prix", 3000))), 409);
@@ -1155,6 +1159,118 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals("70", ligne.get("anteriorite").get("valeur").asText());
         org.junit.jupiter.api.Assertions.assertEquals(100, ligne.get("variation").asInt());
         org.junit.jupiter.api.Assertions.assertTrue(ligne.get("variationImportante").asBoolean());
+    }
+
+    @Test
+    void laboratoireBilansUrgenceDelaisEtEtiquettes() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var catalogue = json.readTree(mvc.perform(get("/api/laboratoire/catalogue").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var aImporter = new java.util.ArrayList<Map<String, Object>>();
+        for (String code : java.util.List.of("GLY", "UREE", "IONO", "BU", "CREA")) {
+            if (trouver(catalogue.get("examens"), "code", code).get("typeId").isNull()) aImporter.add(Map.of("code", code, "prix", 2000));
+        }
+        if (!aImporter.isEmpty()) envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", aImporter), 201);
+        catalogue = json.readTree(mvc.perform(get("/api/laboratoire/catalogue").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        int gly = trouver(catalogue.get("examens"), "code", "GLY").get("typeId").asInt();
+        int uree = trouver(catalogue.get("examens"), "code", "UREE").get("typeId").asInt();
+        int crea = trouver(catalogue.get("examens"), "code", "CREA").get("typeId").asInt();
+        var typeGly = typesAnalyses.findById(gly).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(240, typeGly.getDelaiRoutine());
+        org.junit.jupiter.api.Assertions.assertEquals(30, typeGly.getDelaiUrgence());
+
+        // Bilans proposés : un bilan incomplet est refusé, le bilan rénal est importé une seule fois.
+        var suggestions = json.readTree(mvc.perform(get("/api/laboratoire/bilans/suggestions").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(trouver(suggestions, "code", "PREOP").get("codesManquants").toString().contains("TP"));
+        envoyer(admin, "/api/laboratoire/bilans/suggestions/PREOP", Map.of(), 409);
+        var renal = json.readTree(envoyer(admin, "/api/laboratoire/bilans/suggestions/RENAL", Map.of(), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(4, renal.get("examens").size());
+        org.junit.jupiter.api.Assertions.assertEquals(8000, renal.get("total").asLong());
+        envoyer(admin, "/api/laboratoire/bilans/suggestions/RENAL", Map.of(), 409);
+        envoyer(admin, "/api/laboratoire/bilans", Map.of("nom", "Bilan métabolique", "typeIds", java.util.List.of(gly, uree)), 201);
+        envoyer(admin, "/api/laboratoire/bilans", Map.of("nom", "bilan MÉTABOLIQUE", "typeIds", java.util.List.of(gly, uree)), 409);
+        envoyer(admin, "/api/laboratoire/bilans", Map.of("nom", "Bilan seul", "typeIds", java.util.List.of(gly)), 400);
+
+        Patient patient = new Patient();
+        patient.setNom("Keïta");
+        patient.setPrenom("Moussa");
+        patient.setSexe("Homme");
+        patient.setPhone("70009977");
+        patient.setDateNaissance(java.time.LocalDate.now().minusYears(55));
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("patient-bilan@example.test");
+        patient.setPassword(motsDePasse.encode("test-patient-bilan"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Urgence néphrologie");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        int consultation = consultationLabo(admin, patient, motif);
+
+        // Prescription du bilan rénal + glycémie en urgence : 5 demandes, délai cible de l'urgence figé.
+        var prescription = json.readTree(envoyer(admin, "/api/laboratoire/demandes/lot", Map.of("consultationId", consultation,
+                "bilanId", renal.get("id").asLong(), "typeIds", java.util.List.of(gly, crea), "priorite", "URGENT",
+                "renseignements", "Oligurie depuis 48 h"), 201));
+        var creees = prescription.get("creees");
+        org.junit.jupiter.api.Assertions.assertEquals(5, creees.size());
+        org.junit.jupiter.api.Assertions.assertEquals(0, prescription.get("ignorees").size());
+        var demandeCrea = trouver(creees, "typeId", String.valueOf(crea));
+        org.junit.jupiter.api.Assertions.assertEquals("URGENT", demandeCrea.get("priorite").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(60, demandeCrea.get("delaiMinutes").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals("Bilan rénal", demandeCrea.get("bilan").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Oligurie depuis 48 h", demandeCrea.get("renseignements").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(trouver(creees, "typeId", String.valueOf(gly)).get("bilan").isNull());
+        prescription = json.readTree(envoyer(admin, "/api/laboratoire/demandes/lot", Map.of("consultationId", consultation,
+                "typeIds", java.util.List.of(gly)), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(0, prescription.get("creees").size());
+        org.junit.jupiter.api.Assertions.assertEquals("Glycémie à jeun", prescription.get("ignorees").get(0).asText());
+
+        // Prélèvement groupé : créatinine et urée partagent le tube « Sérum ou plasma ».
+        var ids = new java.util.ArrayList<Integer>();
+        for (var demande : creees) ids.add(demande.get("id").asInt());
+        var etiquettes = json.readTree(envoyer(admin, "/api/laboratoire/demandes/prelever-lot", Map.of("ids", ids), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(4, etiquettes.size());
+        var tube = trouver(etiquettes, "nature", "Sérum ou plasma");
+        org.junit.jupiter.api.Assertions.assertEquals(2, tube.get("examens").size());
+        org.junit.jupiter.api.Assertions.assertTrue(tube.get("code").asText().matches("L\\d{6}-\\d{5}"));
+        org.junit.jupiter.api.Assertions.assertTrue(tube.get("urgent").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals("M", tube.get("sexe").asText());
+        envoyer(admin, "/api/laboratoire/demandes/prelever-lot", Map.of("ids", ids), 409);
+        var recus = json.readTree(envoyer(admin, "/api/laboratoire/echantillons/reception",
+                Map.of("code", tube.get("code").asText(), "accepte", true), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(2, recus.size());
+        var recu = recus.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.Instant.parse(recu.get("recuLe").asText()).plusSeconds(60 * 60L),
+                java.time.Instant.parse(recu.get("echeance").asText()));
+        org.junit.jupiter.api.Assertions.assertFalse(recu.get("enRetard").asBoolean());
+        var reetiquetees = json.readTree(mvc.perform(get("/api/laboratoire/etiquettes").param("ids", ids.get(0) + "," + ids.get(1))
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(reetiquetees.size() >= 1);
+
+        // Passage en routine : nouveau délai cible et trace dans le journal.
+        int idGly = trouver(creees, "typeId", String.valueOf(gly)).get("id").asInt();
+        var routine = json.readTree(mvc.perform(put("/api/laboratoire/demandes/" + idGly + "/priorite").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"priorite\":\"ROUTINE\"}")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertEquals(240, routine.get("delaiMinutes").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(routine.get("journal").toString().contains("PRIORITE"));
+
+        mvc.perform(put("/api/laboratoire/types/" + gly + "/delais").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"routine\":60,\"urgence\":90}")).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/laboratoire/types/" + gly + "/delais").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"routine\":180,\"urgence\":20}")).andExpect(status().isOk());
+
+        var delais = json.readTree(mvc.perform(get("/api/laboratoire/delais").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(delais.get("enCours").asInt() >= 5);
+        org.junit.jupiter.api.Assertions.assertTrue(delais.get("urgentes").asInt() >= 4);
+        var urgentes = json.readTree(mvc.perform(get("/api/laboratoire/demandes").param("urgentes", "true")
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8));
+        for (var demande : urgentes) org.junit.jupiter.api.Assertions.assertEquals("URGENT", demande.get("priorite").asText());
     }
 
     private int consultationLabo(String admin, Patient patient, MotifConsultation motif) throws Exception {

@@ -112,7 +112,15 @@ public class Security {
                 "/api/laboratoire/comptes-rendus/{consultationId}", "/api/laboratoire/catalogue");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/catalogue/importer");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/catalogue");
-        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes");
+        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes", "/api/laboratoire/demandes/lot");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions",
+                "/api/laboratoire/etiquettes", "/api/laboratoire/delais");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions/{code}");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/bilans/{id}", "/api/laboratoire/types/{id}/delais");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.DELETE, "/api/laboratoire/bilans/{id}");
+        requests.requestMatchers(HttpMethod.PUT, "/api/laboratoire/demandes/{id}/priorite")
+                .hasAnyAuthority("ROLE_ADMIN", LABORATOIRE_CREATE.code(), LABORATOIRE_UPDATE.code(), LABORATOIRE_VALIDER.code());
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/prelever-lot", "/api/laboratoire/echantillons/reception");
         allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/{id}/prelever",
                 "/api/laboratoire/demandes/{id}/saisir", "/api/laboratoire/demandes/{id}/annuler",
                 "/api/laboratoire/demandes/{id}/reception");

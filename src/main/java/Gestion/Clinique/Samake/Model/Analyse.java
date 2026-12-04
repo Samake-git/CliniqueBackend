@@ -15,6 +15,7 @@ import java.util.List;
 @Entity
 public class Analyse extends StructureEntity  {
     public enum Etape { DEMANDEE, PRELEVEE, A_VALIDER, VALIDEE, ANNULEE }
+    public enum Priorite { ROUTINE, URGENT }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -85,6 +86,32 @@ public class Analyse extends StructureEntity  {
     private String motifAnnulation;
     @JsonIgnore
     private Long tarifVisite;
+    /** Organisation du laboratoire : priorité, délai cible figé à la demande, bilan d’origine et renseignements cliniques. */
+    @JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private Priorite priorite;
+    @JsonIgnore
+    private Instant demandeLe;
+    @JsonIgnore
+    private Integer delaiMinutes;
+    @JsonIgnore
+    @Column(length = 120)
+    private String bilan;
+    @JsonIgnore
+    @Column(length = 300)
+    private String renseignements;
+
+    public Priorite getPriorite() { return priorite == null ? Priorite.ROUTINE : priorite; }
+
+    /**
+     * Échéance de rendu : réception de l’échantillon + délai cible. Sans échantillon suivi (pas de code), le délai
+     * court depuis le prélèvement ; un tube prélevé mais pas encore reçu n’a pas encore d’échéance.
+     */
+    public Instant getEcheance() {
+        Instant debut = recuLe != null ? recuLe : codeEchantillon == null ? preleveLe : null;
+        return debut == null || delaiMinutes == null ? null : debut.plusSeconds(delaiMinutes * 60L);
+    }
 
     @ManyToOne
     @JoinColumn(name = "type_analyse_id", nullable = false)

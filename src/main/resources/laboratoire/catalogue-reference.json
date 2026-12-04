@@ -609,7 +609,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "VS",
@@ -666,7 +668,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 180,
+   "delaiUrgence": 90
   },
   {
    "code": "GSRH",
@@ -698,7 +702,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 120,
+   "delaiUrgence": 30
   },
   {
    "code": "EHB",
@@ -754,7 +760,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 4320,
+   "delaiUrgence": 1440
   },
   {
    "code": "TP",
@@ -811,7 +819,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 45
   },
   {
    "code": "FIB",
@@ -856,7 +866,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "GE",
@@ -935,7 +947,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 120,
+   "delaiUrgence": 45
   },
   {
    "code": "TDR_PALU",
@@ -967,7 +981,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 30,
+   "delaiUrgence": 15
   },
   {
    "code": "KOP",
@@ -1022,7 +1038,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 120
   },
   {
    "code": "GLY",
@@ -1067,7 +1085,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 30
   },
   {
    "code": "HBA1C",
@@ -1100,7 +1120,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 1440,
+   "delaiUrgence": 240
   },
   {
    "code": "UREE",
@@ -1145,7 +1167,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "CREA",
@@ -1164,6 +1188,30 @@
      "delta": "30",
      "calcul": null,
      "normes": [
+      {
+       "contexte": "Nouveau-né (0 à 28 jours)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 28,
+       "grossesse": null,
+       "borneBasse": "27",
+       "borneHaute": "88",
+       "critiqueBasse": null,
+       "critiqueHaute": "500",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Nourrisson (1 à 12 mois)",
+       "sexe": null,
+       "ageMinJours": 28,
+       "ageMaxJours": 365,
+       "grossesse": null,
+       "borneBasse": "14",
+       "borneHaute": "34",
+       "critiqueBasse": null,
+       "critiqueHaute": "500",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
       {
        "contexte": "Enfant (1 à 12 ans)",
        "sexe": null,
@@ -1226,7 +1274,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "AU",
@@ -1271,7 +1321,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 120
   },
   {
    "code": "IONO",
@@ -1376,7 +1428,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "CA",
@@ -1409,7 +1463,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "BH",
@@ -1658,7 +1714,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 90
   },
   {
    "code": "PROT",
@@ -1715,7 +1773,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 120
   },
   {
    "code": "LIPIDES",
@@ -1832,7 +1892,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 480,
+   "delaiUrgence": 240
   },
   {
    "code": "CRP",
@@ -1865,7 +1927,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "FERR",
@@ -1910,7 +1974,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 2880,
+   "delaiUrgence": 480
   },
   {
    "code": "TSH",
@@ -1967,7 +2033,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 2880,
+   "delaiUrgence": 480
   },
   {
    "code": "PSA",
@@ -2000,7 +2068,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 2880,
+   "delaiUrgence": 1440
   },
   {
    "code": "BHCG",
@@ -2032,7 +2102,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 30,
+   "delaiUrgence": 15
   },
   {
    "code": "VIH",
@@ -2064,7 +2136,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 120,
+   "delaiUrgence": 30
   },
   {
    "code": "AGHBS",
@@ -2096,7 +2170,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 120,
+   "delaiUrgence": 30
   },
   {
    "code": "VHC",
@@ -2128,7 +2204,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 120,
+   "delaiUrgence": 30
   },
   {
    "code": "SYPH",
@@ -2160,7 +2238,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 240,
+   "delaiUrgence": 60
   },
   {
    "code": "TOXO_RUB",
@@ -2238,7 +2318,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 2880,
+   "delaiUrgence": 1440
   },
   {
    "code": "BU",
@@ -2433,7 +2515,9 @@
       }
      ]
     }
-   ]
+   ],
+   "delaiRoutine": 30,
+   "delaiUrgence": 15
   },
   {
    "code": "ECBU",
@@ -2559,6 +2643,88 @@
       }
      ]
     }
+   ],
+   "delaiRoutine": 4320,
+   "delaiUrgence": 2880
+  }
+ ],
+ "bilans": [
+  {
+   "code": "PRENATAL",
+   "nom": "Bilan prénatal (1re CPN)",
+   "examens": [
+    "NFS",
+    "GSRH",
+    "VIH",
+    "AGHBS",
+    "SYPH",
+    "TOXO_RUB",
+    "GLY",
+    "BU"
+   ]
+  },
+  {
+   "code": "PREOP",
+   "nom": "Bilan préopératoire",
+   "examens": [
+    "NFS",
+    "GSRH",
+    "TP",
+    "GLY",
+    "CREA"
+   ]
+  },
+  {
+   "code": "FIEVRE",
+   "nom": "Bilan de fièvre",
+   "examens": [
+    "NFS",
+    "GE",
+    "TDR_PALU",
+    "CRP"
+   ]
+  },
+  {
+   "code": "RENAL",
+   "nom": "Bilan rénal",
+   "examens": [
+    "CREA",
+    "UREE",
+    "IONO",
+    "BU"
+   ]
+  },
+  {
+   "code": "HEPATIQUE",
+   "nom": "Bilan hépatique complet",
+   "examens": [
+    "BH",
+    "PROT",
+    "TP",
+    "AGHBS",
+    "VHC"
+   ]
+  },
+  {
+   "code": "DIABETE",
+   "nom": "Suivi du diabète",
+   "examens": [
+    "GLY",
+    "HBA1C",
+    "CREA",
+    "LIPIDES",
+    "BU"
+   ]
+  },
+  {
+   "code": "CARDIO",
+   "nom": "Bilan cardiovasculaire",
+   "examens": [
+    "LIPIDES",
+    "GLY",
+    "CREA",
+    "AU",
+    "IONO"
    ]
   }
  ]

@@ -24,6 +24,9 @@ public class TypeAnalyse extends StructureEntity  {
     private String echantillon;
     @Column(length = 20)
     private String loinc;
+    /** Délais de rendu cibles en minutes, comptés depuis la réception de l’échantillon (routine et urgence). */
+    private Integer delaiRoutine;
+    private Integer delaiUrgence;
     @JsonIgnore
     @ElementCollection
     @CollectionTable(name = "type_analyse_reference", joinColumns = @JoinColumn(name = "type_analyse_id"))

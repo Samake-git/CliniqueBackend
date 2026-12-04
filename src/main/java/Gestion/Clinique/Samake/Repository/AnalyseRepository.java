@@ -39,6 +39,11 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     Slice<Analyse> findByEtapeOrderByIdDesc(Analyse.Etape etape, Pageable page);
     Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
     List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
+    List<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(Integer consultationId);
+    List<Analyse> findByIdIn(java.util.Collection<Integer> ids);
+    List<Analyse> findByEtapeIn(java.util.Collection<Analyse.Etape> etapes);
+    List<Analyse> findByEtapeAndTermineLeAfter(Analyse.Etape etape, java.time.Instant depuis);
+    Slice<Analyse> findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite priorite, java.util.Collection<Analyse.Etape> etapes, Pageable page);
 
     /**
      * Analyses saisies directement (hors circuit laboratoire), une page à la fois,

@@ -28,6 +28,7 @@ public class CatalogueLaboratoire {
 
     private final String version;
     private final Map<String, Examen> examens = new LinkedHashMap<>();
+    private final List<Bilan> bilans = new ArrayList<>();
 
     public CatalogueLaboratoire() {
         var lecteur = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -53,7 +54,11 @@ public class CatalogueLaboratoire {
                     }
                 }
                 examens.put(examen.code(), new Examen(examen.code(), examen.nom(), examen.discipline(), examen.echantillon(),
-                        examen.loinc(), List.copyOf(parametres), List.copyOf(references)));
+                        examen.loinc(), List.copyOf(parametres), List.copyOf(references), examen.delaiRoutine(), examen.delaiUrgence()));
+            }
+            for (Bilan bilan : fichier.bilans() == null ? List.<Bilan>of() : fichier.bilans()) {
+                if (!examens.keySet().containsAll(bilan.examens())) throw new IllegalStateException("Bilan incohérent : " + bilan.code());
+                bilans.add(new Bilan(bilan.code(), bilan.nom(), List.copyOf(bilan.examens())));
             }
         } catch (IOException exception) {
             throw new UncheckedIOException("Catalogue de laboratoire illisible", exception);
@@ -64,6 +69,10 @@ public class CatalogueLaboratoire {
 
     public List<Examen> examens() { return List.copyOf(examens.values()); }
 
+    public List<Bilan> bilans() { return List.copyOf(bilans); }
+
+    public Optional<Bilan> bilan(String code) { return bilans.stream().filter(b -> b.code().equals(code)).findFirst(); }
+
     public Optional<Examen> examen(String code) { return Optional.ofNullable(code == null ? null : examens.get(code)); }
 
     public static int ordreDiscipline(String discipline) {
@@ -72,10 +81,14 @@ public class CatalogueLaboratoire {
     }
 
     public record Examen(String code, String nom, String discipline, String echantillon, String loinc,
-                         List<String> parametres, List<ReferenceLaboratoire> references) {}
+                         List<String> parametres, List<ReferenceLaboratoire> references, Integer delaiRoutine, Integer delaiUrgence) {}
 
-    record Fichier(String version, String source, List<ExamenJson> examens) {}
-    record ExamenJson(String code, String nom, String discipline, String echantillon, String loinc, List<ParametreJson> parametres) {}
+    /** Bilan proposé : codes d’examens du catalogue prescrits ensemble. */
+    public record Bilan(String code, String nom, List<String> examens) {}
+
+    record Fichier(String version, String source, List<ExamenJson> examens, List<Bilan> bilans) {}
+    record ExamenJson(String code, String nom, String discipline, String echantillon, String loinc, List<ParametreJson> parametres,
+                      Integer delaiRoutine, Integer delaiUrgence) {}
     record ParametreJson(String code, String nom, String loinc, String unite, String type, Integer decimales, String delta,
                          String calcul, String valeurs, String attendu, String norme, List<NormeJson> normes) {}
     record NormeJson(String contexte, String sexe, Integer ageMinJours, Integer ageMaxJours, Boolean grossesse,

@@ -64,10 +64,17 @@ public class LaboratoireService {
     }
 
     public Slice<Vue> lister(Integer consultation, Etape etape, int page) {
+        return lister(consultation, etape, false, page);
+    }
+
+    public Slice<Vue> lister(Integer consultation, Etape etape, boolean urgentes, int page) {
         if (page < 0 || page > 100_000) throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
         var pagination = PageRequest.of(page, 30);
         Slice<Analyse> demandes;
-        if (consultation != null) {
+        if (urgentes) {
+            demandes = analyses.findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite.URGENT,
+                    List.of(Etape.DEMANDEE, Etape.PRELEVEE, Etape.A_VALIDER), pagination);
+        } else if (consultation != null) {
             demandes = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(consultation, pagination);
         } else if (etape != null) {
             demandes = analyses.findByEtapeOrderByIdDesc(etape, pagination);
@@ -84,6 +91,12 @@ public class LaboratoireService {
 
     @Transactional
     public Vue demander(int consultationId, int typeId, Utilisateur auteur) {
+        return demander(consultationId, typeId, Analyse.Priorite.ROUTINE, null, null, auteur);
+    }
+
+    @Transactional
+    public Vue demander(int consultationId, int typeId, Analyse.Priorite priorite, String renseignements, String bilan,
+                        Utilisateur auteur) {
         if (!auteur.permissionsEffectives().contains(Permission.CONSULTATIONS_READ.code())) {
             throw erreur(HttpStatus.FORBIDDEN, "La consultation doit être accessible à votre compte.");
         }
@@ -108,7 +121,39 @@ public class LaboratoireService {
         analyse.setDateAnalyse(new Date());
         analyse.setEtat("En Attente");
         analyse.setEtape(Etape.DEMANDEE);
+        Analyse.Priorite niveau = priorite == null ? Analyse.Priorite.ROUTINE : priorite;
+        analyse.setPriorite(niveau);
+        analyse.setDemandeLe(Instant.now());
+        analyse.setDelaiMinutes(delai(type, niveau));
+        analyse.setBilan(texteFacultatif(bilan, 120));
+        analyse.setRenseignements(texteFacultatif(renseignements, 300));
         return new Vue(analyses.save(analyse));
+    }
+
+    /** Délai cible de l’examen ; sans réglage : 24 h en routine, 2 h en urgence. */
+    public static int delai(TypeAnalyse type, Analyse.Priorite priorite) {
+        Integer minutes = priorite == Analyse.Priorite.URGENT ? type.getDelaiUrgence() : type.getDelaiRoutine();
+        return minutes != null ? minutes : priorite == Analyse.Priorite.URGENT ? 120 : 1440;
+    }
+
+    @Transactional
+    public Vue changerPriorite(int id, Analyse.Priorite priorite, Long auteurId) {
+        if (priorite == null) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez la priorité.");
+        Analyse analyse = verrouiller(id);
+        if (analyse.getEtape() == Etape.VALIDEE || analyse.getEtape() == Etape.ANNULEE) {
+            throw erreur(HttpStatus.CONFLICT, "Cette demande est déjà terminée.");
+        }
+        if (analyse.getPriorite() == priorite) return new Vue(analyse);
+        analyse.setPriorite(priorite);
+        analyse.setDelaiMinutes(delai(analyse.getTypeAnalyse(), priorite));
+        historiser(analyse, "PRIORITE", auteurId, priorite == Analyse.Priorite.URGENT ? "Urgent" : "Routine");
+        return new Vue(analyse);
+    }
+
+    /** Code d’échantillon proposé : L + date + numéro de la demande (unique dans la structure). */
+    public static String codeEchantillon(int analyseId) {
+        return "L" + java.time.format.DateTimeFormatter.ofPattern("yyMMdd").withZone(java.time.ZoneId.of("Africa/Bamako"))
+                .format(Instant.now()) + "-" + String.format("%05d", analyseId);
     }
 
     @Transactional
@@ -121,6 +166,7 @@ public class LaboratoireService {
         if (!suivi && analyse.getTypeAnalyse().getReferences().stream().anyMatch(r -> r.typeReference() != null)) {
             throw erreur(HttpStatus.BAD_REQUEST, "Les analyses structurées exigent un échantillon identifié.");
         }
+        if (suivi && (code == null || code.isBlank())) code = codeEchantillon(analyse.getId());
         analyse.setCodeEchantillon(suivi ? texte(code, 60, "Indiquez le code de l’échantillon.") : null);
         analyse.setNatureEchantillon(suivi ? texte(nature, 120, "Indiquez la nature de l’échantillon.") : null);
         historiser(analyse, "PRELEVEMENT", auteurId, suivi ? analyse.getCodeEchantillon() + " · " + analyse.getNatureEchantillon() : null);
@@ -644,6 +690,8 @@ public class LaboratoireService {
         type.setCodeCatalogue(examen.code());
         type.setEchantillon(examen.echantillon());
         type.setLoinc(examen.loinc());
+        if (type.getDelaiRoutine() == null) type.setDelaiRoutine(examen.delaiRoutine());
+        if (type.getDelaiUrgence() == null) type.setDelaiUrgence(examen.delaiUrgence());
         type.getReferences().clear();
         type.getReferences().addAll(references);
     }
@@ -816,19 +864,30 @@ public class LaboratoireService {
         return new ResponseStatusException(statut, message);
     }
 
+    static boolean retard(Analyse analyse) {
+        return (analyse.getEtape() == Etape.PRELEVEE || analyse.getEtape() == Etape.A_VALIDER)
+                && analyse.getEcheance() != null && Instant.now().isAfter(analyse.getEcheance());
+    }
+
     public record Vue(int id, int consultationId, Long ticketId, String patient, String examen, int typeId, Etape etape,
                       Long tarif, Instant preleveLe, Long prelevePar, Instant saisiLe, Long saisiPar,
                       String resultat, List<MesureLaboratoire> mesures, Instant termineLe, Long terminePar,
                       String motifAnnulation, String codeEchantillon, String natureEchantillon, Instant recuLe,
-                      Integer versionRapport, List<EvenementLaboratoire> journal) {
-        Vue(Analyse analyse) {
+                      Integer versionRapport, List<EvenementLaboratoire> journal, Analyse.Priorite priorite,
+                      Instant demandeLe, Integer delaiMinutes, Instant echeance, boolean enRetard, Boolean dansLesDelais,
+                      String bilan, String renseignements, String echantillonAttendu) {
+        public Vue(Analyse analyse) {
             this(analyse.getId(), analyse.getConsultation().getId(), analyse.getConsultation().getTicket().getId(),
                     analyse.getPatient().getPrenom() + " " + analyse.getPatient().getNom(),
                     analyse.getTypeAnalyse().getNom(), analyse.getTypeAnalyse().getId(), analyse.getEtape(), analyse.getTarifVisite(),
                     analyse.getPreleveLe(), analyse.getPrelevePar(), analyse.getSaisiLe(), analyse.getSaisiPar(),
                     analyse.getBrouillonResultat(), List.copyOf(analyse.getMesures()), analyse.getTermineLe(),
                     analyse.getTerminePar(), analyse.getMotifAnnulation(), analyse.getCodeEchantillon(),
-                    analyse.getNatureEchantillon(), analyse.getRecuLe(), analyse.getVersionRapport(), List.copyOf(analyse.getJournal()));
+                    analyse.getNatureEchantillon(), analyse.getRecuLe(), analyse.getVersionRapport(), List.copyOf(analyse.getJournal()),
+                    analyse.getPriorite(), analyse.getDemandeLe(), analyse.getDelaiMinutes(), analyse.getEcheance(),
+                    retard(analyse), analyse.getEtape() == Etape.VALIDEE && analyse.getEcheance() != null && analyse.getTermineLe() != null
+                            ? !analyse.getTermineLe().isAfter(analyse.getEcheance()) : null,
+                    analyse.getBilan(), analyse.getRenseignements(), analyse.getTypeAnalyse().getEchantillon());
         }
     }
 }
