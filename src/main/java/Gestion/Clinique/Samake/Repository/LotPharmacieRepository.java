@@ -39,4 +39,10 @@ public interface LotPharmacieRepository extends JpaRepository<LotPharmacie, Long
             select lower(l.produit), sum(l.disponible) from LotPharmacie l
             where lower(l.produit) in :noms and l.peremption >= :jour group by lower(l.produit)""")
     List<Object[]> stockUtilisable(@Param("noms") Collection<String> noms, @Param("jour") LocalDate jour);
+
+    /** Produits en stock utilisable (non périmé), avec leur présentation la plus courante et la quantité disponible. */
+    @Query("""
+            select l.produit, max(l.presentation), sum(l.disponible) from LotPharmacie l
+            where l.disponible > 0 and l.peremption >= :jour group by l.produit order by l.produit""")
+    List<Object[]> produitsDisponibles(@Param("jour") LocalDate jour);
 }

@@ -180,6 +180,18 @@ public class PharmacieService {
 
     // ---------------------------------------------------------------- Ordonnances, délivrances et encaissements
 
+    @Transactional(readOnly = true)
+    public List<AServir> aServir() {
+        java.util.Date depuis = java.util.Date.from(aujourdhui().minusDays(7).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+        return prescriptions.aServir(depuis, PageRequest.of(0, 30)).stream().map(p -> new AServir(p.getId(),
+                p.getPatient() == null ? "Patient non renseigné" : (nul(p.getPatient().getPrenom()) + " " + nul(p.getPatient().getNom())).trim(),
+                p.getDatePrescription(),
+                p.getMedecin() == null ? null : ("Dr " + nul(p.getMedecin().getPrenom()) + " " + nul(p.getMedecin().getNom())).trim(),
+                p.getPrescriptionDetails() == null ? 0 : p.getPrescriptionDetails().size())).toList();
+    }
+
+    private static String nul(String texte) { return texte == null ? "" : texte; }
+
     public Ordonnance consulter(int id) {
         return vue(prescriptions.findById(id).orElseThrow(PharmacieService::ordonnanceIntrouvable));
     }
@@ -308,7 +320,8 @@ public class PharmacieService {
                     .map(Delivrance::getQuantiteAutorisee).findFirst().orElse(null);
             return new Ligne(detail.getId(), detail.getNomMedicament(), detail.getDosage(), detail.getFrequence(),
                     detail.getDuree(), detail.getInstructions(), autorisee, total(mouvements), montant(mouvements),
-                    mouvements.stream().map(Mouvement::new).toList());
+                    mouvements.stream().map(Mouvement::new).toList(), detail.getForme(), detail.getVoie(), detail.getQuantite(),
+                    Boolean.TRUE.equals(detail.getNonSubstituable()), detail.getRenouvellements() == null ? 0 : detail.getRenouvellements());
         }).toList();
         var paiements = reglements.findByPrescription_IdOrderByIdAsc(ordonnance.getId());
         long montant = montant(historique);
@@ -433,6 +446,7 @@ public class PharmacieService {
                     lot.getReceptionneLe(), lot.getReceptionnePar());
         }
     }
+    public record AServir(int id, String patient, java.util.Date date, String prescripteur, int medicaments) {}
     public record Ordonnance(int id, String patient, List<Ligne> lignes, Facturation facturation, Long patientId) {}
     public record Facturation(long total, long encaisse, long reste, List<Recu> paiements, long partAssureur,
                               TiersPayant.Vue priseEnCharge) {}
@@ -444,7 +458,8 @@ public class PharmacieService {
         }
     }
     public record Ligne(int id, String produit, String dosage, String frequence, String duree, String instructions,
-                        Integer autorisee, int remise, long montant, List<Mouvement> mouvements) {}
+                        Integer autorisee, int remise, long montant, List<Mouvement> mouvements,
+                        String forme, String voie, String quantitePrescrite, boolean nonSubstituable, int renouvellements) {}
     public record Mouvement(Long id, String lot, String presentation, int quantite, Long prixUnitaire, Long auteur,
                             Instant horodatage, Instant annuleLe, Long annulePar, String motifAnnulation) {
         Mouvement(Delivrance d) {

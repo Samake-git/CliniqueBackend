@@ -239,6 +239,7 @@ public class AdminControlleur {
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
             @RequestParam("specialite") String specialite,
+            @RequestParam(value = "numeroOrdre", required = false) String numeroOrdre,
             @RequestParam("roletypeId") RoleType roleType,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("departementId") Long departementId,
@@ -264,6 +265,7 @@ public class AdminControlleur {
             nouvelUtilisateur.setSexe(sexe);
             nouvelUtilisateur.setAdresse(adresse);
             nouvelUtilisateur.setSpecialite(specialite);
+            nouvelUtilisateur.setNumeroOrdre(numeroOrdre == null || numeroOrdre.isBlank() ? null : numeroOrdre.trim());
             nouvelUtilisateur.setRoleType(roleType);
             if (acceptePermissions(roleType)) {
                 nouvelUtilisateur.appliquerPermissions(permissions);
@@ -315,6 +317,7 @@ public class AdminControlleur {
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
             @RequestParam("specialite") String specialite,
+            @RequestParam(value = "numeroOrdre", required = false) String numeroOrdre,
             @RequestParam("roletypeId") RoleType roleType,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("departementId") Long departementId,
@@ -351,6 +354,7 @@ public class AdminControlleur {
             utilisateur.setSexe(sexe);
             utilisateur.setAdresse(adresse);
             utilisateur.setSpecialite(specialite);
+            if (numeroOrdre != null) utilisateur.setNumeroOrdre(numeroOrdre.isBlank() ? null : numeroOrdre.trim());
             utilisateur.setRoleType(roleType);
             if (!acceptePermissions(roleType)) {
                 utilisateur.appliquerPermissions(null);

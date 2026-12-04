@@ -25,4 +25,12 @@ public interface PrescriptionRepository extends JpaRepository<Prescription, Inte
                           cast(pr.id as string))) like :motif escape '\\'
         """)
     Page<Prescription> rechercher(String motif, Pageable page);
+
+    /** Ordonnances récentes qui ont des médicaments et dont rien n’a encore été délivré : la file de la pharmacie. */
+    @Query("""
+        select pr from Prescription pr where pr.datePrescription >= :depuis
+          and exists (select d from PrescriptionDetail d where d.prescription = pr)
+          and not exists (select v from Delivrance v where v.detail.prescription = pr)
+        order by pr.id desc""")
+    List<Prescription> aServir(java.util.Date depuis, Pageable page);
 }

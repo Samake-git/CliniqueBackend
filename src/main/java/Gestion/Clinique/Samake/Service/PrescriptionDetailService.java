@@ -69,6 +69,11 @@ public class PrescriptionDetailService {
             detail.setFrequence(updatedPrescriptionDetail.getFrequence());
             detail.setDuree(updatedPrescriptionDetail.getDuree());
             detail.setInstructions(updatedPrescriptionDetail.getInstructions());
+            detail.setForme(updatedPrescriptionDetail.getForme());
+            detail.setVoie(updatedPrescriptionDetail.getVoie());
+            detail.setQuantite(updatedPrescriptionDetail.getQuantite());
+            detail.setRenouvellements(updatedPrescriptionDetail.getRenouvellements());
+            detail.setNonSubstituable(updatedPrescriptionDetail.getNonSubstituable());
             detail.setDatePremierDose(updatedPrescriptionDetail.getDatePremierDose());
             detail.setHeurePremierDose(updatedPrescriptionDetail.getHeurePremierDose());
             return prescriptionDetailRepository.save(detail);

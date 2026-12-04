@@ -46,6 +46,9 @@ public class Utilisateur extends StructureEntity implements UserDetails {
     private String sexe;
     private  String adresse;
     private String specialite;
+    /** Numéro d’inscription à l’Ordre (médecins, sages-femmes, pharmaciens), imprimé sur les ordonnances. */
+    @Column(length = 40)
+    private String numeroOrdre;
     @OneToOne
     private FileInfo photos;
 

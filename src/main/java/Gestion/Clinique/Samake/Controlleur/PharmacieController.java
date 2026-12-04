@@ -71,6 +71,10 @@ public class PharmacieController {
         return page(pharmacie.perimes(page));
     }
 
+    /** File d’attente : ordonnances des 7 derniers jours encore jamais servies. */
+    @GetMapping("/ordonnances/a-servir")
+    public List<PharmacieService.AServir> aServir() { return pharmacie.aServir(); }
+
     @GetMapping("/ordonnances/{id}")
     public Ordonnance ordonnance(@PathVariable int id) { return pharmacie.consulter(id); }
 

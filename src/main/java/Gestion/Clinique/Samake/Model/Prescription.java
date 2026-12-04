@@ -20,6 +20,12 @@ public class Prescription extends StructureEntity  {
 
     private String commentaire;
 
+    /** Consultation d’où l’ordonnance a été rédigée, quand elle l’a été depuis une consultation. */
+    private Integer consultationId;
+
+    /** Poids du patient (kg) au jour de la prescription : relevé au triage ou saisi par le prescripteur. */
+    private Double poidsPatient;
+
     // Relation Many-to-One avec Patient
     @ManyToOne
     @JoinColumn(name = "patient_id")
