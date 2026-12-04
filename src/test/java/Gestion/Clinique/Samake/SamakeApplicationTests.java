@@ -1410,6 +1410,64 @@ class SamakeApplicationTests {
         envoyer(admin, interventions, Map.of("nature", "MAINTENANCE", "description", "Impossible"), 409);
     }
 
+    @Test
+    void laboratoireAidesDeSaisieEtCategoriesAutomatiques() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        // Dictionnaire : unité et type connus pour les paramètres du catalogue, unités et disciplines usuelles.
+        var dictionnaire = json.readTree(mvc.perform(get("/api/laboratoire/dictionnaire").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var creatinine = trouver(dictionnaire.get("parametres"), "code", "CREA");
+        org.junit.jupiter.api.Assertions.assertEquals("µmol/L", creatinine.get("unite").asText());
+        // Créatinine : normes selon l’âge et le sexe, donc pas de borne unique mais toutes les normes et un résumé.
+        org.junit.jupiter.api.Assertions.assertTrue(creatinine.get("typeReference").isNull());
+        org.junit.jupiter.api.Assertions.assertEquals(5, creatinine.get("references").size());
+        org.junit.jupiter.api.Assertions.assertTrue(creatinine.get("norme").asText().contains("Homme"));
+        var glycemie = trouver(dictionnaire.get("parametres"), "code", "GLY");
+        org.junit.jupiter.api.Assertions.assertEquals("QUANTITATIVE", glycemie.get("typeReference").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("g/L", glycemie.get("unite").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(dictionnaire.get("unites").toString().contains("mmol/L"));
+        org.junit.jupiter.api.Assertions.assertTrue(dictionnaire.get("disciplines").toString().contains("Hématologie"));
+
+        // Catégories usuelles créées une seule fois, même en rappelant.
+        var categories = json.readTree(envoyer(admin, "/api/laboratoire/categories/usuelles", Map.of(), 200));
+        int total = categories.size();
+        trouver(categories, "nom", "Parasitologie");
+        org.junit.jupiter.api.Assertions.assertEquals(total, json.readTree(envoyer(admin, "/api/laboratoire/categories/usuelles", Map.of(), 200)).size());
+
+        // Un type créé avec une discipline nouvelle crée sa catégorie ; une modification sans discipline la conserve.
+        var type = json.readTree(envoyer(admin, "/api/laborantin/type-analyses/ajouter",
+                Map.of("nom", "Coproculture", "prix", 6000, "discipline", "Bactériologie", "echantillon", "Selles"), 200));
+        mvc.perform(put("/api/laborantin/type-analyses/modifier/" + type.get("id").asInt()).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Coproculture\",\"prix\":6500}")).andExpect(status().isOk());
+        org.junit.jupiter.api.Assertions.assertEquals("Bactériologie", typesAnalyses.findById(type.get("id").asInt()).orElseThrow().getDiscipline());
+        categories = json.readTree(envoyer(admin, "/api/laboratoire/categories/usuelles", Map.of(), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(total + 1, categories.size());
+
+        // Une demande reçoit automatiquement la catégorie de sa discipline.
+        Patient patient = new Patient();
+        patient.setNom("Diallo");
+        patient.setPrenom("Kadia");
+        patient.setSexe("Femme");
+        patient.setPhone("70009944");
+        patient.setDateNaissance(java.time.LocalDate.now().minusYears(28));
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("patient-aide@example.test");
+        patient.setPassword(motsDePasse.encode("test-patient-aide"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Diarrhée");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        int consultation = consultationLabo(admin, patient, motif);
+        var demande = json.readTree(envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.get("id").asInt()), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("Bactériologie", demande.get("categorie").asText());
+
+        // Ancien formulaire d’analyse : sans catégorie choisie, celle de la discipline est appliquée.
+        var analyse = json.readTree(envoyer(admin, "/api/medecin/analyses/ajouter", Map.of("appareilUtilise", "Microscope",
+                "patient", Map.of("id", patient.getId()), "typeAnalyse", Map.of("id", type.get("id").asInt())), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("Bactériologie", analyse.get("categorieAnalyse").get("nom").asText());
+    }
+
     private int consultationLabo(String admin, Patient patient, MotifConsultation motif) throws Exception {
         var ticket = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Laboratoire",
                 "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201));

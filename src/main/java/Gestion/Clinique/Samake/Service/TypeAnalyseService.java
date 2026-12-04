@@ -13,10 +13,15 @@ public class TypeAnalyseService {
 
     @Autowired
     private TypeAnalyseRepository typeAnalyseRepository;
+    @Autowired
+    private AideLaboratoire aide;
 
     // Créer un nouveau TypeAnalyse
     public TypeAnalyse createTypeAnalyse(TypeAnalyse typeAnalyse) {
         typeAnalyse.setId(0);
+        typeAnalyse.setDiscipline(texte(typeAnalyse.getDiscipline(), 60));
+        typeAnalyse.setEchantillon(texte(typeAnalyse.getEchantillon(), 120));
+        aide.categorie(typeAnalyse.getDiscipline());
         return typeAnalyseRepository.save(typeAnalyse);
     }
 
@@ -37,10 +42,22 @@ public class TypeAnalyseService {
             TypeAnalyse typeAnalyse = existingTypeAnalyse.get();
             typeAnalyse.setNom(updatedTypeAnalyse.getNom());
             typeAnalyse.setPrix(updatedTypeAnalyse.getPrix());
+            // Discipline et échantillon : seulement s’ils sont envoyés (l’ancien formulaire ne les connaît pas).
+            if (updatedTypeAnalyse.getDiscipline() != null) {
+                typeAnalyse.setDiscipline(texte(updatedTypeAnalyse.getDiscipline(), 60));
+                aide.categorie(typeAnalyse.getDiscipline());
+            }
+            if (updatedTypeAnalyse.getEchantillon() != null) typeAnalyse.setEchantillon(texte(updatedTypeAnalyse.getEchantillon(), 120));
             return typeAnalyseRepository.save(typeAnalyse);
         } else {
             throw new RuntimeException("Type d'analyse introuvable avec ID: " + id);
         }
+    }
+
+    private static String texte(String valeur, int limite) {
+        if (valeur == null || valeur.isBlank()) return null;
+        String texte = valeur.strip();
+        return texte.length() > limite ? texte.substring(0, limite) : texte;
     }
 
     // Supprimer un type d'analyse par ID

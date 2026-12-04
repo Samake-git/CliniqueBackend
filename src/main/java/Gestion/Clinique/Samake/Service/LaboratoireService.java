@@ -48,13 +48,15 @@ public class LaboratoireService {
     private final GrossesseRepository grossesses;
     private final CatalogueLaboratoire catalogueReference;
     private final QualiteLaboratoire qualite;
+    private final AideLaboratoire aide;
 
     public LaboratoireService(AnalyseRepository analyses, ConsultationRepository consultations,
                              TypeAnalyseRepository types, ResultatExamenRepository resultats,
                              UtilisateurRepository utilisateurs, RapportLaboratoireRepository rapports,
                              SuiviCritiqueRepository suivis, GrossesseRepository grossesses,
-                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite) {
+                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite, AideLaboratoire aide) {
         this.qualite = qualite;
+        this.aide = aide;
         this.grossesses = grossesses;
         this.catalogueReference = catalogueReference;
         this.analyses = analyses;
@@ -119,6 +121,7 @@ public class LaboratoireService {
         analyse.setPatient(consultation.getPatient());
         analyse.setConsultation(consultation);
         analyse.setTypeAnalyse(type);
+        analyse.setCategorieAnalyse(aide.categorie(type.getDiscipline()));
         analyse.setUser(utilisateurs.getReferenceById(auteur.getId()));
         analyse.setTarifVisite(tarif);
         analyse.setDateAnalyse(new Date());
@@ -700,6 +703,7 @@ public class LaboratoireService {
         List<ReferenceLaboratoire> references = examen.references().stream().map(this::referenceValidee).toList();
         verifierDoublons(references);
         type.setDiscipline(examen.discipline());
+        aide.categorie(examen.discipline());
         type.setCodeCatalogue(examen.code());
         type.setEchantillon(examen.echantillon());
         type.setLoinc(examen.loinc());
@@ -888,7 +892,8 @@ public class LaboratoireService {
                       String motifAnnulation, String codeEchantillon, String natureEchantillon, Instant recuLe,
                       Integer versionRapport, List<EvenementLaboratoire> journal, Analyse.Priorite priorite,
                       Instant demandeLe, Integer delaiMinutes, Instant echeance, boolean enRetard, Boolean dansLesDelais,
-                      String bilan, String renseignements, String echantillonAttendu, Long appareilId, String appareil) {
+                      String bilan, String renseignements, String echantillonAttendu, Long appareilId, String appareil,
+                      String categorie) {
         public Vue(Analyse analyse) {
             this(analyse.getId(), analyse.getConsultation().getId(), analyse.getConsultation().getTicket().getId(),
                     analyse.getPatient().getPrenom() + " " + analyse.getPatient().getNom(),
@@ -901,7 +906,8 @@ public class LaboratoireService {
                     retard(analyse), analyse.getEtape() == Etape.VALIDEE && analyse.getEcheance() != null && analyse.getTermineLe() != null
                             ? !analyse.getTermineLe().isAfter(analyse.getEcheance()) : null,
                     analyse.getBilan(), analyse.getRenseignements(), analyse.getTypeAnalyse().getEchantillon(),
-                    analyse.getAppareilId(), analyse.getAppareilId() == null ? null : analyse.getAppareilUtilise());
+                    analyse.getAppareilId(), analyse.getAppareilId() == null ? null : analyse.getAppareilUtilise(),
+                    analyse.getCategorieAnalyse() == null ? null : analyse.getCategorieAnalyse().getNom());
         }
     }
 }

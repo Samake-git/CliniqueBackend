@@ -113,6 +113,8 @@ public class Security {
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/catalogue/importer");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/catalogue");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes", "/api/laboratoire/demandes/lot");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/dictionnaire");
+        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/categories/usuelles");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions",
                 "/api/laboratoire/etiquettes", "/api/laboratoire/delais");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions/{code}");

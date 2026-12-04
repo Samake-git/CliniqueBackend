@@ -31,6 +31,12 @@ public class AnalyseService {
     @Autowired
     private PatientRepository patientRepository;
 
+    @Autowired
+    private TypeAnalyseRepository typeAnalyseRepository;
+
+    @Autowired
+    private AideLaboratoire aideLaboratoire;
+
     private Utilisateur getUtilisateurConnecte() throws Exception {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return utilisateurRepository.findByEmail(username)
@@ -62,7 +68,11 @@ public class AnalyseService {
         analyse.setEtat("En Attente");
         analyse.setUser(utilisateur);
         analyse.setDateAnalyse(new Date());
-        analyse.setCategorieAnalyse(analyse.getCategorieAnalyse());
+        if (analyse.getCategorieAnalyse() == null && analyse.getTypeAnalyse() != null) {
+            // Catégorie déduite de la discipline de l’examen : le laborantin n’a pas à la choisir.
+            typeAnalyseRepository.findById(analyse.getTypeAnalyse().getId())
+                    .ifPresent(type -> analyse.setCategorieAnalyse(aideLaboratoire.categorie(type.getDiscipline())));
+        }
 
         // Sauvegarder l'analyse après les vérifications
         return analyseRepository.save(analyse);

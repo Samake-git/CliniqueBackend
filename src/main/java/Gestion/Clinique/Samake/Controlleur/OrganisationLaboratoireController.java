@@ -21,11 +21,22 @@ import java.util.List;
 public class OrganisationLaboratoireController {
     private final OrganisationLaboratoire organisation;
     private final LaboratoireService labo;
+    private final Gestion.Clinique.Samake.Service.AideLaboratoire aide;
 
-    public OrganisationLaboratoireController(OrganisationLaboratoire organisation, LaboratoireService labo) {
+    public OrganisationLaboratoireController(OrganisationLaboratoire organisation, LaboratoireService labo,
+                                             Gestion.Clinique.Samake.Service.AideLaboratoire aide) {
         this.organisation = organisation;
         this.labo = labo;
+        this.aide = aide;
     }
+
+    /** Paramètres connus (unité, type, norme générale), unités, disciplines et échantillons, pour préremplir les formulaires. */
+    @GetMapping("/dictionnaire")
+    public Gestion.Clinique.Samake.Service.AideLaboratoire.Dictionnaire dictionnaire() { return aide.dictionnaire(); }
+
+    /** Crée les catégories usuelles manquantes (disciplines du laboratoire) et retourne toutes les catégories. */
+    @PostMapping("/categories/usuelles")
+    public List<Gestion.Clinique.Samake.Model.CategorieAnalyse> categoriesUsuelles() { return aide.categoriesUsuelles(); }
 
     @GetMapping("/bilans")
     public List<BilanVue> bilans() { return organisation.bilans(); }
