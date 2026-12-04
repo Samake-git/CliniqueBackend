@@ -97,7 +97,8 @@ public class OrdonnanceService {
     public record Contexte(Long patientId, String patient, String numeroDossier, String age, Integer ageAnnees, String sexe,
                            Double poids, String poidsSource, List<String> allergies, List<String> allergiesMedicamenteuses) {}
     public record Alerte(String niveau, String message) {}
-    public record Medicament(String nom, String forme, String voie, String source, Long stock) {}
+    /** presentation : conditionnement vendu (« Boîte de 20 », « Flacon de 100 ml ») pour calculer ce que le patient achète. */
+    public record Medicament(String nom, String forme, String voie, String source, Long stock, String presentation) {}
     public record Requete(Long patientId, Integer consultationId, String commentaire, Double poids, List<PrescriptionDetail> lignes) {}
     public record Document(String nom, byte[] contenu) {}
 
@@ -181,9 +182,13 @@ public class OrdonnanceService {
         prescription.setCommentaire(vide(requete.commentaire()) ? null : requete.commentaire().trim());
         prescription.setPoidsPatient(requete.poids() != null ? requete.poids() : contexte(patient.getId()).poids());
         List<PrescriptionDetail> enregistrees = new ArrayList<>();
+        Map<String, String> presentations = new HashMap<>();
+        for (Medicament m : medicaments()) if (m.presentation() != null) presentations.putIfAbsent(cle(m.nom()), m.presentation());
         for (PrescriptionDetail ligne : details) {
             ligne.setId(0);
             ligne.setNomMedicament(ligne.getNomMedicament().trim());
+            // Saisie abrégée (« 1 comp », « 3 », « 3 ») écrite en toutes lettres ; quantité à acheter calculée si absente.
+            Posologie.completer(ligne, presentations.get(cle(ligne.getNomMedicament())));
             ligne.setPrescription(prescription);
             enregistrees.add(ligne);
         }
@@ -200,19 +205,19 @@ public class OrdonnanceService {
             Medicament base = MedicamentsEssentiels.chercher(nom);
             // « Amoxicilline 500 » en stock remplace « Amoxicilline 500 mg » de la liste : la pharmacie reconnaîtra le nom.
             if (base != null) couvertes.add(cle(base.nom()));
-            resultat.putIfAbsent(cle(nom), new Medicament(nom, base == null ? (String) ligne[1] : base.forme(),
-                    base == null ? null : base.voie(), "STOCK", ((Number) ligne[2]).longValue()));
+            resultat.putIfAbsent(cle(nom), new Medicament(nom, base == null ? null : base.forme(),
+                    base == null ? null : base.voie(), "STOCK", ((Number) ligne[2]).longValue(), (String) ligne[1]));
         }
         // Fiches du catalogue de la pharmacie, même sans stock : nom exact connu du pharmacien.
         for (var fiche : catalogue.findByActifTrueAndNomContainingIgnoreCaseOrderByNomAscIdAsc("", PageRequest.of(0, 500))) {
             Medicament base = MedicamentsEssentiels.chercher(fiche.getNom());
             if (base != null) couvertes.add(cle(base.nom()));
             resultat.putIfAbsent(cle(fiche.getNom()), new Medicament(fiche.getNom(), fiche.getForme() != null ? fiche.getForme()
-                    : base == null ? null : base.forme(), base == null ? null : base.voie(), "CATALOGUE", 0L));
+                    : base == null ? null : base.forme(), base == null ? null : base.voie(), "CATALOGUE", 0L, fiche.getPresentation()));
         }
         for (Object[] ligne : lignes.medicamentsPrescrits(PageRequest.of(0, 200))) {
             String nom = (String) ligne[0];
-            resultat.putIfAbsent(cle(nom), new Medicament(nom, (String) ligne[1], (String) ligne[2], "HISTORIQUE", null));
+            resultat.putIfAbsent(cle(nom), new Medicament(nom, (String) ligne[1], (String) ligne[2], "HISTORIQUE", null, null));
         }
         for (Medicament base : MedicamentsEssentiels.LISTE) if (!couvertes.contains(cle(base.nom()))) resultat.putIfAbsent(cle(base.nom()), base);
         return List.copyOf(resultat.values());
@@ -323,7 +328,7 @@ public class OrdonnanceService {
             posologie.setIndentationLeft(14);
             pdf.add(posologie);
             if (!vide(ligne.getInstructions())) {
-                Paragraph instructions = new Paragraph(ligne.getInstructions(), FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 10));
+                Paragraph instructions = new Paragraph(Posologie.consigne(ligne.getInstructions()), FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 10));
                 instructions.setIndentationLeft(14);
                 pdf.add(instructions);
             }
@@ -353,10 +358,19 @@ public class OrdonnanceService {
         signature.setWidthPercentage(100);
         signature.setSpacingBefore(6);
         signature.setKeepTogether(true);
-        signature.addCell(sansBord());
+        // Cachet de la structure à gauche, cachet personnel du médecin sous sa signature.
+        PdfPCell etablissement = sansBord();
+        Image cachetStructure = image(structure == null ? null : structure.getCachet());
+        boolean cachetPersonnel = medecin != null && !vide(medecin.getCachet());
+        if (cachetPersonnel && cachetStructure != null) {
+            etablissement.addElement(new Paragraph("Cachet de l’établissement", discret));
+            cachetStructure.scaleToFit(110, 75);
+            etablissement.addElement(cachetStructure);
+        }
+        signature.addCell(etablissement);
         PdfPCell signataire = sansBord();
         signataire.addElement(new Paragraph("Signature et cachet du prescripteur", gras));
-        Image cachet = image(structure == null ? null : structure.getCachet());
+        Image cachet = cachetPersonnel ? image(medecin.getCachet()) : cachetStructure;
         if (cachet != null) {
             cachet.scaleToFit(120, 80);
             signataire.addElement(cachet);
@@ -379,10 +393,10 @@ public class OrdonnanceService {
     /** « 1 comprimé, 3 fois par jour, pendant 5 jours ». */
     static String posologie(PrescriptionDetail ligne) {
         List<String> parties = new ArrayList<>();
-        if (!vide(ligne.getDosage())) parties.add(ligne.getDosage().trim());
-        if (!vide(ligne.getFrequence())) parties.add(ligne.getFrequence().trim());
+        if (!vide(ligne.getDosage())) parties.add(Posologie.dose(ligne.getDosage(), ligne.getForme()));
+        if (!vide(ligne.getFrequence())) parties.add(Posologie.frequence(ligne.getFrequence()));
         if (!vide(ligne.getDuree())) {
-            String duree = ligne.getDuree().trim();
+            String duree = Posologie.duree(ligne.getDuree());
             parties.add(duree.toLowerCase(Locale.FRENCH).startsWith("pendant") ? duree : "pendant " + duree);
         }
         return String.join(", ", parties);
@@ -425,6 +439,36 @@ public class OrdonnanceService {
             return Boolean.TRUE.equals(patient.getDateNaissanceEstimee()) ? texte + " (estimé)" : texte;
         }
         return patient.getAge() > 0 ? patient.getAge() + " ans" : null;
+    }
+
+    /** Cachet personnel du prescripteur connecté : PNG de 2 Mo maximum, distinct du cachet de la structure. */
+    @Transactional
+    public void enregistrerCachet(org.springframework.web.multipart.MultipartFile fichier) {
+        if (fichier == null || fichier.isEmpty() || fichier.getSize() > 2_000_000 || !"image/png".equals(fichier.getContentType())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image PNG de 2 Mo maximum requise.");
+        }
+        try (InputStream contenu = fichier.getInputStream()) {
+            if (!Arrays.equals(contenu.readNBytes(8), new byte[]{(byte) 137, 80, 78, 71, 13, 10, 26, 10})) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fichier PNG invalide.");
+            }
+        } catch (java.io.IOException illisible) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image illisible.");
+        }
+        Utilisateur medecin = connecte();
+        medecin.setCachet(fichiers.save(fichier));
+        utilisateurs.save(medecin);
+    }
+
+    @Transactional
+    public void retirerCachet() {
+        Utilisateur medecin = connecte();
+        medecin.setCachet(null);
+        utilisateurs.save(medecin);
+    }
+
+    public Resource cachet() {
+        Utilisateur medecin = connecte();
+        return vide(medecin.getCachet()) ? null : fichiers.load(medecin.getCachet());
     }
 
     private Utilisateur connecte() {

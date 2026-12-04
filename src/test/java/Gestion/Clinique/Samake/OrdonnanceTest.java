@@ -103,6 +103,35 @@ class OrdonnanceTest {
                 .andReturn().getResponse().getContentAsByteArray();
         Assertions.assertEquals("%PDF", new String(pdf, 0, 4));
 
+        // Saisie abrégée écrite en toutes lettres, quantité à acheter calculée.
+        String abregee = envoyer(admin, "/api/medecin/prescriptions/complete", Map.of("patientId", id, "poids", 16.5,
+                "lignes", List.of(Map.of("nomMedicament", "Amoxicilline 500 mg", "forme", "Gélule",
+                        "dosage", "1 gel", "frequence", "3", "duree", "pendant 7", "instructions", "apres repas"))), 200);
+        mvc.perform(get("/api/medecin/prescriptionDetail/prescription/" + json.readTree(abregee).get("id").asInt())
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(jsonPath("$[0].dosage").value("1 gélule"))
+                .andExpect(jsonPath("$[0].frequence").value("3 fois par jour"))
+                .andExpect(jsonPath("$[0].duree").value("7 jours"))
+                .andExpect(jsonPath("$[0].instructions").value("Après le repas"))
+                .andExpect(jsonPath("$[0].quantite").value("21 gélules"));
+
+        // Cachet personnel du médecin, distinct de celui de la clinique.
+        mvc.perform(get("/api/medecin/prescriptions/mon-cachet").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isNotFound());
+        byte[] png = java.util.Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        mvc.perform(multipart("/api/medecin/prescriptions/mon-cachet")
+                        .file(new org.springframework.mock.web.MockMultipartFile("fichier", "cachet.txt", "image/png", "pas une image".getBytes()))
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/medecin/prescriptions/mon-cachet")
+                        .file(new org.springframework.mock.web.MockMultipartFile("fichier", "cachet.png", "image/png", png))
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/medecin/prescriptions/mon-cachet").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/png"));
+        mvc.perform(get("/api/medecin/prescriptions/" + ordonnanceId + "/pdf").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk());
+
         // Une ordonnance vide ne s’imprime pas.
         String vide = mvc.perform(post("/api/medecin/prescriptions/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("patient", Map.of("id", id)))))
@@ -134,6 +163,29 @@ class OrdonnanceTest {
         mvc.perform(post("/api/medecin/prescriptions/complete").header(HttpHeaders.AUTHORIZATION, receptionniste)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void posologieAbregeeEcriteEnToutesLettres() {
+        Assertions.assertEquals("1 comprimé", Gestion.Clinique.Samake.Service.Posologie.dose("1 comp", null));
+        Assertions.assertEquals("2 comprimés", Gestion.Clinique.Samake.Service.Posologie.dose("2", "Comprimé"));
+        Assertions.assertEquals("5 ml", Gestion.Clinique.Samake.Service.Posologie.dose("5", "Sirop"));
+        Assertions.assertEquals("½ comprimé", Gestion.Clinique.Samake.Service.Posologie.dose("½ cp", null));
+        Assertions.assertEquals("3 fois par jour", Gestion.Clinique.Samake.Service.Posologie.frequence("3"));
+        Assertions.assertEquals("2 fois par jour", Gestion.Clinique.Samake.Service.Posologie.frequence("2x/j"));
+        Assertions.assertEquals("Toutes les 8 heures", Gestion.Clinique.Samake.Service.Posologie.frequence("8h"));
+        Assertions.assertEquals("Matin et soir", Gestion.Clinique.Samake.Service.Posologie.frequence("m et s"));
+        Assertions.assertEquals("3 jours", Gestion.Clinique.Samake.Service.Posologie.duree("pendant 3"));
+        Assertions.assertEquals("2 semaines", Gestion.Clinique.Samake.Service.Posologie.duree("2 sem"));
+        Assertions.assertEquals("1 mois", Gestion.Clinique.Samake.Service.Posologie.duree("1 m"));
+        Assertions.assertEquals("Après le repas", Gestion.Clinique.Samake.Service.Posologie.consigne("Apres le repas"));
+        Assertions.assertEquals("Avant le repas", Gestion.Clinique.Samake.Service.Posologie.consigne("av repas"));
+        Assertions.assertEquals("21 gélules, soit 2 boîtes de 12",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("1 gélule", "3 fois par jour", "7 jours", "Boîte de 12"));
+        Assertions.assertEquals("113 ml, soit 2 flacons de 100 ml",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("7,5 ml", "3 fois par jour", "5 jours", "Flacon de 100 ml"));
+        Assertions.assertEquals("2 comprimés",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("2 comprimés", "Dose unique", "", null));
     }
 
     private JsonNode creerPatient(String jeton, String identifiant, Map<String, String> identite) throws Exception {

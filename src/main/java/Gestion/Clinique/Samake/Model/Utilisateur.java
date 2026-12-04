@@ -49,6 +49,10 @@ public class Utilisateur extends StructureEntity implements UserDetails {
     /** Numéro d’inscription à l’Ordre (médecins, sages-femmes, pharmaciens), imprimé sur les ordonnances. */
     @Column(length = 40)
     private String numeroOrdre;
+    /** Cachet personnel du prescripteur (PNG), imprimé sur ses ordonnances à la place de celui de la structure. */
+    @Column(length = 255)
+    @JsonIgnore
+    private String cachet;
     @OneToOne
     private FileInfo photos;
 

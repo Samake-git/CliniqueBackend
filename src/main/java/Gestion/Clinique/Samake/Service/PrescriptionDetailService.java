@@ -42,6 +42,7 @@ public class PrescriptionDetailService {
         // Associer le détail à la prescription
         prescriptionDetail.setId(0);
         prescriptionDetail.setPrescription(prescriptionOpt.get());
+        Posologie.completer(prescriptionDetail, null);
         return prescriptionDetailRepository.save(prescriptionDetail);
     }
 
@@ -76,6 +77,7 @@ public class PrescriptionDetailService {
             detail.setNonSubstituable(updatedPrescriptionDetail.getNonSubstituable());
             detail.setDatePremierDose(updatedPrescriptionDetail.getDatePremierDose());
             detail.setHeurePremierDose(updatedPrescriptionDetail.getHeurePremierDose());
+            Posologie.completer(detail, null);
             return prescriptionDetailRepository.save(detail);
         } else {
             throw new RuntimeException("Détail de prescription introuvable avec ID: " + id);

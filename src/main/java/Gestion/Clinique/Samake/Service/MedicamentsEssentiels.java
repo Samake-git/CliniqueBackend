@@ -10,7 +10,7 @@ final class MedicamentsEssentiels {
     private MedicamentsEssentiels() {}
 
     private static OrdonnanceService.Medicament m(String nom, String forme, String voie) {
-        return new OrdonnanceService.Medicament(nom, forme, voie, "LISTE", null);
+        return new OrdonnanceService.Medicament(nom, forme, voie, "LISTE", null, null);
     }
 
     static final List<OrdonnanceService.Medicament> LISTE = List.of(

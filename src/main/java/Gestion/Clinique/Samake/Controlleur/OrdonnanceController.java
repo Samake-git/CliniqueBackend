@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -45,6 +46,26 @@ public class OrdonnanceController {
     @PostMapping("/complete")
     public Prescription creer(@RequestBody OrdonnanceService.Requete requete) {
         return ordonnances.creer(requete);
+    }
+
+    /** Cachet personnel du médecin connecté, imprimé sur ses ordonnances (celui de la clinique reste à part). */
+    @GetMapping("/mon-cachet")
+    public ResponseEntity<org.springframework.core.io.Resource> monCachet() {
+        var image = ordonnances.cachet();
+        if (image == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").contentType(MediaType.IMAGE_PNG).body(image);
+    }
+
+    @PostMapping("/mon-cachet")
+    public ResponseEntity<Void> deposerCachet(@RequestParam("fichier") MultipartFile fichier) {
+        ordonnances.enregistrerCachet(fichier);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/mon-cachet")
+    public ResponseEntity<Void> retirerCachet() {
+        ordonnances.retirerCachet();
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}/pdf")
