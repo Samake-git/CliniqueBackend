@@ -7,4 +7,5 @@ import java.util.Optional;
 
 public interface RapportLaboratoireRepository extends JpaRepository<RapportLaboratoire, Long> {
     Optional<RapportLaboratoire> findByAnalyseIdAndRevision(int analyseId, int revision);
+    java.util.List<RapportLaboratoire> findTop100ByPatientIdOrderByPublieLeDesc(Long patientId);
 }

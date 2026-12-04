@@ -11,7 +11,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import Gestion.Clinique.Samake.Maternite.Grossesse;
+import Gestion.Clinique.Samake.Maternite.GrossesseRepository;
+
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.time.temporal.ChronoUnit;
 import java.math.BigDecimal;
 import java.util.Date;
@@ -33,11 +44,16 @@ public class LaboratoireService {
     private final UtilisateurRepository utilisateurs;
     private final RapportLaboratoireRepository rapports;
     private final SuiviCritiqueRepository suivis;
+    private final GrossesseRepository grossesses;
+    private final CatalogueLaboratoire catalogueReference;
 
     public LaboratoireService(AnalyseRepository analyses, ConsultationRepository consultations,
                              TypeAnalyseRepository types, ResultatExamenRepository resultats,
                              UtilisateurRepository utilisateurs, RapportLaboratoireRepository rapports,
-                             SuiviCritiqueRepository suivis) {
+                             SuiviCritiqueRepository suivis, GrossesseRepository grossesses,
+                             CatalogueLaboratoire catalogueReference) {
+        this.grossesses = grossesses;
+        this.catalogueReference = catalogueReference;
         this.analyses = analyses;
         this.consultations = consultations;
         this.types = types;
@@ -153,7 +169,7 @@ public class LaboratoireService {
             throw erreur(HttpStatus.CONFLICT, "Enregistrez la réception de l’échantillon avant la saisie.");
         }
         List<ReferenceLaboratoire> catalogue = analyse.getTypeAnalyse().getReferences();
-        List<MesureLaboratoire> lignes = verifierMesures(mesures, catalogue, analyse.getMesures());
+        List<MesureLaboratoire> lignes = verifierMesures(analyse, mesures, catalogue, analyse.getMesures());
         analyse.getMesures().clear();
         analyse.getMesures().addAll(lignes);
         if (lignes.isEmpty()) {
@@ -178,7 +194,7 @@ public class LaboratoireService {
             return mesuresRectifiees(analyse, rapport(id, revision), mesures);
         }
         attendre(analyse, Etape.PRELEVEE);
-        return verifierMesures(mesures, analyse.getTypeAnalyse().getReferences(), analyse.getMesures());
+        return verifierMesures(analyse, mesures, analyse.getTypeAnalyse().getReferences(), analyse.getMesures());
     }
 
     @Transactional
@@ -210,7 +226,7 @@ public class LaboratoireService {
         var nomsPublies = precedent.getMesures().stream().map(m -> cle(m.reference().parametre())).collect(Collectors.toSet());
         List<ReferenceLaboratoire> catalogue = analyse.getTypeAnalyse().getReferences().stream()
                 .filter(reference -> nomsPublies.contains(cle(reference.parametre()))).toList();
-        List<MesureLaboratoire> lignes = verifierMesures(mesures, catalogue, precedent.getMesures());
+        List<MesureLaboratoire> lignes = verifierMesures(analyse, mesures, catalogue, precedent.getMesures());
         if (!lignes.stream().map(m -> cle(m.reference().parametre())).collect(Collectors.toSet()).equals(nomsPublies)) {
             throw erreur(HttpStatus.BAD_REQUEST, "Conservez les paramètres du compte rendu à rectifier.");
         }
@@ -368,10 +384,14 @@ public class LaboratoireService {
         resultats.save(resultat);
     }
 
-    private List<MesureLaboratoire> verifierMesures(List<MesureLaboratoire> mesures, List<ReferenceLaboratoire> catalogue,
-                                                    List<MesureLaboratoire> precedentes) {
-        List<MesureLaboratoire> entrees = mesures == null ? List.of() : mesures;
-        verifierTaille(entrees);
+    private List<MesureLaboratoire> verifierMesures(Analyse analyse, List<MesureLaboratoire> mesures,
+                                                    List<ReferenceLaboratoire> catalogue, List<MesureLaboratoire> precedentes) {
+        List<MesureLaboratoire> recues = mesures == null ? List.of() : mesures;
+        verifierTaille(recues);
+        // Les paramètres calculés ne se saisissent pas : ils sont recalculés à partir des valeurs mesurées.
+        var calcules = catalogue.stream().filter(r -> r.calcul() != null).map(r -> cle(r.parametre())).collect(Collectors.toSet());
+        List<MesureLaboratoire> entrees = recues.stream().filter(m -> m == null || m.reference() == null
+                || m.reference().parametre() == null || !calcules.contains(cle(m.reference().parametre()))).toList();
         var referencesPrecedentes = precedentes.stream().map(MesureLaboratoire::reference).toList();
         var valides = entrees.stream().map(mesure -> {
             if (mesure == null) throw erreur(HttpStatus.BAD_REQUEST, "Renseignez chaque paramètre.");
@@ -385,7 +405,10 @@ public class LaboratoireService {
             if (reglee && reference.typeReference() == null) {
                 throw erreur(HttpStatus.BAD_REQUEST, "Une référence structurée est requise pour " + reference.parametre() + ".");
             }
-            String valeur = texte(mesure.valeur(), 2000, "Saisissez une valeur pour chaque paramètre.");
+            String saisie = texte(mesure.valeur(), 2000, "Saisissez une valeur pour chaque paramètre.");
+            var possibles = reference.listeValeurs();
+            String valeur = possibles.isEmpty() ? saisie : possibles.stream().filter(v -> cle(v).equals(cle(saisie))).findFirst()
+                    .orElseThrow(() -> erreur(HttpStatus.BAD_REQUEST, "Choisissez une valeur de la liste pour " + reference.parametre() + "."));
             String commentaire = texteFacultatif(mesure.commentaire(), 255);
             var classement = reference.classer(valeur);
             if (classement == A_VERIFIER && commentaire == null) {
@@ -397,11 +420,252 @@ public class LaboratoireService {
         if (parametres.size() != valides.size()) {
             throw erreur(HttpStatus.BAD_REQUEST, "Saisissez un résultat et une seule référence applicable par paramètre.");
         }
-        if (catalogue.stream().anyMatch(r -> r.typeReference() != null && !parametres.contains(cle(r.parametre())))) {
+        if (catalogue.stream().anyMatch(r -> r.typeReference() != null && r.calcul() == null && !parametres.contains(cle(r.parametre())))) {
             throw erreur(HttpStatus.BAD_REQUEST, "Renseignez tous les paramètres structurés du catalogue.");
         }
-        return valides;
+        List<MesureLaboratoire> toutes = new ArrayList<>(valides);
+        toutes.addAll(calculer(analyse, valides, catalogue));
+        return toutes;
     }
+
+    // ------------------------------------------------------------------ Normes selon le patient et calculs
+
+    /** Sexe, âge au prélèvement et grossesse en cours : ce qui détermine la norme applicable. */
+    public ReferenceLaboratoire.Profil profil(Analyse analyse) {
+        Patient patient = analyse.getPatient();
+        String sexe = sexe(patient.getSexe());
+        LocalDate jour = analyse.getPreleveLe() != null ? LocalDate.ofInstant(analyse.getPreleveLe(), ZoneOffset.UTC)
+                : LocalDate.now(ZoneOffset.UTC);
+        Integer jours = null;
+        if (patient.getDateNaissance() != null) {
+            long ecart = ChronoUnit.DAYS.between(patient.getDateNaissance(), jour);
+            jours = ecart < 0 ? null : (int) Math.min(ecart, 50_000);
+        } else if (patient.getAge() > 0) {
+            jours = patient.getAge() * 365 + 182;
+        }
+        boolean enceinte = "F".equals(sexe) && grossesses.existsByPatient_IdAndStatut(patient.getId(), Grossesse.Statut.EN_COURS);
+        return new ReferenceLaboratoire.Profil(sexe, jours, enceinte);
+    }
+
+    static String sexe(String valeur) {
+        if (valeur == null) return null;
+        return switch (valeur.strip().toUpperCase(Locale.ROOT)) {
+            case "M", "H", "HOMME", "MASCULIN" -> "M";
+            case "F", "FEMME", "FÉMININ", "FEMININ" -> "F";
+            default -> null;
+        };
+    }
+
+    /** Pour chaque paramètre, la norme la plus précise qui s’applique au patient (aucune si aucune ne s’applique). */
+    public static List<ReferenceLaboratoire> choisir(List<ReferenceLaboratoire> references, ReferenceLaboratoire.Profil profil) {
+        Map<String, ReferenceLaboratoire> retenues = new LinkedHashMap<>();
+        for (ReferenceLaboratoire reference : references) {
+            if (!reference.sApplique(profil)) continue;
+            String cle = reference.parametre().strip().toLowerCase(Locale.ROOT);
+            ReferenceLaboratoire actuelle = retenues.get(cle);
+            if (actuelle == null || reference.specificite() > actuelle.specificite()) retenues.put(cle, reference);
+        }
+        return List.copyOf(retenues.values());
+    }
+
+    private List<MesureLaboratoire> calculer(Analyse analyse, List<MesureLaboratoire> saisies, List<ReferenceLaboratoire> catalogue) {
+        var formules = catalogue.stream().filter(r -> r.calcul() != null).toList();
+        if (formules.isEmpty()) return List.of();
+        var profil = profil(analyse);
+        Map<String, Double> variables = new HashMap<>();
+        for (MesureLaboratoire mesure : saisies) {
+            BigDecimal nombre = ReferenceLaboratoire.decimal(mesure.valeur());
+            if (mesure.reference().code() != null && nombre != null) variables.put(mesure.reference().code(), nombre.doubleValue());
+        }
+        if (profil.ageJours() != null) variables.put("AGE", profil.ageJours() / 365.25);
+        if (profil.sexe() != null) variables.put("FEMME", "F".equals(profil.sexe()) ? 1.0 : 0.0);
+        List<MesureLaboratoire> resultats = new ArrayList<>();
+        for (ReferenceLaboratoire reference : choisir(formules, profil)) {
+            Double resultat = FormuleLaboratoire.evaluer(reference.calcul(), variables);
+            if (resultat == null) continue;
+            String valeur = BigDecimal.valueOf(resultat)
+                    .setScale(reference.decimales() == null ? 2 : reference.decimales(), RoundingMode.HALF_UP).toPlainString();
+            if (reference.code() != null) variables.put(reference.code(), Double.parseDouble(valeur));
+            resultats.add(new MesureLaboratoire(reference, valeur, "Valeur calculée", reference.classer(valeur)));
+        }
+        return resultats;
+    }
+
+    // ------------------------------------------------------------------ Antériorité et compte rendu groupé
+
+    public ContexteSaisie contexte(int id) {
+        Analyse analyse = analyses.findById(id).filter(a -> a.getEtape() != null)
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Demande introuvable."));
+        var profil = profil(analyse);
+        return new ContexteSaisie(libelle(profil), profil.sexe(), profil.ageJours(), profil.enceinte(),
+                choisir(analyse.getTypeAnalyse().getReferences(), profil), List.copyOf(anteriorites(analyse).values()));
+    }
+
+    private static String libelle(ReferenceLaboratoire.Profil profil) {
+        List<String> morceaux = new ArrayList<>();
+        morceaux.add(profil.sexe() == null ? "Sexe non renseigné" : "F".equals(profil.sexe()) ? "Femme" : "Homme");
+        Integer jours = profil.ageJours();
+        if (jours == null) morceaux.add("âge inconnu");
+        else if (jours < 31) morceaux.add(jours + " jour(s)");
+        else if (jours < 730) morceaux.add((jours / 30) + " mois");
+        else morceaux.add((int) (jours / 365.25) + " ans");
+        if (profil.enceinte()) morceaux.add("enceinte");
+        return String.join(" · ", morceaux);
+    }
+
+    /** Dernier résultat publié de chaque paramètre pour ce patient, avant la demande en cours. */
+    private Map<String, Anteriorite> anteriorites(Analyse analyse) {
+        Instant avant = analyse.getPreleveLe() != null ? analyse.getPreleveLe() : Instant.now();
+        Map<String, Anteriorite> resultat = new LinkedHashMap<>();
+        var analysesVues = new HashSet<Integer>();
+        for (RapportLaboratoire rapport : rapports.findTop100ByPatientIdOrderByPublieLeDesc(analyse.getPatient().getId())) {
+            if (rapport.getAnalyseId() == analyse.getId() || !rapport.getPublieLe().isBefore(avant)
+                    || !analysesVues.add(rapport.getAnalyseId())) continue;
+            for (MesureLaboratoire mesure : rapport.getMesures()) {
+                resultat.putIfAbsent(cle(mesure.reference().parametre()), new Anteriorite(mesure.reference().parametre(),
+                        mesure.reference().code(), mesure.valeur(), mesure.reference().unite(), mesure.classement(),
+                        rapport.getPublieLe(), rapport.getAnalyseId(), rapport.getExamen()));
+            }
+        }
+        return resultat;
+    }
+
+    public CompteRendu compteRendu(int consultationId) {
+        Consultation consultation = consultations.findById(consultationId)
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
+        var demandes = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(consultationId, PageRequest.of(0, 60))
+                .getContent().stream().sorted(Comparator.comparingInt(Analyse::getId)).toList();
+        if (demandes.isEmpty()) throw erreur(HttpStatus.NOT_FOUND, "Aucune analyse demandée pour cette consultation.");
+        Patient patient = consultation.getPatient();
+        Map<String, List<ExamenCompteRendu>> sections = new LinkedHashMap<>();
+        List<EnCours> enCours = new ArrayList<>();
+        Instant derniere = null;
+        ReferenceLaboratoire.Profil profil = null;
+        for (Analyse analyse : demandes) {
+            if (analyse.getEtape() == Etape.ANNULEE) continue;
+            if (profil == null || analyse.getPreleveLe() != null) profil = profil(analyse);
+            if (analyse.getVersionRapport() == null) {
+                enCours.add(new EnCours(analyse.getId(), analyse.getTypeAnalyse().getNom(), analyse.getEtape()));
+                continue;
+            }
+            RapportLaboratoire rapport = rapport(analyse.getId(), analyse.getVersionRapport());
+            var precedents = anteriorites(analyse);
+            List<LigneCompteRendu> lignes = rapport.getMesures().stream().map(mesure -> {
+                Anteriorite avant = precedents.get(cle(mesure.reference().parametre()));
+                BigDecimal variation = variation(mesure, avant);
+                BigDecimal seuil = mesure.reference().delta() == null ? null : ReferenceLaboratoire.decimal(mesure.reference().delta());
+                return new LigneCompteRendu(mesure, avant, variation, variation != null && seuil != null && variation.abs().compareTo(seuil) > 0);
+            }).toList();
+            String discipline = analyse.getTypeAnalyse().getDiscipline() == null ? "Autres examens" : analyse.getTypeAnalyse().getDiscipline();
+            sections.computeIfAbsent(discipline, d -> new ArrayList<>()).add(new ExamenCompteRendu(analyse.getId(),
+                    rapport.getExamen(), rapport.getRevision(), rapport.getPublieLe(), rapport.getValidateur(),
+                    rapport.getMotifRectification(), rapport.getTexte(), rapport.getConclusion(), rapport.getCodeEchantillon(),
+                    rapport.getNatureEchantillon(), rapport.getPreleveLe(), rapport.getRecuLe(), lignes));
+            if (derniere == null || rapport.getPublieLe().isAfter(derniere)) derniere = rapport.getPublieLe();
+        }
+        var ordonnees = sections.entrySet().stream()
+                .sorted(Comparator.comparingInt(e -> CatalogueLaboratoire.ordreDiscipline(e.getKey())))
+                .map(e -> new Section(e.getKey(), List.copyOf(e.getValue()))).toList();
+        Utilisateur medecin = consultation.getMedecin();
+        String prescripteur = medecin == null ? null : ((medecin.getPrenom() == null ? "" : medecin.getPrenom()) + " "
+                + (medecin.getNom() == null ? "" : medecin.getNom())).strip();
+        String sexe = sexe(patient.getSexe());
+        return new CompteRendu(consultationId, consultation.getTicket() == null ? null : consultation.getTicket().getId(),
+                new PatientCompteRendu(patient.getId(), ((patient.getPrenom() == null ? "" : patient.getPrenom()) + " "
+                        + (patient.getNom() == null ? "" : patient.getNom())).strip(), patient.getNumeroDossier(),
+                        sexe == null ? null : "F".equals(sexe) ? "Femme" : "Homme", patient.getAgeActuel(), patient.getDateNaissance(),
+                        patient.getDateNaissanceEstimee(), profil != null && profil.enceinte()),
+                prescripteur == null || prescripteur.isEmpty() ? null : prescripteur, consultation.getDateCreation(),
+                ordonnees, enCours, derniere, enCours.isEmpty());
+    }
+
+    private static BigDecimal variation(MesureLaboratoire mesure, Anteriorite avant) {
+        if (avant == null || !Objects.equals(avant.unite(), mesure.reference().unite())) return null;
+        BigDecimal actuelle = ReferenceLaboratoire.decimal(mesure.valeur());
+        BigDecimal precedente = ReferenceLaboratoire.decimal(avant.valeur());
+        if (actuelle == null || precedente == null || precedente.signum() == 0) return null;
+        return actuelle.subtract(precedente).multiply(BigDecimal.valueOf(100)).divide(precedente.abs(), 0, RoundingMode.HALF_UP);
+    }
+
+    // ------------------------------------------------------------------ Catalogue de référence
+
+    public CatalogueVue catalogue() {
+        Map<String, TypeAnalyse> importes = new HashMap<>();
+        for (TypeAnalyse type : types.findAll()) if (type.getCodeCatalogue() != null) importes.putIfAbsent(type.getCodeCatalogue(), type);
+        return new CatalogueVue(catalogueReference.version(), catalogueReference.examens().stream().map(examen -> {
+            TypeAnalyse type = importes.get(examen.code());
+            return new ExamenCatalogue(examen.code(), examen.nom(), examen.discipline(), examen.echantillon(), examen.loinc(),
+                    examen.parametres(), examen.references(), type == null ? null : type.getId(), type == null ? null : type.getNom());
+        }).toList());
+    }
+
+    @Transactional
+    public List<TypeAnalyse> importerCatalogue(List<ChoixCatalogue> choix) {
+        if (choix == null || choix.isEmpty() || choix.size() > 100) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez les examens à ajouter.");
+        var existants = types.findAll().stream().map(TypeAnalyse::getCodeCatalogue).filter(Objects::nonNull).collect(Collectors.toSet());
+        var codes = new HashSet<String>();
+        List<TypeAnalyse> crees = new ArrayList<>();
+        for (ChoixCatalogue ligne : choix) {
+            if (ligne == null) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez les examens à ajouter.");
+            var examen = catalogueReference.examen(ligne.code())
+                    .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Examen absent du catalogue de référence."));
+            if (existants.contains(examen.code()) || !codes.add(examen.code())) {
+                throw erreur(HttpStatus.CONFLICT, examen.nom() + " est déjà dans votre catalogue.");
+            }
+            if (ligne.prix() == null || ligne.prix() < 0 || ligne.prix() > 100_000_000) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Indiquez un tarif entier en FCFA pour " + examen.nom() + ".");
+            }
+            TypeAnalyse type = new TypeAnalyse();
+            type.setNom(examen.nom());
+            type.setPrix(ligne.prix());
+            appliquer(type, examen);
+            crees.add(types.save(type));
+        }
+        return crees;
+    }
+
+    @Transactional
+    public TypeAnalyse appliquerCatalogue(int typeId, String code) {
+        var examen = catalogueReference.examen(code)
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Examen absent du catalogue de référence."));
+        TypeAnalyse type = types.findForUpdateById(typeId)
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Type d’analyse introuvable."));
+        if (types.findAll().stream().anyMatch(t -> t.getId() != typeId && code.equals(t.getCodeCatalogue()))) {
+            throw erreur(HttpStatus.CONFLICT, examen.nom() + " est déjà relié à un autre examen de votre catalogue.");
+        }
+        appliquer(type, examen);
+        return type;
+    }
+
+    private void appliquer(TypeAnalyse type, CatalogueLaboratoire.Examen examen) {
+        List<ReferenceLaboratoire> references = examen.references().stream().map(this::referenceValidee).toList();
+        verifierDoublons(references);
+        type.setDiscipline(examen.discipline());
+        type.setCodeCatalogue(examen.code());
+        type.setEchantillon(examen.echantillon());
+        type.setLoinc(examen.loinc());
+        type.getReferences().clear();
+        type.getReferences().addAll(references);
+    }
+
+    public record ChoixCatalogue(String code, Long prix) {}
+    public record ExamenCatalogue(String code, String nom, String discipline, String echantillon, String loinc,
+                                  List<String> parametres, List<ReferenceLaboratoire> references, Integer typeId, String typeNom) {}
+    public record CatalogueVue(String version, List<ExamenCatalogue> examens) {}
+    public record Anteriorite(String parametre, String code, String valeur, String unite,
+                              ReferenceLaboratoire.Classement classement, Instant publieLe, int analyseId, String examen) {}
+    public record ContexteSaisie(String profil, String sexe, Integer ageJours, boolean enceinte,
+                                 List<ReferenceLaboratoire> normes, List<Anteriorite> anteriorites) {}
+    public record LigneCompteRendu(MesureLaboratoire mesure, Anteriorite anteriorite, BigDecimal variation, boolean variationImportante) {}
+    public record ExamenCompteRendu(int analyseId, String examen, int revision, Instant publieLe, String validateur,
+                                    String motifRectification, String texte, String conclusion, String codeEchantillon,
+                                    String natureEchantillon, Instant preleveLe, Instant recuLe, List<LigneCompteRendu> lignes) {}
+    public record Section(String discipline, List<ExamenCompteRendu> examens) {}
+    public record EnCours(int analyseId, String examen, Etape etape) {}
+    public record PatientCompteRendu(Long id, String nom, String numeroDossier, String sexe, Integer age, LocalDate dateNaissance,
+                                     Boolean dateNaissanceEstimee, boolean enceinte) {}
+    public record CompteRendu(int consultationId, Long ticketId, PatientCompteRendu patient, String prescripteur, Date demandeLe,
+                              List<Section> sections, List<EnCours> enCours, Instant derniereValidation, boolean complet) {}
 
     private void verifierTaille(List<?> lignes) {
         if (lignes == null || lignes.size() > 50) {
@@ -415,12 +679,56 @@ public class LaboratoireService {
         String unite = texteFacultatif(reference.unite(), 30);
         String contexte = texteFacultatif(reference.contexte(), 120);
         var type = reference.typeReference();
+        // Champs du catalogue de référence : code, LOINC, critères patient, valeurs possibles, formule.
+        String code = texteFacultatif(reference.code(), 30);
+        if (code != null) {
+            code = code.toUpperCase(Locale.ROOT);
+            if (!code.matches("[A-Z][A-Z0-9_]*")) throw erreur(HttpStatus.BAD_REQUEST, "Code de paramètre invalide pour " + nom + ".");
+        }
+        String loinc = texteFacultatif(reference.loinc(), 20);
+        if (loinc != null && !loinc.matches("[0-9]{1,7}-[0-9]")) throw erreur(HttpStatus.BAD_REQUEST, "Code LOINC invalide pour " + nom + ".");
+        String sexe = texteFacultatif(reference.sexe(), 1);
+        if (sexe != null && !sexe.equals("M") && !sexe.equals("F")) throw erreur(HttpStatus.BAD_REQUEST, "Sexe de la norme : M ou F.");
+        Integer ageMin = reference.ageMinJours();
+        Integer ageMax = reference.ageMaxJours();
+        if ((ageMin != null && (ageMin < 0 || ageMin > 50_000)) || (ageMax != null && (ageMax <= 0 || ageMax > 50_000))
+                || (ageMin != null && ageMax != null && ageMin >= ageMax)) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez la tranche d’âge de la norme " + nom + ".");
+        }
+        Boolean grossesse = Boolean.TRUE.equals(reference.grossesse()) ? Boolean.TRUE : null;
+        String valeurs = texteFacultatif(reference.valeurs(), 255);
+        if (valeurs != null) valeurs = String.join("|", new ReferenceLaboratoire(nom, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, valeurs, null, null, null).listeValeurs());
+        if (valeurs != null && valeurs.isEmpty()) valeurs = null;
+        String calcul = texteFacultatif(reference.calcul(), 255);
+        Integer decimales = reference.decimales();
+        if (decimales != null && (decimales < 0 || decimales > 6)) throw erreur(HttpStatus.BAD_REQUEST, "Décimales : de 0 à 6.");
+        String delta = texteFacultatif(reference.delta(), 16);
+        if (delta != null) {
+            BigDecimal ecart = ReferenceLaboratoire.decimal(delta);
+            if (ecart == null || ecart.signum() <= 0 || ecart.compareTo(BigDecimal.valueOf(1000)) > 0) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Écart d’alerte (delta) invalide pour " + nom + ".");
+            }
+            delta = format(ecart);
+        }
+        if (calcul != null) {
+            if (type != ReferenceLaboratoire.TypeReference.QUANTITATIVE) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Seul un paramètre quantitatif peut être calculé (" + nom + ").");
+            }
+            String probleme = FormuleLaboratoire.erreurSyntaxe(calcul);
+            if (probleme != null) throw erreur(HttpStatus.BAD_REQUEST, nom + " · " + probleme);
+        }
         if (type == null) return new ReferenceLaboratoire(nom, unite, texteFacultatif(reference.norme(), 255),
-                contexte, null, null, null, null, null, null, null);
+                contexte, null, null, null, null, null, null, null, code, loinc, sexe, ageMin, ageMax, grossesse, valeurs,
+                null, null, null);
         String source = texte(reference.source(), 180, "Indiquez la source ou la version de la procédure de référence.");
         if (type == ReferenceLaboratoire.TypeReference.QUALITATIVE) {
-            return new ReferenceLaboratoire(nom, unite, null, contexte, type, null, null, null, null,
-                    texte(reference.attendu(), 120, "Indiquez la réponse qualitative attendue."), source);
+            String attendu = texte(reference.attendu(), 120, "Indiquez la réponse qualitative attendue.");
+            if (valeurs != null && !List.of(valeurs.split("\\|")).contains(attendu)) {
+                throw erreur(HttpStatus.BAD_REQUEST, "La réponse attendue doit figurer parmi les valeurs possibles (" + nom + ").");
+            }
+            return new ReferenceLaboratoire(nom, unite, null, contexte, type, null, null, null, null, attendu, source,
+                    code, loinc, sexe, ageMin, ageMax, grossesse, valeurs, null, null, null);
         }
         BigDecimal bas = borne(reference.borneBasse());
         BigDecimal haut = borne(reference.borneHaute());
@@ -432,7 +740,8 @@ public class LaboratoireService {
             throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez l’ordre des bornes et placez les seuils critiques hors de l’intervalle.");
         }
         return new ReferenceLaboratoire(nom, unite, null, contexte, type, format(bas), format(haut),
-                format(critiqueBas), format(critiqueHaut), null, source);
+                format(critiqueBas), format(critiqueHaut), null, source, code, loinc, sexe, ageMin, ageMax, grossesse,
+                null, calcul, decimales, delta);
     }
 
     private BigDecimal borne(String entree) {

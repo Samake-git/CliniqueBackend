@@ -1,0 +1,2565 @@
+{
+ "version": "2026.12",
+ "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste",
+ "examens": [
+  {
+   "code": "NFS",
+   "nom": "Numération formule sanguine (NFS)",
+   "discipline": "Hématologie",
+   "echantillon": "Sang total EDTA",
+   "loinc": "58410-2",
+   "parametres": [
+    {
+     "code": "GB",
+     "nom": "Leucocytes",
+     "loinc": "6690-2",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": "50",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Nouveau-né (0 à 28 jours)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 28,
+       "grossesse": null,
+       "borneBasse": "9",
+       "borneHaute": "30",
+       "critiqueBasse": "5",
+       "critiqueHaute": "40",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Enfant (1 mois à 12 ans)",
+       "sexe": null,
+       "ageMinJours": 28,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "5",
+       "borneHaute": "15",
+       "critiqueBasse": "2",
+       "critiqueHaute": "30",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Adulte et adolescent",
+       "sexe": null,
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "4",
+       "borneHaute": "10",
+       "critiqueBasse": "2",
+       "critiqueHaute": "30",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "GR",
+     "nom": "Hématies",
+     "loinc": "789-8",
+     "unite": "T/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Enfant (moins de 12 ans)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "4",
+       "borneHaute": "5.5",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "4.5",
+       "borneHaute": "5.9",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "4",
+       "borneHaute": "5.2",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "HB",
+     "nom": "Hémoglobine",
+     "loinc": "718-7",
+     "unite": "g/dL",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": "20",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Nouveau-né (0 à 28 jours)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 28,
+       "grossesse": null,
+       "borneBasse": "14",
+       "borneHaute": "22",
+       "critiqueBasse": "10",
+       "critiqueHaute": "25",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      },
+      {
+       "contexte": "Nourrisson (1 à 6 mois)",
+       "sexe": null,
+       "ageMinJours": 28,
+       "ageMaxJours": 182,
+       "grossesse": null,
+       "borneBasse": "9.5",
+       "borneHaute": "14",
+       "critiqueBasse": "7",
+       "critiqueHaute": "20",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      },
+      {
+       "contexte": "Enfant (6 mois à 5 ans)",
+       "sexe": null,
+       "ageMinJours": 182,
+       "ageMaxJours": 1826,
+       "grossesse": null,
+       "borneBasse": "11",
+       "borneHaute": "14",
+       "critiqueBasse": "7",
+       "critiqueHaute": "20",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      },
+      {
+       "contexte": "Enfant (5 à 12 ans)",
+       "sexe": null,
+       "ageMinJours": 1826,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "11.5",
+       "borneHaute": "15.5",
+       "critiqueBasse": "7",
+       "critiqueHaute": "20",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      },
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "13",
+       "borneHaute": "17",
+       "critiqueBasse": "7",
+       "critiqueHaute": "20",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "12",
+       "borneHaute": "16",
+       "critiqueBasse": "7",
+       "critiqueHaute": "20",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      },
+      {
+       "contexte": "Femme enceinte",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": true,
+       "borneBasse": "11",
+       "borneHaute": "15",
+       "critiqueBasse": "7",
+       "critiqueHaute": "20",
+       "source": "OMS · seuils d’anémie (2011, révisés 2024) · à valider localement"
+      }
+     ]
+    },
+    {
+     "code": "HT",
+     "nom": "Hématocrite",
+     "loinc": "4544-3",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Enfant (moins de 12 ans)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "33",
+       "borneHaute": "45",
+       "critiqueBasse": "20",
+       "critiqueHaute": "60",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "40",
+       "borneHaute": "52",
+       "critiqueBasse": "20",
+       "critiqueHaute": "60",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "36",
+       "borneHaute": "46",
+       "critiqueBasse": "20",
+       "critiqueHaute": "60",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme enceinte",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": true,
+       "borneBasse": "33",
+       "borneHaute": "44",
+       "critiqueBasse": "20",
+       "critiqueHaute": "60",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "VGM",
+     "nom": "Volume globulaire moyen (VGM)",
+     "loinc": "787-2",
+     "unite": "fL",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": "HT / GR * 10",
+     "normes": [
+      {
+       "contexte": "Enfant (moins de 12 ans)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "70",
+       "borneHaute": "90",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Adulte et adolescent",
+       "sexe": null,
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "80",
+       "borneHaute": "100",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "TCMH",
+     "nom": "Teneur corpusculaire moyenne en Hb (TCMH)",
+     "loinc": "785-6",
+     "unite": "pg",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": "HB / GR * 10",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "27",
+       "borneHaute": "33",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "CCMH",
+     "nom": "Concentration corpusculaire moyenne en Hb (CCMH)",
+     "loinc": "786-4",
+     "unite": "g/dL",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": "HB / HT * 100",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "32",
+       "borneHaute": "36",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "PLQ",
+     "nom": "Plaquettes",
+     "loinc": "777-3",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": "50",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "150",
+       "borneHaute": "400",
+       "critiqueBasse": "20",
+       "critiqueHaute": "1000",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "NEUT_P",
+     "nom": "Polynucléaires neutrophiles (%)",
+     "loinc": "770-8",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "40",
+       "borneHaute": "75",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "LYMPH_P",
+     "nom": "Lymphocytes (%)",
+     "loinc": "736-9",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "20",
+       "borneHaute": "45",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "MONO_P",
+     "nom": "Monocytes (%)",
+     "loinc": "5905-5",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "2",
+       "borneHaute": "10",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "EOS_P",
+     "nom": "Polynucléaires éosinophiles (%)",
+     "loinc": "713-8",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0",
+       "borneHaute": "6",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BASO_P",
+     "nom": "Polynucléaires basophiles (%)",
+     "loinc": "706-2",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0",
+       "borneHaute": "2",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "NEUT",
+     "nom": "Polynucléaires neutrophiles",
+     "loinc": "751-8",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": "GB * NEUT_P / 100",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "1.8",
+       "borneHaute": "7.5",
+       "critiqueBasse": "0.5",
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "LYMPH",
+     "nom": "Lymphocytes",
+     "loinc": "731-0",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": "GB * LYMPH_P / 100",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "1",
+       "borneHaute": "4",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "MONO",
+     "nom": "Monocytes",
+     "loinc": "742-7",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": "GB * MONO_P / 100",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.2",
+       "borneHaute": "1",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "EOS",
+     "nom": "Polynucléaires éosinophiles",
+     "loinc": "711-2",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": "GB * EOS_P / 100",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0",
+       "borneHaute": "0.5",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BASO",
+     "nom": "Polynucléaires basophiles",
+     "loinc": "704-7",
+     "unite": "G/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": "GB * BASO_P / 100",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0",
+       "borneHaute": "0.2",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "VS",
+   "nom": "Vitesse de sédimentation",
+   "discipline": "Hématologie",
+   "echantillon": "Sang total citraté",
+   "loinc": "4537-7",
+   "parametres": [
+    {
+     "code": "VS",
+     "nom": "Vitesse de sédimentation (1re heure)",
+     "loinc": "4537-7",
+     "unite": "mm",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Enfant (moins de 12 ans)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "10",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "15",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "20",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GSRH",
+   "nom": "Groupe sanguin ABO et rhésus D",
+   "discipline": "Hématologie",
+   "echantillon": "Sang total EDTA",
+   "loinc": "882-1",
+   "parametres": [
+    {
+     "code": "GSRH",
+     "nom": "Groupe ABO · rhésus D",
+     "loinc": "882-1",
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "A+|A−|B+|B−|AB+|AB−|O+|O−",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "EHB",
+   "nom": "Électrophorèse de l’hémoglobine",
+   "discipline": "Hématologie",
+   "echantillon": "Sang total EDTA",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "PHENO",
+     "nom": "Phénotype hémoglobinique",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "AA|AS|AC|SS|SC|CC|Autre profil (voir commentaire)",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "HBS",
+     "nom": "Hémoglobine S",
+     "loinc": null,
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "0",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "TP",
+   "nom": "Taux de prothrombine (TP) et INR",
+   "discipline": "Hémostase",
+   "echantillon": "Plasma citraté",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "TP",
+     "nom": "Taux de prothrombine",
+     "loinc": "5894-1",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "70",
+       "borneHaute": "100",
+       "critiqueBasse": "20",
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "INR",
+     "nom": "INR",
+     "loinc": "6301-6",
+     "unite": null,
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": "50",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Sans traitement anticoagulant",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.8",
+       "borneHaute": "1.2",
+       "critiqueBasse": null,
+       "critiqueHaute": "5",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "FIB",
+   "nom": "Fibrinogène",
+   "discipline": "Hémostase",
+   "echantillon": "Plasma citraté",
+   "loinc": "3255-7",
+   "parametres": [
+    {
+     "code": "FIB",
+     "nom": "Fibrinogène",
+     "loinc": "3255-7",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "2",
+       "borneHaute": "4",
+       "critiqueBasse": "1",
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme enceinte",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": true,
+       "borneBasse": "3",
+       "borneHaute": "6",
+       "critiqueBasse": "1",
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GE",
+   "nom": "Goutte épaisse et frottis (paludisme)",
+   "discipline": "Parasitologie",
+   "echantillon": "Sang total EDTA ou capillaire",
+   "loinc": "32700-7",
+   "parametres": [
+    {
+     "code": "GE",
+     "nom": "Recherche d’hématozoaires",
+     "loinc": "32700-7",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négative|Positive",
+     "attendu": "Négative",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ESPECE",
+     "nom": "Espèce plasmodiale",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "Plasmodium falciparum|Plasmodium malariae|Plasmodium ovale|Plasmodium vivax|Infection mixte",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "DP",
+     "nom": "Densité parasitaire",
+     "loinc": null,
+     "unite": "trophozoïtes/µL",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "0",
+       "critiqueBasse": null,
+       "critiqueHaute": "250000",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "TDR_PALU",
+   "nom": "Test de diagnostic rapide du paludisme",
+   "discipline": "Parasitologie",
+   "echantillon": "Sang capillaire",
+   "loinc": "70569-9",
+   "parametres": [
+    {
+     "code": "TDR_PALU",
+     "nom": "Antigène HRP2 de P. falciparum",
+     "loinc": "70569-9",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Positif",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "KOP",
+   "nom": "Examen parasitologique des selles (KOP)",
+   "discipline": "Parasitologie",
+   "echantillon": "Selles fraîches",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "KOP",
+     "nom": "Parasites",
+     "loinc": null,
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Absence de parasites|Présence de parasites",
+     "attendu": "Absence de parasites",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "KOP_ESPECES",
+     "nom": "Espèces identifiées",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": null,
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GLY",
+   "nom": "Glycémie à jeun",
+   "discipline": "Biochimie",
+   "echantillon": "Plasma fluoré ou sérum",
+   "loinc": "1558-6",
+   "parametres": [
+    {
+     "code": "GLY",
+     "nom": "Glucose à jeun",
+     "loinc": "1558-6",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.7",
+       "borneHaute": "1.1",
+       "critiqueBasse": "0.4",
+       "critiqueHaute": "5",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme enceinte",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": true,
+       "borneBasse": "0.7",
+       "borneHaute": "0.92",
+       "critiqueBasse": "0.4",
+       "critiqueHaute": "5",
+       "source": "IADPSG / OMS 2013 · diabète gestationnel si ≥ 0,92 g/L"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "HBA1C",
+   "nom": "Hémoglobine glyquée (HbA1c)",
+   "discipline": "Biochimie",
+   "echantillon": "Sang total EDTA",
+   "loinc": "4548-4",
+   "parametres": [
+    {
+     "code": "HBA1C",
+     "nom": "HbA1c",
+     "loinc": "4548-4",
+     "unite": "%",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "4",
+       "borneHaute": "5.6",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "UREE",
+   "nom": "Urée",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum ou plasma",
+   "loinc": "3091-6",
+   "parametres": [
+    {
+     "code": "UREE",
+     "nom": "Urée",
+     "loinc": "3091-6",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": "50",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Enfant (moins de 12 ans)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "0.1",
+       "borneHaute": "0.4",
+       "critiqueBasse": null,
+       "critiqueHaute": "2",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Adulte et adolescent",
+       "sexe": null,
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.15",
+       "borneHaute": "0.45",
+       "critiqueBasse": null,
+       "critiqueHaute": "2",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "CREA",
+   "nom": "Créatinine et débit de filtration glomérulaire",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum ou plasma",
+   "loinc": "14682-9",
+   "parametres": [
+    {
+     "code": "CREA",
+     "nom": "Créatinine",
+     "loinc": "14682-9",
+     "unite": "µmol/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": "30",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Enfant (1 à 12 ans)",
+       "sexe": null,
+       "ageMinJours": 365,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "27",
+       "borneHaute": "62",
+       "critiqueBasse": null,
+       "critiqueHaute": "500",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "62",
+       "borneHaute": "106",
+       "critiqueBasse": null,
+       "critiqueHaute": "500",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "44",
+       "borneHaute": "80",
+       "critiqueBasse": null,
+       "critiqueHaute": "500",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "DFG",
+     "nom": "DFG estimé (CKD-EPI 2021)",
+     "loinc": "98979-8",
+     "unite": "mL/min/1,73 m²",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": "142 * pow(min(CREA / 88.4 / (0.9 - 0.2 * FEMME), 1), -0.302 + 0.061 * FEMME) * pow(max(CREA / 88.4 / (0.9 - 0.2 * FEMME), 1), -1.2) * pow(0.9938, AGE) * (1 + 0.012 * FEMME)",
+     "normes": [
+      {
+       "contexte": "Adulte (18 ans et plus)",
+       "sexe": null,
+       "ageMinJours": 6575,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "90",
+       "borneHaute": null,
+       "critiqueBasse": "15",
+       "critiqueHaute": null,
+       "source": "CKD-EPI 2021 sans coefficient ethnique · KDIGO : < 60 = insuffisance rénale chronique si persistant 3 mois"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "AU",
+   "nom": "Acide urique",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum ou plasma",
+   "loinc": "3084-1",
+   "parametres": [
+    {
+     "code": "AU",
+     "nom": "Acide urique",
+     "loinc": "3084-1",
+     "unite": "mg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "35",
+       "borneHaute": "70",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "25",
+       "borneHaute": "60",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "IONO",
+   "nom": "Ionogramme sanguin",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum ou plasma hépariné",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "NA",
+     "nom": "Sodium",
+     "loinc": "2951-2",
+     "unite": "mmol/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": "5",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "136",
+       "borneHaute": "145",
+       "critiqueBasse": "120",
+       "critiqueHaute": "160",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "K",
+     "nom": "Potassium",
+     "loinc": "2823-3",
+     "unite": "mmol/L",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": "20",
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "3.5",
+       "borneHaute": "5.1",
+       "critiqueBasse": "2.8",
+       "critiqueHaute": "6.2",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "CL",
+     "nom": "Chlorure",
+     "loinc": "2075-0",
+     "unite": "mmol/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "98",
+       "borneHaute": "107",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "HCO3",
+     "nom": "Bicarbonates",
+     "loinc": "1963-8",
+     "unite": "mmol/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "22",
+       "borneHaute": "29",
+       "critiqueBasse": "10",
+       "critiqueHaute": "40",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "CA",
+   "nom": "Calcémie",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum",
+   "loinc": "17861-6",
+   "parametres": [
+    {
+     "code": "CA",
+     "nom": "Calcium total",
+     "loinc": "17861-6",
+     "unite": "mg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "86",
+       "borneHaute": "102",
+       "critiqueBasse": "65",
+       "critiqueHaute": "130",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "BH",
+   "nom": "Bilan hépatique",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum ou plasma",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "ASAT",
+     "nom": "ASAT (transaminase TGO)",
+     "loinc": "1920-8",
+     "unite": "UI/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "40",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "32",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ALAT",
+     "nom": "ALAT (transaminase TGP)",
+     "loinc": "1742-6",
+     "unite": "UI/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "41",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "33",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "GGT",
+     "nom": "Gamma-glutamyl transférase (GGT)",
+     "loinc": "2324-2",
+     "unite": "UI/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "60",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "40",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "PAL",
+     "nom": "Phosphatases alcalines",
+     "loinc": "6768-6",
+     "unite": "UI/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Enfant (moins de 12 ans)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 4383,
+       "grossesse": null,
+       "borneBasse": "100",
+       "borneHaute": "400",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Adulte et adolescent",
+       "sexe": null,
+       "ageMinJours": 4383,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "40",
+       "borneHaute": "130",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BILT",
+     "nom": "Bilirubine totale",
+     "loinc": "1975-2",
+     "unite": "mg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Nouveau-né (0 à 28 jours)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 28,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "120",
+       "critiqueBasse": null,
+       "critiqueHaute": "200",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Après 28 jours",
+       "sexe": null,
+       "ageMinJours": 28,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "12",
+       "critiqueBasse": null,
+       "critiqueHaute": "200",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BILD",
+     "nom": "Bilirubine conjuguée (directe)",
+     "loinc": "1968-7",
+     "unite": "mg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "3",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BILI",
+     "nom": "Bilirubine libre (indirecte)",
+     "loinc": "1971-1",
+     "unite": "mg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": "BILT - BILD",
+     "normes": [
+      {
+       "contexte": "Nouveau-né (0 à 28 jours)",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": 28,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "120",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Après 28 jours",
+       "sexe": null,
+       "ageMinJours": 28,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "10",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "PROT",
+   "nom": "Protides et albumine",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "PROT",
+     "nom": "Protides totaux",
+     "loinc": "2885-2",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "64",
+       "borneHaute": "83",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ALB",
+     "nom": "Albumine",
+     "loinc": "1751-7",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "35",
+       "borneHaute": "50",
+       "critiqueBasse": "15",
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "LIPIDES",
+   "nom": "Bilan lipidique",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum à jeun",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "CT",
+     "nom": "Cholestérol total",
+     "loinc": "2093-3",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "2",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "HDL",
+     "nom": "Cholestérol HDL",
+     "loinc": "2085-9",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.4",
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.5",
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "TG",
+     "nom": "Triglycérides",
+     "loinc": "2571-8",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "1.5",
+       "critiqueBasse": null,
+       "critiqueHaute": "10",
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "LDL",
+     "nom": "Cholestérol LDL calculé (Friedewald)",
+     "loinc": "13457-7",
+     "unite": "g/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": "CT - HDL - TG / 5",
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "1.6",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Friedewald : non valable si triglycérides > 3,4 g/L"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "CRP",
+   "nom": "Protéine C réactive (CRP)",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum",
+   "loinc": "1988-5",
+   "parametres": [
+    {
+     "code": "CRP",
+     "nom": "CRP",
+     "loinc": "1988-5",
+     "unite": "mg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "5",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "FERR",
+   "nom": "Ferritine",
+   "discipline": "Biochimie",
+   "echantillon": "Sérum",
+   "loinc": "2276-4",
+   "parametres": [
+    {
+     "code": "FERR",
+     "nom": "Ferritine",
+     "loinc": "2276-4",
+     "unite": "µg/L",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "30",
+       "borneHaute": "400",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      },
+      {
+       "contexte": "Femme",
+       "sexe": "F",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "15",
+       "borneHaute": "150",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "TSH",
+   "nom": "TSH et T4 libre",
+   "discipline": "Hormonologie",
+   "echantillon": "Sérum",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "TSH",
+     "nom": "TSH",
+     "loinc": "3016-3",
+     "unite": "mUI/L",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "0.27",
+       "borneHaute": "4.2",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "T4L",
+     "nom": "T4 libre",
+     "loinc": "3024-7",
+     "unite": "pmol/L",
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "12",
+       "borneHaute": "22",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "PSA",
+   "nom": "PSA total",
+   "discipline": "Hormonologie",
+   "echantillon": "Sérum",
+   "loinc": "2857-1",
+   "parametres": [
+    {
+     "code": "PSA",
+     "nom": "Antigène prostatique spécifique (PSA)",
+     "loinc": "2857-1",
+     "unite": "ng/mL",
+     "type": "QUANTITATIVE",
+     "decimales": 2,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Homme",
+       "sexe": "M",
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "4",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "BHCG",
+   "nom": "Test de grossesse (β-hCG urinaire)",
+   "discipline": "Hormonologie",
+   "echantillon": "Urines",
+   "loinc": "2106-3",
+   "parametres": [
+    {
+     "code": "BHCG",
+     "nom": "β-hCG urinaire",
+     "loinc": "2106-3",
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "Négatif|Positif",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "VIH",
+   "nom": "Sérologie VIH 1 et 2 (test rapide)",
+   "discipline": "Immunologie et sérologie",
+   "echantillon": "Sérum, plasma ou sang total",
+   "loinc": "7917-8",
+   "parametres": [
+    {
+     "code": "VIH",
+     "nom": "Anticorps anti-VIH 1 et 2",
+     "loinc": "7917-8",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Non réactif|Réactif|Indéterminé",
+     "attendu": "Non réactif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "AGHBS",
+   "nom": "Antigène HBs (hépatite B)",
+   "discipline": "Immunologie et sérologie",
+   "echantillon": "Sérum ou plasma",
+   "loinc": "5196-1",
+   "parametres": [
+    {
+     "code": "AGHBS",
+     "nom": "Antigène HBs",
+     "loinc": "5196-1",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Positif",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "VHC",
+   "nom": "Anticorps anti-VHC (hépatite C)",
+   "discipline": "Immunologie et sérologie",
+   "echantillon": "Sérum ou plasma",
+   "loinc": "13955-0",
+   "parametres": [
+    {
+     "code": "VHC",
+     "nom": "Anticorps anti-VHC",
+     "loinc": "13955-0",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Positif",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "SYPH",
+   "nom": "Syphilis (RPR)",
+   "discipline": "Immunologie et sérologie",
+   "echantillon": "Sérum",
+   "loinc": "20507-0",
+   "parametres": [
+    {
+     "code": "RPR",
+     "nom": "RPR",
+     "loinc": "20507-0",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Non réactif|Réactif",
+     "attendu": "Non réactif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "TOXO_RUB",
+   "nom": "Toxoplasmose et rubéole (statut immunitaire)",
+   "discipline": "Immunologie et sérologie",
+   "echantillon": "Sérum",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "TOXO_IGG",
+     "nom": "Toxoplasmose IgG",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "Négatif (non immunisée)|Positif (immunisée)|Douteux",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "TOXO_IGM",
+     "nom": "Toxoplasmose IgM",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "Négatif|Positif|Douteux",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "RUB_IGG",
+     "nom": "Rubéole IgG",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": "Négatif (non immunisée)|Positif (immunisée)|Douteux",
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "BU",
+   "nom": "Bandelette urinaire",
+   "discipline": "Urines",
+   "echantillon": "Urines fraîches",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "BU_PROT",
+     "nom": "Protéines",
+     "loinc": "20454-5",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Traces|+|++|+++",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_GLU",
+     "nom": "Glucose",
+     "loinc": "25428-4",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Traces|+|++|+++",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_CET",
+     "nom": "Corps cétoniques",
+     "loinc": "2514-8",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Traces|+|++|+++",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_SANG",
+     "nom": "Sang",
+     "loinc": "5794-3",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Traces|+|++|+++",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_LEU",
+     "nom": "Leucocytes",
+     "loinc": "5799-2",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|+|++|+++",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_NIT",
+     "nom": "Nitrites",
+     "loinc": "5802-4",
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Négatif|Positif",
+     "attendu": "Négatif",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_PH",
+     "nom": "pH",
+     "loinc": "5803-2",
+     "unite": null,
+     "type": "QUANTITATIVE",
+     "decimales": 1,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "5",
+       "borneHaute": "8",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "BU_DENS",
+     "nom": "Densité",
+     "loinc": "5811-5",
+     "unite": null,
+     "type": "QUANTITATIVE",
+     "decimales": 3,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": "1.005",
+       "borneHaute": "1.03",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "code": "ECBU",
+   "nom": "Examen cytobactériologique des urines (ECBU)",
+   "discipline": "Urines",
+   "echantillon": "Urines du milieu de jet",
+   "loinc": null,
+   "parametres": [
+    {
+     "code": "ECBU_LEU",
+     "nom": "Leucocytes",
+     "loinc": null,
+     "unite": "/mm³",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "10",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ECBU_HEM",
+     "nom": "Hématies",
+     "loinc": null,
+     "unite": "/mm³",
+     "type": "QUANTITATIVE",
+     "decimales": 0,
+     "delta": null,
+     "calcul": null,
+     "normes": [
+      {
+       "contexte": "Référence générale",
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": "10",
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ECBU_CULT",
+     "nom": "Culture",
+     "loinc": null,
+     "unite": null,
+     "type": "QUALITATIVE",
+     "valeurs": "Stérile|Positive|Polymicrobienne (contamination probable)",
+     "attendu": "Stérile",
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ECBU_GERME",
+     "nom": "Germe identifié et numération (UFC/mL)",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": null,
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    },
+    {
+     "code": "ECBU_ATB",
+     "nom": "Antibiogramme",
+     "loinc": null,
+     "unite": null,
+     "type": "TEXTE",
+     "valeurs": null,
+     "norme": null,
+     "normes": [
+      {
+       "contexte": null,
+       "sexe": null,
+       "ageMinJours": null,
+       "ageMaxJours": null,
+       "grossesse": null,
+       "borneBasse": null,
+       "borneHaute": null,
+       "critiqueBasse": null,
+       "critiqueHaute": null,
+       "source": "Catalogue Keneyaso 2026 · valeurs usuelles (OMS, IFCC, CLSI EP28) à valider localement par le biologiste"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

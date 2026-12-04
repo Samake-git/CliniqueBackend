@@ -34,6 +34,9 @@ public class DemandesLaboratoireController {
     @GetMapping("/{id}")
     public Vue consulter(@PathVariable int id) { return labo.consulter(id); }
 
+    @GetMapping("/{id}/contexte")
+    public LaboratoireService.ContexteSaisie contexte(@PathVariable int id) { return labo.contexte(id); }
+
     @GetMapping("/{id}/rapports/{revision}")
     public RapportPublie rapport(@PathVariable int id, @PathVariable int revision) {
         return new RapportPublie(labo.rapport(id, revision), labo.consulter(id).versionRapport());

@@ -1062,6 +1062,130 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].enfantsVivants").value(1));
     }
 
+    @Test
+    void laboratoireCatalogueNormesCalculsEtCompteRendu() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var catalogue = json.readTree(mvc.perform(get("/api/laboratoire/catalogue").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(catalogue.get("examens").size() >= 30);
+        org.junit.jupiter.api.Assertions.assertTrue(trouver(catalogue.get("examens"), "code", "NFS").get("typeId").isNull());
+
+        // Import de trois examens du catalogue de référence ; un second import du même examen est refusé.
+        var types = json.readTree(envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", java.util.List.of(
+                Map.of("code", "NFS", "prix", 3000), Map.of("code", "CREA", "prix", 2500), Map.of("code", "TDR_PALU", "prix", 1500))), 201));
+        int nfs = trouver(types, "codeCatalogue", "NFS").get("id").asInt();
+        int crea = trouver(types, "codeCatalogue", "CREA").get("id").asInt();
+        int tdr = trouver(types, "codeCatalogue", "TDR_PALU").get("id").asInt();
+        org.junit.jupiter.api.Assertions.assertEquals("Hématologie", trouver(types, "codeCatalogue", "NFS").get("discipline").asText());
+        envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", java.util.List.of(Map.of("code", "NFS", "prix", 3000))), 409);
+        envoyer(admin, "/api/laboratoire/catalogue/importer", Map.of("examens", java.util.List.of(Map.of("code", "INCONNU", "prix", 3000))), 404);
+
+        Patient patiente = new Patient();
+        patiente.setNom("Coulibaly");
+        patiente.setPrenom("Fatoumata");
+        patiente.setSexe("Femme");
+        patiente.setPhone("70009988");
+        patiente.setDateNaissance(java.time.LocalDate.now().minusYears(30).minusDays(10));
+        patiente.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patiente.setEmail("patiente-labo@example.test");
+        patiente.setPassword(motsDePasse.encode("test-patiente-labo"));
+        patiente = patients.save(patiente);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Bilan biologique");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        int premiere = consultationLabo(admin, patiente, motif);
+
+        // NFS : la norme « Femme » est choisie automatiquement, les indices et valeurs absolues sont calculés.
+        String demandeNfs = demandeLabo(admin, premiere, nfs);
+        var contexte = json.readTree(mvc.perform(get(demandeNfs + "/contexte").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(contexte.get("profil").asText().startsWith("Femme · 30 ans"));
+        org.junit.jupiter.api.Assertions.assertEquals("Femme", trouver(contexte.get("normes"), "code", "HB").get("contexte").asText());
+        var valeurs = Map.of("GB", "8", "GR", "4.5", "HB", "12.5", "HT", "30", "PLQ", "250", "NEUT_P", "60", "LYMPH_P", "30",
+                "MONO_P", "6", "EOS_P", "3", "BASO_P", "1");
+        var saisie = json.readTree(envoyer(admin, demandeNfs + "/saisir", Map.of("mesures", mesuresLabo(contexte, valeurs)), 200));
+        var mesures = saisie.get("mesures");
+        org.junit.jupiter.api.Assertions.assertEquals(18, mesures.size());
+        org.junit.jupiter.api.Assertions.assertEquals("DANS_REFERENCE", mesureLabo(mesures, "HB").get("classement").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("66.7", mesureLabo(mesures, "VGM").get("valeur").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("BAS", mesureLabo(mesures, "VGM").get("classement").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("4.80", mesureLabo(mesures, "NEUT").get("valeur").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Valeur calculée", mesureLabo(mesures, "CCMH").get("commentaire").asText());
+        envoyer(admin, demandeNfs + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+
+        // Créatinine : DFG CKD-EPI 2021 calculé selon l'âge et le sexe.
+        String demandeCrea = demandeLabo(admin, premiere, crea);
+        contexte = json.readTree(mvc.perform(get(demandeCrea + "/contexte").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        saisie = json.readTree(envoyer(admin, demandeCrea + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("CREA", "70"))), 200));
+        int dfg = mesureLabo(saisie.get("mesures"), "DFG").get("valeur").asInt();
+        org.junit.jupiter.api.Assertions.assertTrue(dfg >= 100 && dfg <= 106, "DFG " + dfg);
+        envoyer(admin, demandeCrea + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+
+        // TDR : réponse prise dans la liste fermée, quelle que soit la casse ; une réponse hors liste est refusée.
+        String demandeTdr = demandeLabo(admin, premiere, tdr);
+        contexte = json.readTree(mvc.perform(get(demandeTdr + "/contexte").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        envoyer(admin, demandeTdr + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("TDR_PALU", "peut-être"))), 400);
+        saisie = json.readTree(envoyer(admin, demandeTdr + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("TDR_PALU", "positif"))), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("Positif", saisie.get("mesures").get(0).get("valeur").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("HORS_REFERENCE", saisie.get("mesures").get(0).get("classement").asText());
+        envoyer(admin, demandeTdr + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+
+        var compteRendu = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus/" + premiere).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertTrue(compteRendu.get("complet").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals("Femme", compteRendu.get("patient").get("sexe").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Hématologie", compteRendu.get("sections").get(0).get("discipline").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Biochimie", compteRendu.get("sections").get(1).get("discipline").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Parasitologie", compteRendu.get("sections").get(2).get("discipline").asText());
+
+        // Seconde demande : la créatinine précédente apparaît en antériorité, la variation de 100 % dépasse le delta de 30 %.
+        int seconde = consultationLabo(admin, patiente, motif);
+        String demandeCrea2 = demandeLabo(admin, seconde, crea);
+        contexte = json.readTree(mvc.perform(get(demandeCrea2 + "/contexte").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertEquals("70", trouver(contexte.get("anteriorites"), "code", "CREA").get("valeur").asText());
+        saisie = json.readTree(envoyer(admin, demandeCrea2 + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("CREA", "140"))), 200));
+        envoyer(admin, demandeCrea2 + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+        compteRendu = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus/" + seconde).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var ligne = compteRendu.get("sections").get(0).get("examens").get(0).get("lignes").get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("70", ligne.get("anteriorite").get("valeur").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(100, ligne.get("variation").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(ligne.get("variationImportante").asBoolean());
+    }
+
+    private int consultationLabo(String admin, Patient patient, MotifConsultation motif) throws Exception {
+        var ticket = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Laboratoire",
+                "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201));
+        return json.readTree(envoyer(admin, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticket.get("id").asLong(),
+                "description", "Bilan", "note", "Contrôle"), 201)).get("id").asInt();
+    }
+
+    private String demandeLabo(String admin, int consultation, int type) throws Exception {
+        var demande = json.readTree(envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type), 201));
+        String chemin = "/api/laboratoire/demandes/" + demande.get("id").asInt();
+        envoyer(admin, chemin + "/prelever", Map.of("code", "E-" + demande.get("id").asInt(), "nature", "Sang"), 200);
+        envoyer(admin, chemin + "/reception", Map.of("accepte", true), 200);
+        return chemin;
+    }
+
+    private java.util.List<Map<String, Object>> mesuresLabo(com.fasterxml.jackson.databind.JsonNode contexte, Map<String, String> valeurs) {
+        var lignes = new java.util.ArrayList<Map<String, Object>>();
+        for (var norme : contexte.get("normes")) {
+            String valeur = valeurs.get(norme.get("code").asText());
+            if (valeur != null) lignes.add(Map.of("reference", norme, "valeur", valeur));
+        }
+        return lignes;
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode mesureLabo(com.fasterxml.jackson.databind.JsonNode mesures, String code) {
+        for (var mesure : mesures) if (code.equals(mesure.get("reference").get("code").asText())) return mesure;
+        throw new AssertionError("Paramètre absent : " + code);
+    }
+
     private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
         for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
         throw new AssertionError("Introuvable : " + champ + " = " + valeur);

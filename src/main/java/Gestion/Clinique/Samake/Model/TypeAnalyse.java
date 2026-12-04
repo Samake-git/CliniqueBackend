@@ -15,6 +15,15 @@ public class TypeAnalyse extends StructureEntity  {
     private int id;
     private String nom;
     private float prix;
+    /** Discipline du compte rendu (Hématologie, Biochimie…) et code de l’examen dans le catalogue de référence. */
+    @Column(length = 60)
+    private String discipline;
+    @Column(length = 30)
+    private String codeCatalogue;
+    @Column(length = 120)
+    private String echantillon;
+    @Column(length = 20)
+    private String loinc;
     @JsonIgnore
     @ElementCollection
     @CollectionTable(name = "type_analyse_reference", joinColumns = @JoinColumn(name = "type_analyse_id"))

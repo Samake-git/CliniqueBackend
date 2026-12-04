@@ -108,7 +108,10 @@ public class Security {
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements/{idPaiement}/annuler");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/demandes", "/api/laboratoire/demandes/{id}",
-                "/api/laboratoire/demandes/{id}/rapports/{revision}");
+                "/api/laboratoire/demandes/{id}/rapports/{revision}", "/api/laboratoire/demandes/{id}/contexte",
+                "/api/laboratoire/comptes-rendus/{consultationId}", "/api/laboratoire/catalogue");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/catalogue/importer");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/catalogue");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes");
         allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/{id}/prelever",
                 "/api/laboratoire/demandes/{id}/saisir", "/api/laboratoire/demandes/{id}/annuler",
