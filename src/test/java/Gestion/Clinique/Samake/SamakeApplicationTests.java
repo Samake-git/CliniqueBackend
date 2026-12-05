@@ -1093,6 +1093,163 @@ class SamakeApplicationTests {
     }
 
     @Test
+    void reeducationProgrammePlanningSeancesBilansEtCaisse() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Patient patient = new Patient();
+        patient.setNom("Coulibaly");
+        patient.setPrenom("Seydou");
+        patient = patients.save(patient);
+        Patient autre = new Patient();
+        autre.setNom("Keita");
+        autre.setPrenom("Mariam");
+        autre = patients.save(autre);
+
+        // Un kinésithérapeute, avec les droits par défaut de son rôle.
+        Departement departement = new Departement();
+        departement.setNom("Kinésithérapie");
+        Long departementId = departements.save(departement).getId();
+        Long roleKine = roles.findByNom("KINESITHERAPEUTE").orElseThrow().getId();
+        String creation = mvc.perform(multipart(HttpMethod.POST, "/api/admin/utilisateurs/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
+                        .param("nom", "Sangaré").param("prenom", "Ibrahim").param("username", "kine")
+                        .param("email", "kine@example.test").param("phone", "70000011").param("sexe", "M").param("adresse", "Bamako")
+                        .param("specialite", "Kinésithérapie").param("roletypeId", roleKine.toString())
+                        .param("departementId", departementId.toString()).param("motDePasse", "test-kine-password")
+                        .param("permissions", "[\"ACCUEIL.READ\",\"PATIENTS.READ\",\"PATIENTS.CREATE\",\"DOSSIER.READ\","
+                                + "\"REEDUCATION.READ\",\"REEDUCATION.CREATE\",\"REEDUCATION.UPDATE\"]"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long kineId = json.readTree(creation).get("id").asLong();
+        String kine = login("kine@example.test", "test-kine-password");
+        mvc.perform(get("/api/reeducation/therapeutes").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].role").value("KINESITHERAPEUTE")).andExpect(jsonPath("$[0].nom").value("Ibrahim Sangaré"));
+        mvc.perform(get("/api/reeducation/references").header(HttpHeaders.AUTHORIZATION, kine)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.techniques.length()").value(org.hamcrest.Matchers.greaterThan(10)));
+
+        // Ouverture du programme : 4 séances à 5 000 FCFA, kiné référent.
+        envoyer(admin, "/api/reeducation/programmes", Map.of("patientId", patient.getId(), "seancesPrevues", 4), 400);
+        envoyer(admin, "/api/reeducation/programmes", Map.of("patientId", patient.getId(), "indication", "Entorse", "seancesPrevues", 0), 400);
+        var fiche = new java.util.HashMap<String, Object>(Map.of("patientId", patient.getId(), "specialite", "ORTHOPEDIQUE",
+                "indication", "Entorse grave de la cheville droite", "zone", "Cheville droite", "prescripteur", "Dr Traoré",
+                "seancesPrevues", 4, "seancesParSemaine", 3, "dureeSeanceMinutes", 45, "tarifSeance", 5000, "therapeuteId", kineId));
+        var dossier = json.readTree(envoyer(kine, "/api/reeducation/programmes", fiche, 201));
+        long programme = dossier.get("id").asLong();
+        String base = "/api/reeducation/programmes/" + programme;
+        org.junit.jupiter.api.Assertions.assertEquals("Ibrahim Sangaré", dossier.get("therapeuteNom").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(20000, dossier.get("facturation").get("totalPrevu").asLong());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Bilan initial"));
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Prescription médicale non reçue"));
+
+        // Bilan initial : un seul par programme, au moins une mesure, bornes cliniques.
+        envoyer(kine, base + "/bilans", Map.of("type", "INITIAL"), 400);
+        envoyer(kine, base + "/bilans", Map.of("type", "INITIAL", "douleur", 11), 400);
+        envoyer(kine, base + "/bilans", Map.of("type", "INITIAL", "force", 6), 400);
+        dossier = json.readTree(envoyer(kine, base + "/bilans", Map.of("type", "INITIAL", "douleur", 7, "amplitude", 20, "force", 3,
+                "perimetreMarche", 50), 201));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("Bilan initial"));
+        envoyer(kine, base + "/bilans", Map.of("type", "INITIAL", "douleur", 6), 409);
+
+        // Série : 3 séances à 8 h à partir d'aujourd'hui, tous les jours ; le quota de 4 séances est respecté.
+        var tousLesJours = java.util.List.of("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
+        envoyer(kine, base + "/seances/serie", Map.of("jours", java.util.List.of(), "heure", "08:00"), 400);
+        envoyer(kine, base + "/seances/serie", Map.of("jours", tousLesJours, "heure", "08:00", "nombre", 5), 409);
+        dossier = json.readTree(envoyer(kine, base + "/seances/serie", Map.of("jours", tousLesJours, "heure", "08:00", "nombre", 3,
+                "aPartirDu", aujourdHui.toString()), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(3, dossier.get("compteurs").get("planifiees").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(aujourdHui.atTime(8, 0).toString(), dossier.get("seances").get(0).get("debut").asText().substring(0, 16));
+        long premiere = dossier.get("seances").get(0).get("id").asLong();
+        long deuxieme = dossier.get("seances").get(1).get("id").asLong();
+        // Même patient au même moment, puis le kiné déjà pris par un autre patient.
+        envoyer(kine, base + "/seances", Map.of("debut", aujourdHui.atTime(8, 30).toString()), 409);
+        var autreFiche = new java.util.HashMap<String, Object>(fiche);
+        autreFiche.put("patientId", autre.getId());
+        autreFiche.put("indication", "Lombalgie chronique");
+        long programmeAutre = json.readTree(envoyer(kine, "/api/reeducation/programmes", autreFiche, 201)).get("id").asLong();
+        String conflit = envoyer(kine, "/api/reeducation/programmes/" + programmeAutre + "/seances",
+                Map.of("debut", aujourdHui.atTime(8, 15).toString()), 409);
+        org.junit.jupiter.api.Assertions.assertTrue(conflit.contains("Seydou Coulibaly"));
+        envoyer(kine, "/api/reeducation/programmes/" + programmeAutre + "/seances", Map.of("debut", aujourdHui.atTime(8, 45).toString()), 201);
+        envoyer(kine, base + "/seances", Map.of("debut", aujourdHui.plusDays(5).atTime(10, 0).toString()), 201);
+        envoyer(kine, base + "/seances", Map.of("debut", aujourdHui.plusDays(6).atTime(10, 0).toString()), 409);
+
+        // Séance faite : techniques obligatoires, douleur notée, tarif figé ; une séance de demain ne peut pas être déjà faite.
+        envoyer(kine, "/api/reeducation/seances/" + premiere + "/realiser", Map.of("techniques", java.util.List.of()), 400);
+        envoyer(kine, "/api/reeducation/seances/" + deuxieme + "/realiser", Map.of("techniques", java.util.List.of("MASSAGE")), 409);
+        envoyer(kine, "/api/reeducation/seances/" + deuxieme + "/absence", Map.of(), 409);
+        dossier = json.readTree(envoyer(kine, "/api/reeducation/seances/" + premiere + "/realiser", Map.of("techniques",
+                java.util.List.of("MOBILISATION", "CRYOTHERAPIE"), "douleurAvant", 7, "douleurApres", 5,
+                "observations", "Œdème en baisse", "exercicesDomicile", "Alphabet avec le pied, 3 fois par jour"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("REALISEE", dossier.get("seances").get(0).get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(5000, dossier.get("facturation").get("du").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(5000, dossier.get("facturation").get("reste").asLong());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Reste à payer : 5 000 FCFA"));
+        envoyer(kine, "/api/reeducation/seances/" + premiere + "/realiser", Map.of("techniques", java.util.List.of("MASSAGE")), 409);
+
+        // Caisse : le kiné n'encaisse pas ; avance permise jusqu'au total prévu, référence idempotente, Mobile Money tracé.
+        String reference = java.util.UUID.randomUUID().toString();
+        envoyer(kine, base + "/paiements", Map.of("montant", 5000, "mode", "ESPECES", "reference", reference), 403);
+        envoyer(admin, base + "/paiements", Map.of("montant", 25000, "mode", "ESPECES", "reference", reference), 409);
+        envoyer(admin, base + "/paiements", Map.of("montant", 5000, "mode", "MOBILE_MONEY", "reference", reference), 400);
+        dossier = json.readTree(envoyer(admin, base + "/paiements", Map.of("montant", 10000, "mode", "ESPECES", "reference", reference), 200));
+        dossier = json.readTree(envoyer(admin, base + "/paiements", Map.of("montant", 10000, "mode", "ESPECES", "reference", reference), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(10000, dossier.get("facturation").get("encaisse").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(0, dossier.get("facturation").get("reste").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(5000, dossier.get("facturation").get("avance").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(10000, dossier.get("facturation").get("encaissable").asLong());
+        mvc.perform(get("/api/tableau-de-bord/caisse/total").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$").value(org.hamcrest.Matchers.greaterThanOrEqualTo(10000.0)));
+
+        // Annuler une séance faite : motif exigé ; ce qui a été payé reste en avance.
+        envoyer(kine, "/api/reeducation/seances/" + premiere + "/annuler", Map.of(), 400);
+        dossier = json.readTree(envoyer(kine, "/api/reeducation/seances/" + premiere + "/annuler", Map.of("motif", "Mauvais patient"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(0, dossier.get("facturation").get("du").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(10000, dossier.get("facturation").get("avance").asLong());
+
+        // Déplacer une séance planifiée, la noter absente seulement une fois passée.
+        dossier = json.readTree(envoyer(kine, "/api/reeducation/seances/" + deuxieme + "/deplacer",
+                Map.of("debut", aujourdHui.atTime(11, 0).toString()), 200));
+        envoyer(kine, "/api/reeducation/seances/" + deuxieme + "/absence", Map.of("motif", "Pas venu"), 200);
+
+        // Lecture : tableau, planning du jour, recherche, programmes du patient.
+        mvc.perform(get("/api/reeducation/tableau").header(HttpHeaders.AUTHORIZATION, kine)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.indicateurs.programmesEnCours").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)))
+                .andExpect(jsonPath("$.aujourdhui.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
+        mvc.perform(get("/api/reeducation/planning").param("jour", aujourdHui.toString()).param("therapeute", String.valueOf(kineId))
+                .header(HttpHeaders.AUTHORIZATION, kine)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].patient.nom").value("Seydou Coulibaly"));
+        mvc.perform(get("/api/reeducation/programmes").param("q", "lombalgie").header(HttpHeaders.AUTHORIZATION, kine))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.contenu[0].patient.nom").value("Mariam Keita"));
+        mvc.perform(get("/api/reeducation/patients/" + patient.getId() + "/programmes").header(HttpHeaders.AUTHORIZATION, kine))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+
+        // Modification : pas moins de séances que celles déjà planifiées ou faites.
+        var modif = new java.util.HashMap<String, Object>(fiche);
+        modif.put("seancesPrevues", 1);
+        mvc.perform(put(base).header(HttpHeaders.AUTHORIZATION, kine).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(modif))).andExpect(status().isConflict());
+        modif.put("seancesPrevues", 10);
+        modif.put("prescriptionRecue", true);
+        mvc.perform(put(base).header(HttpHeaders.AUTHORIZATION, kine).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(modif))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.compteurs.prevues").value(10)).andExpect(jsonPath("$.prescriptionRecue").value(true));
+
+        // Clôture : abandon sans motif refusé ; fin du programme, les séances à venir sont annulées.
+        envoyer(kine, base + "/statut", Map.of("statut", "ABANDONNE"), 400);
+        dossier = json.readTree(envoyer(kine, base + "/statut", Map.of("statut", "TERMINE", "conclusion", "Reprise de la marche sans douleur"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(0, dossier.get("compteurs").get("planifiees").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(aujourdHui.toString(), dossier.get("dateFin").asText());
+        envoyer(kine, base + "/seances", Map.of("debut", aujourdHui.plusDays(9).atTime(10, 0).toString()), 409);
+
+        // Forfait : montant exigé, dû en entier dès l'ouverture.
+        var forfait = new java.util.HashMap<String, Object>(fiche);
+        forfait.put("facturation", "FORFAIT");
+        envoyer(admin, "/api/reeducation/programmes", forfait, 400);
+        forfait.put("montantForfait", 50000);
+        dossier = json.readTree(envoyer(admin, "/api/reeducation/programmes", forfait, 201));
+        org.junit.jupiter.api.Assertions.assertEquals(50000, dossier.get("facturation").get("du").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals(50000, dossier.get("facturation").get("encaissable").asLong());
+    }
+
+    @Test
     void laboratoireCatalogueNormesCalculsEtCompteRendu() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         var catalogue = json.readTree(mvc.perform(get("/api/laboratoire/catalogue").header(HttpHeaders.AUTHORIZATION, admin))

@@ -41,7 +41,8 @@ public class CompteurUsage implements HibernatePropertiesCustomizer {
         Map.entry(Gestion.Clinique.Samake.Assurance.PriseEnCharge.class, ModuleStructure.ASSURANCES),
         Map.entry(Gestion.Clinique.Samake.Soins.Administration.class, ModuleStructure.SOINS),
         Map.entry(Gestion.Clinique.Samake.Maternite.ConsultationPrenatale.class, ModuleStructure.MATERNITE),
-        Map.entry(Gestion.Clinique.Samake.Maternite.Accouchement.class, ModuleStructure.MATERNITE));
+        Map.entry(Gestion.Clinique.Samake.Maternite.Accouchement.class, ModuleStructure.MATERNITE),
+        Map.entry(Gestion.Clinique.Samake.Reeducation.ProgrammeReeducation.class, ModuleStructure.REEDUCATION));
 
     private static final String INSERTION =
         "insert into consommation_usage (structure_id, module_structure, reference, jour, enregistre_le) values (?, ?, ?, ?, ?)";

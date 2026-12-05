@@ -192,6 +192,17 @@ public class Security {
                 "/api/maternite/grossesses/{id}/accouchement", "/api/maternite/grossesses/{id}/suites");
         allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}");
         allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler");
+        allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",
+                "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/{id}",
+                "/api/reeducation/patients/{id}/programmes");
+        allow(requests, REEDUCATION_CREATE, HttpMethod.POST, "/api/reeducation/programmes", "/api/reeducation/programmes/{id}/bilans",
+                "/api/reeducation/programmes/{id}/seances", "/api/reeducation/programmes/{id}/seances/serie",
+                "/api/reeducation/seances/{id}/realiser", "/api/reeducation/seances/{id}/absence", "/api/reeducation/seances/{id}/annuler",
+                "/api/reeducation/seances/{id}/deplacer");
+        allow(requests, REEDUCATION_UPDATE, HttpMethod.PUT, "/api/reeducation/programmes/{id}");
+        allow(requests, REEDUCATION_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/statut");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements/{reglement}/annuler");
         requests.anyRequest().denyAll();
     }
 

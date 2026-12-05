@@ -8,6 +8,7 @@ import Gestion.Clinique.Samake.Repository.PaiementRepository;
 import Gestion.Clinique.Samake.Repository.ReglementFactureRepository;
 import Gestion.Clinique.Samake.Repository.ReglementPharmacieRepository;
 import Gestion.Clinique.Samake.Hospitalisation.ReglementSejourRepository;
+import Gestion.Clinique.Samake.Reeducation.ReglementReeducationRepository;
 import Gestion.Clinique.Samake.Assurance.RecouvrementRepository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,10 +36,13 @@ public class TableauDeBordController {
     private final ReglementPharmacieRepository pharmacie;
     private final ReglementSejourRepository hospitalisation;
     private final RecouvrementRepository organismes;
+    private final ReglementReeducationRepository reeducation;
 
     public TableauDeBordController(AnalyseRepository analyses, PaiementRepository paiements,
                                    ReglementFactureRepository reglements, ReglementPharmacieRepository pharmacie,
-                                   ReglementSejourRepository hospitalisation, RecouvrementRepository organismes) {
+                                   ReglementSejourRepository hospitalisation, RecouvrementRepository organismes,
+                                   ReglementReeducationRepository reeducation) {
+        this.reeducation = reeducation;
         this.organismes = organismes;
         this.pharmacie = pharmacie;
         this.hospitalisation = hospitalisation;
@@ -81,6 +85,9 @@ public class TableauDeBordController {
         organismes.findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(debut, fin)
                 .forEach(p -> totaux.merge(p.getDatePaiement().atZone(BAMAKO).toLocalDate(),
                         (double) p.getMontant(), Double::sum));
+        reeducation.findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(debut, fin)
+                .forEach(p -> totaux.merge(p.getDatePaiement().atZone(BAMAKO).toLocalDate(),
+                        (double) p.getMontant(), Double::sum));
         return totaux.entrySet().stream().map(jour -> new JourCaisse(jour.getKey(), jour.getValue())).toList();
     }
 
@@ -89,7 +96,7 @@ public class TableauDeBordController {
     @GetMapping("/caisse/total")
     public double totalCaisse() {
         return paiements.totalHistorique() + reglements.totalEncaissements() + pharmacie.totalEncaissements()
-                + hospitalisation.totalEncaissements() + organismes.totalEncaissements();
+                + hospitalisation.totalEncaissements() + organismes.totalEncaissements() + reeducation.totalEncaissements();
     }
 
     public record JourCaisse(LocalDate date, double montant) {}

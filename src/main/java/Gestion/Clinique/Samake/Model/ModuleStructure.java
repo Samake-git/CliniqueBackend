@@ -10,7 +10,9 @@ public enum ModuleStructure {
     ASSURANCES("Assurances et tiers payant", "Organismes, conventions, prises en charge et bordereaux", "prise en charge",
             "prises en charge"),
     SOINS("Soins infirmiers", "Plan de soins, administrations, constantes et transmissions", "administration", "administrations"),
-    MATERNITE("Maternité", "Suivi prénatal, accouchements, nouveau-nés et suites de couches", "acte de maternité", "actes de maternité");
+    MATERNITE("Maternité", "Suivi prénatal, accouchements, nouveau-nés et suites de couches", "acte de maternité", "actes de maternité"),
+    REEDUCATION("Rééducation et kinésithérapie", "Programmes de rééducation, planning des séances, bilans et forfaits", "programme de rééducation",
+            "programmes de rééducation");
 
     private final String libelle;
     private final String description;
@@ -41,6 +43,7 @@ public enum ModuleStructure {
             case "ASSURANCES" -> ASSURANCES;
             case "SOINS" -> SOINS;
             case "MATERNITE" -> MATERNITE;
+            case "REEDUCATION" -> REEDUCATION;
             default -> null;
         };
     }

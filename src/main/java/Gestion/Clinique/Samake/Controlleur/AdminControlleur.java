@@ -40,7 +40,7 @@ import java.util.Set;
 @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
 public class AdminControlleur {
 
-    private static final Set<String> ROLES_SYSTEME = Set.of("ADMIN", "PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME");
+    private static final Set<String> ROLES_SYSTEME = Set.of("ADMIN", "PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE");
 
     @Autowired
     private DepartementRepository departementRepository;
