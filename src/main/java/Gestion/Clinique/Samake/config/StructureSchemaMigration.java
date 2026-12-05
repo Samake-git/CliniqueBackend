@@ -58,6 +58,7 @@ public class StructureSchemaMigration {
             }
             supprimerUniciteGlobaleDesLots(connection);
             ouvrirListesDeModules(connection);
+            ouvrirListe(connection, List.of("CEPHALIQUE", "TRANSVERSE"), Arrays.stream(Gestion.Clinique.Samake.Maternite.ConsultationPrenatale.Presentation.values()).map(Enum::name).toList());
         }
         return new MigrationState(initializeLegacyModules);
     }
@@ -97,6 +98,14 @@ public class StructureSchemaMigration {
      * (Hospitalisation) y manque, pour que les tables existantes acceptent les nouveaux modules.
      */
     static void ouvrirListesDeModules(Connection connection) throws SQLException {
+        ouvrirListe(connection, List.of("RENDEZ_VOUS", "PHARMACIE"), Arrays.stream(ModuleStructure.values()).map(Enum::name).toList());
+    }
+
+    /**
+     * Retire les listes figées (CHECK ou ENUM) des colonnes qui contiennent tous les marqueurs mais pas toutes les valeurs actuelles
+     * de l'énumération Java, pour qu'une valeur ajoutée depuis soit acceptée par les tables existantes.
+     */
+    static void ouvrirListe(Connection connection, List<String> marqueurs, List<String> valeurs) throws SQLException {
         String produit = connection.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT);
         boolean mariadb = produit.contains("mariadb");
         boolean mysql = mariadb || produit.contains("mysql");
@@ -111,8 +120,7 @@ public class StructureSchemaMigration {
             while (lignes.next()) {
                 String clause = lignes.getString(4);
                 if (schema != null && !schema.equalsIgnoreCase(lignes.getString(1))) continue;
-                if (clause == null || !clause.contains("RENDEZ_VOUS") || !clause.contains("PHARMACIE")
-                        || Arrays.stream(ModuleStructure.values()).allMatch(m -> clause.contains(m.name()))) continue;
+                if (clause == null || !marqueurs.stream().allMatch(clause::contains) || valeurs.stream().allMatch(clause::contains)) continue;
                 contraintes.add(new String[]{lignes.getString(2), lignes.getString(3)});
             }
         } catch (SQLException ignoree) {
@@ -130,12 +138,11 @@ public class StructureSchemaMigration {
         List<String[]> colonnes = new ArrayList<>();
         String enumerees = """
                 SELECT table_name, column_name, is_nullable, column_type FROM information_schema.columns
-                WHERE table_schema = DATABASE() AND data_type = 'enum' AND column_type LIKE '%RENDEZ_VOUS%'
-                  AND column_type LIKE '%PHARMACIE%'""";
+                WHERE table_schema = DATABASE() AND data_type = 'enum'""";
         try (Statement statement = connection.createStatement(); ResultSet lignes = statement.executeQuery(enumerees)) {
             while (lignes.next()) {
                 String type = lignes.getString(4);
-                if (Arrays.stream(ModuleStructure.values()).allMatch(m -> type.contains(m.name()))) continue;
+                if (type == null || !marqueurs.stream().allMatch(type::contains) || valeurs.stream().allMatch(type::contains)) continue;
                 colonnes.add(new String[]{lignes.getString(1), lignes.getString(2), lignes.getString(3)});
             }
         }

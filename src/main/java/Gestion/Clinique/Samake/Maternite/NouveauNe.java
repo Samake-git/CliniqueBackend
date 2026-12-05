@@ -7,7 +7,10 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** Enfant né d'un accouchement : état à la naissance, mensurations, Apgar et soins immédiats. */
+/**
+ * Enfant né d'un accouchement : état à la naissance, mensurations, Apgar, soins essentiels du nouveau-né recommandés par l'OMS
+ * (séchage, peau à peau, mise au sein, soins du cordon et des yeux, vitamine K), vaccins de naissance et prophylaxie PTME.
+ */
 @Entity
 @Table(name = "nouveau_ne")
 @Getter
@@ -32,6 +35,7 @@ public class NouveauNe extends StructureEntity {
     private Integer poids;
     private Double taille;
     private Double perimetreCranien;
+    private Double temperature;
     private Integer apgar1;
     private Integer apgar5;
     private Integer apgar10;
@@ -39,6 +43,17 @@ public class NouveauNe extends StructureEntity {
     private boolean allaitementPrecoce;
     private boolean vitamineK;
     private boolean vaccinsNaissance;
+    private Boolean sechage;
+    private Boolean peauAPeau;
+    private Boolean soinsCordon;
+    private Boolean soinsYeux;
+    private Boolean bcg;
+    private Boolean polio0;
+    private Boolean hepatiteB0;
+    private Boolean prophylaxieArv;
+    private Boolean refere;
+    @Column(length = 300)
+    private String malformation;
     @Column(length = 500)
     private String observations;
     @ManyToOne(fetch = FetchType.LAZY)
@@ -48,6 +63,11 @@ public class NouveauNe extends StructureEntity {
     NouveauNe(Accouchement accouchement, int rang, Sexe sexe, Issue issue) {
         this.accouchement = accouchement;
         this.rang = rang;
+        this.sexe = sexe;
+        this.issue = issue;
+    }
+
+    void etat(Sexe sexe, Issue issue) {
         this.sexe = sexe;
         this.issue = issue;
     }
@@ -69,10 +89,29 @@ public class NouveauNe extends StructureEntity {
         this.observations = observations;
     }
 
+    void soinsEssentiels(Double temperature, Boolean sechage, Boolean peauAPeau, Boolean soinsCordon, Boolean soinsYeux, Boolean bcg,
+                         Boolean polio0, Boolean hepatiteB0, Boolean prophylaxieArv, Boolean refere, String malformation) {
+        this.temperature = temperature;
+        this.sechage = sechage;
+        this.peauAPeau = peauAPeau;
+        this.soinsCordon = soinsCordon;
+        this.soinsYeux = soinsYeux;
+        this.bcg = bcg;
+        this.polio0 = polio0;
+        this.hepatiteB0 = hepatiteB0;
+        this.prophylaxieArv = prophylaxieArv;
+        this.refere = refere;
+        this.malformation = malformation;
+        if (bcg != null || polio0 != null) this.vaccinsNaissance = Boolean.TRUE.equals(bcg) && Boolean.TRUE.equals(polio0);
+    }
+
     void rattacher(Patient patient) { this.patient = patient; }
 
     public boolean vivant() { return issue == Issue.VIVANT; }
 
     /** Petit poids de naissance : moins de 2 500 g. */
     public boolean petitPoids() { return poids != null && poids < 2500; }
+
+    /** Hypothermie du nouveau-né : moins de 36,5 °C. */
+    public boolean hypothermie() { return temperature != null && temperature < 36.5; }
 }

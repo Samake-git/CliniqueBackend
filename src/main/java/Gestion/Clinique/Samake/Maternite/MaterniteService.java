@@ -3,18 +3,25 @@ package Gestion.Clinique.Samake.Maternite;
 import Gestion.Clinique.Samake.Dossier.DossierPatientService;
 import Gestion.Clinique.Samake.Hospitalisation.Sejour;
 import Gestion.Clinique.Samake.Hospitalisation.SejourRepository;
-import Gestion.Clinique.Samake.Maternite.Accouchement.Delivrance;
-import Gestion.Clinique.Samake.Maternite.Accouchement.EtatMere;
-import Gestion.Clinique.Samake.Maternite.Accouchement.Mode;
-import Gestion.Clinique.Samake.Maternite.Accouchement.Perinee;
+import Gestion.Clinique.Samake.Maternite.Accouchement.*;
 import Gestion.Clinique.Samake.Maternite.ConsultationPostnatale.Allaitement;
+import Gestion.Clinique.Samake.Maternite.ConsultationPostnatale.Cicatrice;
+import Gestion.Clinique.Samake.Maternite.ConsultationPostnatale.Cordon;
 import Gestion.Clinique.Samake.Maternite.ConsultationPostnatale.Lochies;
+import Gestion.Clinique.Samake.Maternite.ConsultationPostnatale.Seins;
 import Gestion.Clinique.Samake.Maternite.ConsultationPrenatale.Presentation;
 import Gestion.Clinique.Samake.Maternite.ConsultationPrenatale.Proteinurie;
+import Gestion.Clinique.Samake.Maternite.ExamenPrenatal.Interpretation;
 import Gestion.Clinique.Samake.Maternite.Grossesse.Risque;
 import Gestion.Clinique.Samake.Maternite.Grossesse.Statut;
 import Gestion.Clinique.Samake.Maternite.NouveauNe.Issue;
 import Gestion.Clinique.Samake.Maternite.NouveauNe.Sexe;
+import Gestion.Clinique.Samake.Maternite.Obstetrique.Antecedent;
+import Gestion.Clinique.Samake.Maternite.Obstetrique.Complication;
+import Gestion.Clinique.Samake.Maternite.Obstetrique.Conseil;
+import Gestion.Clinique.Samake.Maternite.Obstetrique.Plainte;
+import Gestion.Clinique.Samake.Maternite.SurveillancePostPartum.Globe;
+import Gestion.Clinique.Samake.Maternite.SurveillancePostPartum.Saignement;
 import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.Model.RoleType;
 import Gestion.Clinique.Samake.Model.StatusCompte;
@@ -36,17 +43,18 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static Gestion.Clinique.Samake.Maternite.AlertesMaternite.SEMAINE;
 import static Gestion.Clinique.Samake.Maternite.Saisie.*;
 
 /**
- * Maternité : suivi des grossesses (consultations prénatales), accouchement et nouveau-nés, suites de couches.
- * Les alertes sont calculées à chaque lecture à partir des dernières données saisies.
+ * Maternité : suivi des grossesses (CPN, bilans prénatals, PTME), accouchement et nouveau-nés, suites de couches des six
+ * premières heures, consultations postnatales (CPoN) et planification familiale. Tout ce qui est saisi reste modifiable.
+ * Les alertes sont calculées à chaque lecture à partir des dernières données.
  */
 @Service
 @Transactional(readOnly = true)
 public class MaterniteService {
     static final ZoneId ZONE = ZoneId.of("Africa/Bamako");
-    private static final int SEMAINE = 7;
     private static final SecureRandom HASARD = new SecureRandom();
 
     private final GrossesseRepository grossesses;
@@ -54,6 +62,10 @@ public class MaterniteService {
     private final AccouchementRepository accouchements;
     private final NouveauNeRepository nouveauNes;
     private final ConsultationPostnataleRepository postnatales;
+    private final ExamenPrenatalRepository examens;
+    private final SuiviPtmeRepository ptmes;
+    private final SurveillancePostPartumRepository surveillances;
+    private final ConsultationPfRepository pfs;
     private final PatientRepository patients;
     private final SejourRepository sejours;
     private final RoleRepository roles;
@@ -61,13 +73,19 @@ public class MaterniteService {
     private final DossierPatientService dossiers;
 
     public MaterniteService(GrossesseRepository grossesses, ConsultationPrenataleRepository prenatales, AccouchementRepository accouchements,
-                            NouveauNeRepository nouveauNes, ConsultationPostnataleRepository postnatales, PatientRepository patients,
-                            SejourRepository sejours, RoleRepository roles, PasswordEncoder encodeur, DossierPatientService dossiers) {
+                            NouveauNeRepository nouveauNes, ConsultationPostnataleRepository postnatales, ExamenPrenatalRepository examens,
+                            SuiviPtmeRepository ptmes, SurveillancePostPartumRepository surveillances, ConsultationPfRepository pfs,
+                            PatientRepository patients, SejourRepository sejours, RoleRepository roles, PasswordEncoder encodeur,
+                            DossierPatientService dossiers) {
         this.grossesses = grossesses;
         this.prenatales = prenatales;
         this.accouchements = accouchements;
         this.nouveauNes = nouveauNes;
         this.postnatales = postnatales;
+        this.examens = examens;
+        this.ptmes = ptmes;
+        this.surveillances = surveillances;
+        this.pfs = pfs;
         this.patients = patients;
         this.sejours = sejours;
         this.roles = roles;
@@ -77,7 +95,24 @@ public class MaterniteService {
 
     // ---------------------------------------------------------------- Lecture
 
-    /** Tableau de la maternité : grossesses en cours, issues récentes et chiffres du mois. */
+    /** Listes de choix de la maternité, avec leurs libellés. */
+    public Referentiels referentiels() {
+        return new Referentiels(
+                Arrays.stream(Risque.values()).map(r -> new Choix(r.name(), r.libelle, null)).toList(),
+                Arrays.stream(Antecedent.values()).map(a -> new Choix(a.name(), a.libelle, a.famille.libelle)).toList(),
+                Arrays.stream(Plainte.values()).map(p -> new Choix(p.name(), p.libelle, p.danger ? "DANGER" : null)).toList(),
+                Arrays.stream(Conseil.values()).map(c -> new Choix(c.name(), c.libelle, null)).toList(),
+                Arrays.stream(Presentation.values()).map(p -> new Choix(p.name(), p.libelle,
+                        p.siege() ? "Siège" : p.name().startsWith("CEPHALIQUE") ? "Céphalique" : "Autre")).toList(),
+                Arrays.stream(Complication.values()).map(c -> new Choix(c.name(), c.libelle, null)).toList(),
+                Arrays.stream(ExamenPrenatal.Code.values()).map(c -> new ChoixBilan(c.name(), c.libelle, c.moment, c.essentiel)).toList(),
+                Arrays.stream(ConsultationPf.Methode.values()).map(m -> new ChoixMethode(m.name(), m.libelle, m.jours, m.annees, m.parUnite)).toList(),
+                Arrays.stream(ConsultationPf.Type.values()).map(t -> new Choix(t.name(), t.libelle, null)).toList(),
+                Arrays.stream(SuiviPtme.StatutVih.values()).map(s -> new Choix(s.name(), s.libelle, null)).toList(),
+                Arrays.stream(AlertesMaternite.CALENDRIER_OMS).boxed().toList());
+    }
+
+    /** Tableau de la maternité : grossesses en cours, issues récentes, rendez-vous PF et chiffres du mois. */
     public Tableau tableau() {
         LocalDate aujourdHui = LocalDate.now(ZONE);
         List<Grossesse> enCours = grossesses.enCours(PageRequest.of(0, 1000));
@@ -87,30 +122,56 @@ public class MaterniteService {
         terminees.forEach(g -> ids.add(g.getId()));
         Map<Long, List<ConsultationPrenatale>> cpn = ids.isEmpty() ? Map.of() : prenatales.desGrossesses(ids).stream()
                 .collect(Collectors.groupingBy(c -> c.getGrossesse().getId()));
+        Map<Long, List<ExamenPrenatal>> bilans = ids.isEmpty() ? Map.of() : examens.findByGrossesse_IdIn(ids).stream()
+                .sorted(Comparator.comparing(ExamenPrenatal::getFaitLe).thenComparing(ExamenPrenatal::getId))
+                .collect(Collectors.groupingBy(e -> e.getGrossesse().getId()));
+        Map<Long, SuiviPtme> suivis = ids.isEmpty() ? Map.of() : ptmes.findByGrossesse_IdIn(ids).stream()
+                .collect(Collectors.toMap(s -> s.getGrossesse().getId(), Function.identity()));
         Map<Long, Accouchement> parGrossesse = ids.isEmpty() ? Map.of() : accouchements.findByGrossesse_IdIn(ids).stream()
                 .collect(Collectors.toMap(a -> a.getGrossesse().getId(), Function.identity()));
         Map<Long, List<NouveauNe>> enfants = parGrossesse.isEmpty() ? Map.of() : nouveauNes.findByAccouchement_IdIn(
                         parGrossesse.values().stream().map(Accouchement::getId).toList()).stream()
                 .collect(Collectors.groupingBy(n -> n.getAccouchement().getId()));
 
-        List<Resume> resumesEnCours = enCours.stream()
-                .map(g -> resume(g, cpn.getOrDefault(g.getId(), List.of()), null, List.of(), aujourdHui)).toList();
+        List<Resume> resumesEnCours = enCours.stream().map(g -> resume(g, cpn.getOrDefault(g.getId(), List.of()),
+                bilans.getOrDefault(g.getId(), List.of()), suivis.get(g.getId()), null, List.of(), aujourdHui)).toList();
         List<Resume> resumesTerminees = terminees.stream().map(g -> {
             Accouchement a = parGrossesse.get(g.getId());
-            return resume(g, cpn.getOrDefault(g.getId(), List.of()), a, a == null ? List.of() : enfants.getOrDefault(a.getId(), List.of()), aujourdHui);
+            return resume(g, cpn.getOrDefault(g.getId(), List.of()), bilans.getOrDefault(g.getId(), List.of()), suivis.get(g.getId()), a,
+                    a == null ? List.of() : enfants.getOrDefault(a.getId(), List.of()), aujourdHui);
         }).toList();
 
         LocalDate debutMois = aujourdHui.withDayOfMonth(1);
         List<Accouchement> duMois = accouchements.entre(debutMois.atStartOfDay(ZONE).toInstant(), aujourdHui.plusDays(1).atStartOfDay(ZONE).toInstant());
         List<NouveauNe> naissances = duMois.isEmpty() ? List.of()
                 : nouveauNes.findByAccouchement_IdIn(duMois.stream().map(Accouchement::getId).toList());
+        List<RendezVousPf> pf = rendezVousPf(aujourdHui);
         Indicateurs indicateurs = new Indicateurs(enCours.size(),
                 (int) resumesEnCours.stream().filter(r -> !r.termePrevu().isAfter(aujourdHui.plusDays(14))).count(),
                 (int) resumesEnCours.stream().filter(r -> r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)).count(),
                 (int) resumesEnCours.stream().filter(r -> aujourdHui.equals(r.prochainRendezVous())).count(),
                 duMois.size(), (int) naissances.stream().filter(NouveauNe::vivant).count(),
-                (int) duMois.stream().filter(a -> a.getMode() == Mode.CESARIENNE).count());
-        return new Tableau(aujourdHui, indicateurs, resumesEnCours, resumesTerminees);
+                (int) duMois.stream().filter(a -> a.getMode() == Mode.CESARIENNE).count(),
+                (int) pfs.depuis(debutMois), (int) pf.stream().filter(r -> r.prochainRendezVous().isBefore(aujourdHui)).count());
+        return new Tableau(aujourdHui, indicateurs, resumesEnCours, resumesTerminees, pf);
+    }
+
+    /** Dernière consultation PF de chaque cliente, quand son rendez-vous est dépassé ou dans les sept jours. */
+    private List<RendezVousPf> rendezVousPf(LocalDate aujourdHui) {
+        List<ConsultationPf> proches = pfs.rendezVousJusqua(aujourdHui.plusDays(7), PageRequest.of(0, 500));
+        if (proches.isEmpty()) return List.of();
+        Map<Long, ConsultationPf> dernieres = new HashMap<>();
+        for (ConsultationPf c : pfs.desPatientes(proches.stream().map(c -> c.getPatient().getId()).collect(Collectors.toSet()))) {
+            dernieres.put(c.getPatient().getId(), c);
+        }
+        return dernieres.values().stream()
+                .filter(c -> c.getProchainRendezVous() != null && !c.getProchainRendezVous().isAfter(aujourdHui.plusDays(7))
+                        && c.getType() != ConsultationPf.Type.ARRET && c.getProchainRendezVous().isAfter(aujourdHui.minusDays(180)))
+                .sorted(Comparator.comparing(ConsultationPf::getProchainRendezVous))
+                .map(c -> new RendezVousPf(c.getPatient().getId(), nom(c.getPatient()), c.getPatient().getNumeroDossier(),
+                        c.getPatient().getPhone(), c.getMethode(), c.getMethode().libelle, c.getFaiteLe(), c.getProchainRendezVous(),
+                        (int) ChronoUnit.DAYS.between(c.getProchainRendezVous(), aujourdHui)))
+                .toList();
     }
 
     public Dossier dossier(Long id) {
@@ -121,7 +182,8 @@ public class MaterniteService {
         LocalDate aujourdHui = LocalDate.now(ZONE);
         return grossesses.dePatiente(patientId).stream().map(g -> {
             Accouchement a = accouchements.findByGrossesse_Id(g.getId()).orElse(null);
-            return resume(g, actives(prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(g.getId())), a,
+            return resume(g, actives(prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(g.getId())),
+                    examens.findByGrossesse_IdOrderByFaitLeAscIdAsc(g.getId()), ptmes.findByGrossesse_Id(g.getId()).orElse(null), a,
                     a == null ? List.of() : nouveauNes.findByAccouchement_IdOrderByRangAsc(a.getId()), aujourdHui);
         }).toList();
     }
@@ -131,8 +193,7 @@ public class MaterniteService {
     @Transactional
     public Dossier ouvrir(FicheGrossesse fiche, Utilisateur auteur) {
         if (fiche.patientId() == null) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez la patiente.");
-        Patient patient = patients.findById(fiche.patientId()).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Patiente introuvable."));
-        if (patient.getSexe() != null && java.util.Set.of("HOMME", "M", "MASCULIN").contains(patient.getSexe().trim().toUpperCase(java.util.Locale.ROOT))) throw erreur(HttpStatus.BAD_REQUEST, "Ce dossier est celui d’un homme.");
+        Patient patient = patiente(fiche.patientId());
         if (grossesses.existsByPatient_IdAndStatut(patient.getId(), Statut.EN_COURS)) {
             throw erreur(HttpStatus.CONFLICT, "Cette patiente a déjà une grossesse en cours : ouvrez-la depuis la liste.");
         }
@@ -141,11 +202,25 @@ public class MaterniteService {
         return vue(grossesses.saveAndFlush(grossesse));
     }
 
+    /** Toutes les informations de la grossesse restent modifiables, y compris après l'accouchement. */
     @Transactional
     public Dossier modifier(Long id, FicheGrossesse fiche) {
-        Grossesse grossesse = enCours(id);
+        Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
         renseigner(grossesse, fiche);
-        return vue(grossesses.saveAndFlush(grossesse));
+        List<ConsultationPrenatale> cpn = prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(id);
+        for (ConsultationPrenatale c : cpn) {
+            if (c.getFaiteLe().isBefore(grossesse.debut())) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Avec cette datation, la CPN du " + c.getFaiteLe() + " précéderait le début de la grossesse.");
+            }
+            c.redater();
+        }
+        accouchements.findByGrossesse_Id(id).ifPresent(a -> {
+            int age = grossesse.ageGestationnel(LocalDate.ofInstant(a.getSurvenuLe(), ZONE));
+            if (age < 22 * SEMAINE || age > 45 * SEMAINE) throw erreur(HttpStatus.BAD_REQUEST, "Cette datation donnerait un accouchement à " + AlertesMaternite.sa(age) + ".");
+            a.dater(a.getSurvenuLe(), age, a.getMode(), a.getEtatMere());
+        });
+        grossesses.flush();
+        return vue(grossesse);
     }
 
     @Transactional
@@ -160,14 +235,15 @@ public class MaterniteService {
     }
 
     private static void renseigner(Grossesse grossesse, FicheGrossesse fiche) {
-        LocalDate aujourdHui = LocalDate.now(ZONE);
+        LocalDate reference = grossesse.enCours() || grossesse.getFinLe() == null ? LocalDate.now(ZONE) : grossesse.getFinLe();
         LocalDate ddr = fiche.ddr();
-        if (ddr != null && (ddr.isAfter(aujourdHui) || ddr.isBefore(aujourdHui.minusWeeks(45)))) {
-            throw erreur(HttpStatus.BAD_REQUEST, "La date des dernières règles doit dater de moins de 45 semaines.");
+        if (ddr != null && (ddr.isAfter(reference) || ddr.isBefore(reference.minusWeeks(45)))) {
+            throw erreur(HttpStatus.BAD_REQUEST, grossesse.enCours() ? "La date des dernières règles doit dater de moins de 45 semaines."
+                    : "La date des dernières règles doit précéder la fin de la grossesse de moins de 45 semaines.");
         }
         LocalDate terme = fiche.termePrevu() != null ? fiche.termePrevu() : ddr == null ? null : ddr.plusDays(Grossesse.DUREE_JOURS);
         if (terme == null) throw erreur(HttpStatus.BAD_REQUEST, "Indiquez la date des dernières règles ou le terme prévu à l’échographie.");
-        if (terme.isBefore(aujourdHui.minusWeeks(5)) || terme.isAfter(aujourdHui.plusWeeks(42))) {
+        if (terme.isBefore(reference.minusWeeks(5)) || terme.isAfter(reference.plusWeeks(42))) {
             throw erreur(HttpStatus.BAD_REQUEST, "Le terme prévu doit se situer entre 5 semaines passées et 42 semaines à venir.");
         }
         int gestite = entierRequis(fiche.gestite(), 1, 25, "La gestité (nombre de grossesses, celle-ci comprise) va de 1 à 25.");
@@ -179,11 +255,48 @@ public class MaterniteService {
             throw erreur(HttpStatus.BAD_REQUEST, "Parité et avortements dépassent les grossesses antérieures (gestité − 1).");
         }
         if (cesariennes > parite) throw erreur(HttpStatus.BAD_REQUEST, "Il ne peut y avoir plus de césariennes que d’accouchements.");
+        LocalDate debut = ddr != null ? ddr : terme.minusDays(Grossesse.DUREE_JOURS);
+        LocalDate dernier = fiche.dernierAccouchement();
+        if (dernier != null) {
+            if (parite == 0) throw erreur(HttpStatus.BAD_REQUEST, "Un dernier accouchement est indiqué : la parité doit être d’au moins 1.");
+            if (!dernier.isBefore(debut) || dernier.isBefore(debut.minusYears(40))) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Le dernier accouchement doit précéder le début de cette grossesse.");
+            }
+        }
+        Integer vat = entier(fiche.vatAnterieures(), 0, 5, "Les doses de VAT reçues avant la grossesse vont de 0 à 5.");
+        Integer taille = entier(fiche.tailleMere(), 120, 200, "La taille de la mère va de 120 à 200 cm.");
+        Set<Antecedent> coches = EnumSet.noneOf(Antecedent.class);
+        if (fiche.antecedentsCoches() != null) fiche.antecedentsCoches().stream().filter(Objects::nonNull).forEach(coches::add);
+        if (cesariennes > 0) coches.add(Antecedent.CESARIENNE);
+        if (avortements > 0) coches.add(Antecedent.AVORTEMENT);
         Set<Risque> risques = EnumSet.noneOf(Risque.class);
         if (fiche.risques() != null) fiche.risques().stream().filter(Objects::nonNull).forEach(risques::add);
-        if (cesariennes > 0) risques.add(Risque.UTERUS_CICATRICIEL);
+        risques.addAll(risquesDe(coches));
         if (parite >= 5) risques.add(Risque.GRANDE_MULTIPARE);
+        if (taille != null && taille < 150) risques.add(Risque.PETITE_TAILLE);
+        if (dernier != null && ChronoUnit.MONTHS.between(dernier, debut) < 24) risques.add(Risque.IIG_COURT);
         grossesse.renseigner(ddr, terme, gestite, parite, vivants, avortements, cesariennes, risques, optionnel(fiche.antecedents(), 1000));
+        grossesse.completer(coches, dernier, vat, taille);
+    }
+
+    /** Facteurs de risque qui découlent des antécédents cochés. */
+    static Set<Risque> risquesDe(Set<Antecedent> coches) {
+        Set<Risque> risques = EnumSet.noneOf(Risque.class);
+        for (Antecedent a : coches) {
+            switch (a) {
+                case HTA, PRE_ECLAMPSIE -> risques.add(Risque.HTA);
+                case DIABETE -> risques.add(Risque.DIABETE);
+                case DREPANOCYTOSE -> risques.add(Risque.DREPANOCYTOSE);
+                case ASTHME -> risques.add(Risque.ASTHME);
+                case CARDIOPATHIE -> risques.add(Risque.CARDIOPATHIE);
+                case VIH -> risques.add(Risque.VIH);
+                case CESARIENNE, MYOMECTOMIE -> risques.add(Risque.UTERUS_CICATRICIEL);
+                case MORT_NE, DECES_NEONATAL -> risques.add(Risque.ANTECEDENT_MORT_NE);
+                case HEMORRAGIE -> risques.add(Risque.ANTECEDENT_HEMORRAGIE);
+                default -> { }
+            }
+        }
+        return risques;
     }
 
     // ---------------------------------------------------------------- Consultations prénatales
@@ -191,10 +304,39 @@ public class MaterniteService {
     @Transactional
     public Dossier consultationPrenatale(Long id, FicheCpn fiche, Utilisateur auteur) {
         Grossesse grossesse = enCours(id);
+        LocalDate jour = fiche.faiteLe() == null ? LocalDate.now(ZONE) : fiche.faiteLe();
+        List<ConsultationPrenatale> autres = actives(prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(id));
+        ConsultationPrenatale cpn = new ConsultationPrenatale(grossesse, autres.size() + 1, jour, auteur.getId(), nom(auteur));
+        appliquer(cpn, grossesse, fiche, jour, autres);
+        prenatales.saveAndFlush(cpn);
+        numeroter(id);
+        return vue(grossesse);
+    }
+
+    /** Modifie une CPN : date, plaintes, examen, préventions, conseils. Les règles TPI et VAT sont revérifiées. */
+    @Transactional
+    public Dossier modifierConsultation(Long cpnId, FicheCpn fiche) {
+        ConsultationPrenatale cpn = prenatales.findById(cpnId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
+        if (cpn.annulee()) throw erreur(HttpStatus.CONFLICT, "Cette consultation est annulée.");
+        Grossesse grossesse = grossesses.verrouiller(cpn.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        LocalDate jour = fiche.faiteLe() == null ? cpn.getFaiteLe() : fiche.faiteLe();
+        List<ConsultationPrenatale> autres = actives(prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(grossesse.getId())).stream()
+                .filter(c -> !c.getId().equals(cpnId)).toList();
+        cpn.dater(jour);
+        appliquer(cpn, grossesse, fiche, jour, autres);
+        prenatales.flush();
+        numeroter(grossesse.getId());
+        return vue(grossesse);
+    }
+
+    private void appliquer(ConsultationPrenatale cpn, Grossesse grossesse, FicheCpn fiche, LocalDate jour, List<ConsultationPrenatale> autres) {
         LocalDate aujourdHui = LocalDate.now(ZONE);
-        LocalDate jour = fiche.faiteLe() == null ? aujourdHui : fiche.faiteLe();
         if (jour.isAfter(aujourdHui)) throw erreur(HttpStatus.BAD_REQUEST, "La consultation ne peut pas être datée dans le futur.");
         if (jour.isBefore(grossesse.debut())) throw erreur(HttpStatus.BAD_REQUEST, "La consultation précède le début de la grossesse.");
+        if (grossesse.getFinLe() != null && jour.isAfter(grossesse.getFinLe())) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La consultation suit la fin de la grossesse.");
+        }
+        int age = grossesse.ageGestationnel(jour);
         Integer systolique = entier(fiche.tensionSystolique(), 60, 260, "La tension systolique va de 60 à 260 mmHg.");
         Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
         verifierTension(systolique, diastolique);
@@ -202,27 +344,169 @@ public class MaterniteService {
         if (rendezVous != null && (!rendezVous.isAfter(jour) || rendezVous.isAfter(jour.plusDays(120)))) {
             throw erreur(HttpStatus.BAD_REQUEST, "Le prochain rendez-vous doit suivre la consultation, dans les quatre mois.");
         }
-        int numero = actives(prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(id)).size() + 1;
-        ConsultationPrenatale cpn = new ConsultationPrenatale(grossesse, numero, jour, auteur.getId(), nom(auteur));
+        Set<Plainte> plaintes = EnumSet.noneOf(Plainte.class);
+        if (fiche.plaintes() != null) fiche.plaintes().stream().filter(Objects::nonNull).forEach(plaintes::add);
+        if (plaintes.size() > 1) plaintes.remove(Plainte.AUCUNE);
+        cpn.plaintes(plaintes, optionnel(fiche.plaintesDetail(), 500));
         cpn.examen(decimal(fiche.poids(), 30, 200, "Le poids va de 30 à 200 kg."), systolique, diastolique,
+                entier(fiche.pouls(), 40, 180, "Le pouls va de 40 à 180 par minute."),
+                decimal(fiche.temperature(), 34, 43, "La température va de 34 à 43 °C."),
                 entier(fiche.hauteurUterine(), 4, 50, "La hauteur utérine va de 4 à 50 cm."),
                 entier(fiche.bruitsCoeur(), 60, 220, "Les bruits du cœur fœtal vont de 60 à 220 battements par minute."),
-                fiche.mouvementsActifs(), fiche.presentation(), fiche.oedemes(), fiche.proteinurie(),
+                fiche.mouvementsActifs(), fiche.presentation(), fiche.oedemes(), fiche.proteinurie(), fiche.glycosurie(),
                 decimal(fiche.hemoglobine(), 2, 20, "L’hémoglobine va de 2 à 20 g/dL."));
-        cpn.prevention(entier(fiche.dosePaludisme(), 1, 6, "La dose de TPI (SP) va de 1 à 6."),
-                entier(fiche.doseTetanos(), 1, 5, "La dose de vaccin antitétanique va de 1 à 5."),
-                Boolean.TRUE.equals(fiche.ferAcideFolique()), Boolean.TRUE.equals(fiche.moustiquaire()), Boolean.TRUE.equals(fiche.deparasitage()));
-        cpn.conclure(optionnel(fiche.examens(), 500), optionnel(fiche.observations(), 1000), rendezVous);
-        prenatales.saveAndFlush(cpn);
-        return vue(grossesse);
+        Integer tpi = entier(fiche.dosePaludisme(), 1, 6, "La dose de TPI (SP) va de 1 à 6.");
+        if (tpi != null) verifierTpi(tpi, age, jour, autres);
+        Integer vat = entier(fiche.doseTetanos(), 1, 5, "La dose de VAT va de 1 à 5.");
+        if (vat != null) verifierVat(vat, grossesse, jour, autres);
+        cpn.prevention(tpi, vat, Boolean.TRUE.equals(fiche.ferAcideFolique()), Boolean.TRUE.equals(fiche.moustiquaire()),
+                Boolean.TRUE.equals(fiche.deparasitage()));
+        Set<Conseil> conseils = EnumSet.noneOf(Conseil.class);
+        if (fiche.conseils() != null) fiche.conseils().stream().filter(Objects::nonNull).forEach(conseils::add);
+        cpn.conclure(conseils, optionnel(fiche.examens(), 500), optionnel(fiche.observations(), 1000), rendezVous);
+        if (fiche.antecedents() != null) {
+            Set<Antecedent> coches = EnumSet.noneOf(Antecedent.class);
+            fiche.antecedents().stream().filter(Objects::nonNull).forEach(coches::add);
+            grossesse.cocher(coches);
+            grossesse.ajouterRisques(risquesDe(coches));
+        }
+    }
+
+    /** TPI (sulfadoxine-pyriméthamine) : jamais avant 13 SA, au moins 4 semaines entre deux doses, chaque dose une seule fois. */
+    private static void verifierTpi(int dose, int age, LocalDate jour, List<ConsultationPrenatale> autres) {
+        if (age < AlertesMaternite.TPI_DEBUT_SA * SEMAINE) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La SP (TPI) ne se donne pas avant " + AlertesMaternite.TPI_DEBUT_SA
+                    + " SA : la grossesse est à " + AlertesMaternite.sa(age) + ".");
+        }
+        for (ConsultationPrenatale c : autres) {
+            if (c.getDosePaludisme() == null) continue;
+            if (c.getDosePaludisme() == dose) throw erreur(HttpStatus.BAD_REQUEST, "La dose " + dose + " de TPI est déjà notée le " + c.getFaiteLe() + ".");
+            if (Math.abs(ChronoUnit.DAYS.between(c.getFaiteLe(), jour)) < 28) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Une dose de TPI a été donnée le " + c.getFaiteLe() + " : espacez les doses d’au moins 4 semaines.");
+            }
+            if (c.getFaiteLe().isBefore(jour) && c.getDosePaludisme() > dose || c.getFaiteLe().isAfter(jour) && c.getDosePaludisme() < dose) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Les doses de TPI doivent se suivre dans l’ordre des dates.");
+            }
+        }
+    }
+
+    /** VAT 1 à 5 : chaque dose une fois, après les doses reçues avant la grossesse, avec l'intervalle minimal du calendrier. */
+    private static void verifierVat(int dose, Grossesse grossesse, LocalDate jour, List<ConsultationPrenatale> autres) {
+        if (dose <= grossesse.vat()) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Elle a reçu " + grossesse.vat() + " dose(s) de VAT avant la grossesse : la prochaine est VAT "
+                    + (grossesse.vat() + 1) + ".");
+        }
+        for (ConsultationPrenatale c : autres) {
+            if (c.getDoseTetanos() == null) continue;
+            if (c.getDoseTetanos() == dose) throw erreur(HttpStatus.BAD_REQUEST, "La VAT " + dose + " est déjà notée le " + c.getFaiteLe() + ".");
+            if (c.getDoseTetanos() == dose - 1) {
+                long ecart = ChronoUnit.DAYS.between(c.getFaiteLe(), jour);
+                int minimum = AlertesMaternite.VAT_ECART_JOURS[dose];
+                if (ecart < minimum) {
+                    throw erreur(HttpStatus.BAD_REQUEST, "La VAT " + dose + " se donne au moins " + (minimum >= 365 ? "1 an" : minimum >= 182 ? "6 mois" : "4 semaines")
+                            + " après la VAT " + (dose - 1) + " (donnée le " + c.getFaiteLe() + ").");
+                }
+            }
+        }
+    }
+
+    /** Numérote les CPN actives dans l'ordre des dates : une CPN saisie en retard prend sa place. */
+    private void numeroter(Long grossesse) {
+        int numero = 0;
+        for (ConsultationPrenatale c : actives(prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(grossesse))) c.numeroter(++numero);
+        prenatales.flush();
     }
 
     @Transactional
     public Dossier annulerConsultation(Long cpnId, String motif) {
         ConsultationPrenatale cpn = prenatales.findById(cpnId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
-        Grossesse grossesse = enCours(cpn.getGrossesse().getId());
+        Grossesse grossesse = grossesses.verrouiller(cpn.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
         if (!cpn.annulee()) cpn.annuler(texte(motif, 300, "Indiquez le motif de l’annulation."));
         prenatales.flush();
+        numeroter(grossesse.getId());
+        return vue(grossesse);
+    }
+
+    // ---------------------------------------------------------------- Bilan prénatal
+
+    @Transactional
+    public Dossier ajouterExamen(Long id, FicheExamen fiche, Utilisateur auteur) {
+        Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
+        ExamenPrenatal examen = new ExamenPrenatal(grossesse, auteur.getId(), nom(auteur));
+        appliquer(examen, grossesse, fiche);
+        examens.saveAndFlush(examen);
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier modifierExamen(Long examenId, FicheExamen fiche) {
+        ExamenPrenatal examen = examens.findById(examenId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Examen introuvable."));
+        Grossesse grossesse = grossesses.verrouiller(examen.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        appliquer(examen, grossesse, fiche);
+        examens.flush();
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier supprimerExamen(Long examenId) {
+        ExamenPrenatal examen = examens.findById(examenId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Examen introuvable."));
+        Grossesse grossesse = examen.getGrossesse();
+        examens.delete(examen);
+        examens.flush();
+        return vue(grossesse);
+    }
+
+    private void appliquer(ExamenPrenatal examen, Grossesse grossesse, FicheExamen fiche) {
+        ExamenPrenatal.Code code = requis(fiche.code(), "Choisissez l’examen.");
+        LocalDate jour = fiche.faitLe() == null ? LocalDate.now(ZONE) : fiche.faitLe();
+        if (jour.isAfter(LocalDate.now(ZONE)) || jour.isBefore(grossesse.debut().minusWeeks(4))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La date de l’examen doit se situer pendant la grossesse.");
+        }
+        String resultat = optionnel(fiche.resultat(), 200);
+        Interpretation interpretation = fiche.interpretation() == null ? (resultat == null ? Interpretation.EN_ATTENTE : Interpretation.NORMAL)
+                : fiche.interpretation();
+        examen.renseigner(code, jour, resultat, interpretation, optionnel(fiche.commentaire(), 500));
+        Patient p = grossesse.getPatient();
+        if (code == ExamenPrenatal.Code.GROUPE_RHESUS && resultat != null && resultat.length() <= 5
+                && (p.getGroupeSanguin() == null || p.getGroupeSanguin().isBlank())) {
+            p.setGroupeSanguin(resultat.toUpperCase(Locale.ROOT).replace(" ", ""));
+        }
+        if (code == ExamenPrenatal.Code.VIH && (interpretation == Interpretation.POSITIF || interpretation == Interpretation.NEGATIF)) {
+            SuiviPtme ptme = ptmes.findByGrossesse_Id(grossesse.getId()).orElseGet(() -> ptmes.save(new SuiviPtme(grossesse)));
+            if (!ptme.getStatut().positive() || interpretation == Interpretation.POSITIF) {
+                SuiviPtme.StatutVih statut = interpretation == Interpretation.NEGATIF ? SuiviPtme.StatutVih.NEGATIVE
+                        : ptme.getStatut() == SuiviPtme.StatutVih.POSITIVE_CONNUE ? SuiviPtme.StatutVih.POSITIVE_CONNUE : SuiviPtme.StatutVih.POSITIVE_DEPISTEE;
+                ptme.depistage(true, statut, jour, ptme.isResultatAnnonce(), ptme.getPartenaire());
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- PTME
+
+    @Transactional
+    public Dossier ptme(Long id, FichePtme fiche, Utilisateur auteur) {
+        Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
+        SuiviPtme suivi = ptmes.findByGrossesse_Id(id).orElseGet(() -> new SuiviPtme(grossesse));
+        SuiviPtme.StatutVih statut = fiche.statut() == null ? SuiviPtme.StatutVih.NON_TESTEE : fiche.statut();
+        LocalDate aujourdHui = LocalDate.now(ZONE);
+        for (LocalDate d : Arrays.asList(fiche.dateDepistage(), fiche.debutArv(), fiche.dateChargeVirale(), fiche.debutProphylaxie(), fiche.datePcr())) {
+            if (d != null && d.isAfter(aujourdHui)) throw erreur(HttpStatus.BAD_REQUEST, "Les dates du suivi PTME ne peuvent pas être dans le futur.");
+        }
+        boolean positive = statut.positive();
+        if (!positive && Boolean.TRUE.equals(fiche.sousArv())) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Le traitement ARV ne concerne que les femmes vivant avec le VIH.");
+        }
+        suivi.depistage(Boolean.TRUE.equals(fiche.conseilPreTest()), statut, fiche.dateDepistage(), Boolean.TRUE.equals(fiche.resultatAnnonce()),
+                fiche.partenaire());
+        suivi.traitement(positive && Boolean.TRUE.equals(fiche.sousArv()), positive ? fiche.debutArv() : null,
+                positive ? optionnel(fiche.schemaArv(), 120) : null, positive ? fiche.observance() : null,
+                positive ? entier(fiche.chargeVirale(), 0, 10_000_000, "La charge virale va de 0 à 10 000 000 copies/mL.") : null,
+                positive ? fiche.dateChargeVirale() : null);
+        suivi.enfant(positive ? optionnel(fiche.prophylaxieEnfant(), 120) : null, positive ? fiche.debutProphylaxie() : null,
+                positive ? fiche.cotrimoxazoleEnfant() : null, fiche.alimentation(), positive ? fiche.pcrEnfant() : null,
+                positive ? fiche.datePcr() : null, positive ? fiche.serologie18Mois() : null, optionnel(fiche.observations(), 1000), nom(auteur));
+        if (positive) grossesse.ajouterRisques(EnumSet.of(Risque.VIH));
+        ptmes.saveAndFlush(suivi);
         return vue(grossesse);
     }
 
@@ -232,20 +516,76 @@ public class MaterniteService {
     public Dossier accoucher(Long id, FicheAccouchement fiche, Utilisateur auteur) {
         Grossesse grossesse = enCours(id);
         if (accouchements.findByGrossesse_Id(id).isPresent()) throw erreur(HttpStatus.CONFLICT, "L’accouchement est déjà enregistré.");
-        Instant survenu = fiche.survenuLe() == null ? Instant.now() : fiche.survenuLe();
-        if (survenu.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) {
-            throw erreur(HttpStatus.BAD_REQUEST, "L’heure de l’accouchement est dans le futur.");
-        }
-        LocalDate jour = LocalDate.ofInstant(survenu, ZONE);
-        int age = grossesse.ageGestationnel(jour);
-        if (age < 22 * SEMAINE) {
-            throw erreur(HttpStatus.BAD_REQUEST, "Avant 22 semaines d’aménorrhée, enregistrez une interruption de grossesse.");
-        }
-        if (age > 45 * SEMAINE) throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez la date : la grossesse dépasserait 45 semaines.");
         List<FicheNouveauNe> enfants = fiche.enfants() == null ? List.of() : fiche.enfants();
         if (enfants.isEmpty() || enfants.size() > 4) throw erreur(HttpStatus.BAD_REQUEST, "Indiquez de un à quatre enfants.");
-        Mode mode = requis(fiche.mode(), "Indiquez le mode d’accouchement.");
         for (FicheNouveauNe e : enfants) requis(e.sexe(), "Indiquez le sexe de chaque enfant.");
+        Instant survenu = fiche.survenuLe() == null ? Instant.now() : fiche.survenuLe();
+        int age = ageAccouchement(grossesse, survenu);
+        Mode mode = requis(fiche.mode(), "Indiquez le mode d’accouchement.");
+        Accouchement accouchement = new Accouchement(grossesse, survenu, age, mode, fiche.etatMere() == null ? EtatMere.BON : fiche.etatMere(), auteur.getId());
+        appliquer(accouchement, grossesse, fiche);
+        accouchements.save(accouchement);
+        LocalDate jour = LocalDate.ofInstant(survenu, ZONE);
+        int rang = 0;
+        for (FicheNouveauNe e : enfants) {
+            NouveauNe enfant = new NouveauNe(accouchement, ++rang, e.sexe(), e.issue() == null ? Issue.VIVANT : e.issue());
+            appliquer(enfant, e, grossesse, jour, auteur);
+            nouveauNes.save(enfant);
+        }
+        grossesse.accoucher(jour);
+        accouchements.flush();
+        return vue(grossesse);
+    }
+
+    /** Modifie l'accouchement (date, mode, travail, délivrance, complications) ; les enfants se modifient un par un. */
+    @Transactional
+    public Dossier modifierAccouchement(Long accouchementId, FicheAccouchement fiche) {
+        Accouchement accouchement = accouchements.findById(accouchementId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Accouchement introuvable."));
+        Grossesse grossesse = grossesses.verrouiller(accouchement.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        Instant survenu = fiche.survenuLe() == null ? accouchement.getSurvenuLe() : fiche.survenuLe();
+        int age = ageAccouchement(grossesse, survenu);
+        Mode mode = requis(fiche.mode(), "Indiquez le mode d’accouchement.");
+        accouchement.dater(survenu, age, mode, fiche.etatMere() == null ? accouchement.getEtatMere() : fiche.etatMere());
+        appliquer(accouchement, grossesse, fiche);
+        LocalDate jour = LocalDate.ofInstant(survenu, ZONE);
+        for (ConsultationPostnatale c : postnatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(grossesse.getId())) {
+            if (c.getFaiteLe().isBefore(jour)) throw erreur(HttpStatus.BAD_REQUEST, "Une CPoN du " + c.getFaiteLe() + " précéderait l’accouchement.");
+            c.dater(c.getFaiteLe(), (int) ChronoUnit.DAYS.between(jour, c.getFaiteLe()));
+        }
+        for (SurveillancePostPartum s : surveillances.findByGrossesse_IdOrderByFaiteLeAscIdAsc(grossesse.getId())) {
+            int minutes = (int) ChronoUnit.MINUTES.between(survenu, s.getFaiteLe());
+            if (minutes < 0 || minutes > SurveillancePostPartum.DUREE_MINUTES) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Une surveillance des suites de couches sortirait des 6 heures après l’accouchement.");
+            }
+            s.renseigner(s.getFaiteLe(), minutes, s.getTensionSystolique(), s.getTensionDiastolique(), s.getPouls(), s.getTemperature(),
+                    s.getGlobe(), s.getSaignement(), s.getMiction(), s.getTeteeEnfant(), s.getEtatEnfant(), s.getObservations());
+        }
+        if (grossesse.getStatut() == Statut.ACCOUCHEE) grossesse.dater(jour);
+        accouchements.flush();
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier modifierEnfant(Long enfantId, FicheNouveauNe fiche, Utilisateur auteur) {
+        NouveauNe enfant = nouveauNes.findById(enfantId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Nouveau-né introuvable."));
+        Grossesse grossesse = grossesses.verrouiller(enfant.getAccouchement().getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        enfant.etat(requis(fiche.sexe(), "Indiquez le sexe de l’enfant."), fiche.issue() == null ? enfant.getIssue() : fiche.issue());
+        appliquer(enfant, fiche, grossesse, LocalDate.ofInstant(enfant.getAccouchement().getSurvenuLe(), ZONE), auteur);
+        nouveauNes.flush();
+        return vue(grossesse);
+    }
+
+    private static int ageAccouchement(Grossesse grossesse, Instant survenu) {
+        if (survenu.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "L’heure de l’accouchement est dans le futur.");
+        int age = grossesse.ageGestationnel(LocalDate.ofInstant(survenu, ZONE));
+        if (age < 22 * SEMAINE) throw erreur(HttpStatus.BAD_REQUEST, "Avant 22 semaines d’aménorrhée, enregistrez une interruption de grossesse.");
+        if (age > 45 * SEMAINE) throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez la date : la grossesse dépasserait 45 semaines.");
+        return age;
+    }
+
+    private void appliquer(Accouchement a, Grossesse grossesse, FicheAccouchement fiche) {
+        Mode mode = a.getMode();
+        boolean cesarienne = mode == Mode.CESARIENNE;
         Sejour sejour = null;
         if (fiche.sejourId() != null) {
             sejour = sejours.findById(fiche.sejourId()).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Séjour introuvable."));
@@ -253,37 +593,49 @@ public class MaterniteService {
                 throw erreur(HttpStatus.BAD_REQUEST, "Ce séjour n’est pas celui de la patiente.");
             }
         }
-        Accouchement accouchement = new Accouchement(grossesse, survenu, age, mode,
-                fiche.etatMere() == null ? EtatMere.BON : fiche.etatMere(), auteur.getId());
-        accouchement.deroulement(fiche.presentation(),
-                entier(fiche.dureeTravail(), 0, 4320, "La durée du travail va de 0 à 4 320 minutes (72 h)."),
-                mode == Mode.CESARIENNE ? Delivrance.CESARIENNE : fiche.delivrance(),
-                entier(fiche.perteSanguine(), 0, 6000, "La perte sanguine va de 0 à 6 000 mL."),
-                mode == Mode.CESARIENNE ? null : fiche.perinee(), optionnel(fiche.complications(), 1000),
-                optionnel(fiche.accoucheur(), 120), sejour);
-        accouchements.save(accouchement);
-        int rang = 0;
-        for (FicheNouveauNe e : enfants) {
-            rang++;
-            NouveauNe enfant = new NouveauNe(accouchement, rang, e.sexe(), e.issue() == null ? Issue.VIVANT : e.issue());
-            boolean vivant = enfant.vivant();
-            enfant.mesures(entier(e.poids(), 300, 7000, "Le poids de naissance va de 300 à 7 000 g."),
-                    decimal(e.taille(), 20, 65, "La taille de naissance va de 20 à 65 cm."),
-                    decimal(e.perimetreCranien(), 18, 45, "Le périmètre crânien va de 18 à 45 cm."),
-                    vivant ? entier(e.apgar1(), 0, 10, "L’Apgar se cote de 0 à 10.") : null,
-                    vivant ? entier(e.apgar5(), 0, 10, "L’Apgar se cote de 0 à 10.") : null,
-                    vivant ? entier(e.apgar10(), 0, 10, "L’Apgar se cote de 0 à 10.") : null);
-            enfant.soins(vivant && Boolean.TRUE.equals(e.reanimation()), vivant && Boolean.TRUE.equals(e.allaitementPrecoce()),
-                    vivant && Boolean.TRUE.equals(e.vitamineK()), vivant && Boolean.TRUE.equals(e.vaccinsNaissance()),
-                    optionnel(e.observations(), 500));
-            if (vivant && Boolean.TRUE.equals(e.creerDossier())) {
-                enfant.rattacher(creerDossierEnfant(grossesse.getPatient(), e, jour, auteur));
-            }
-            nouveauNes.save(enfant);
+        Instant survenu = a.getSurvenuLe();
+        if (fiche.debutTravail() != null && (fiche.debutTravail().isAfter(survenu) || fiche.debutTravail().isBefore(survenu.minus(Duration.ofDays(4))))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Le début du travail doit précéder l’accouchement, dans les 4 jours.");
         }
-        grossesse.accoucher(jour);
-        accouchements.flush();
-        return vue(grossesse);
+        if (fiche.ruptureMembranes() != null && (fiche.ruptureMembranes().isAfter(survenu) || fiche.ruptureMembranes().isBefore(survenu.minus(Duration.ofDays(30))))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La rupture des membranes doit précéder l’accouchement.");
+        }
+        Integer duree = entier(fiche.dureeTravail(), 0, 4320, "La durée du travail va de 0 à 4 320 minutes (72 h).");
+        if (duree == null && fiche.debutTravail() != null) duree = (int) Duration.between(fiche.debutTravail(), survenu).toMinutes();
+        a.deroulement(fiche.presentation(), duree, cesarienne ? Delivrance.CESARIENNE : fiche.delivrance(),
+                entier(fiche.perteSanguine(), 0, 6000, "La perte sanguine va de 0 à 6 000 mL."), cesarienne ? null : fiche.perinee(),
+                optionnel(fiche.complications(), 1000), optionnel(fiche.accoucheur(), 120), sejour);
+        a.travail(fiche.debutTravail(), fiche.ruptureMembranes(), fiche.liquide(),
+                entier(fiche.dilatationAdmission(), 0, 10, "La dilatation à l’admission va de 0 à 10 cm."), fiche.partogramme(),
+                cesarienne ? null : entier(fiche.dureeExpulsion(), 0, 600, "La durée de l’expulsion va de 0 à 600 minutes."), fiche.qualification());
+        Integer degre = cesarienne ? null : entier(fiche.dechirureDegre(), 1, 4, "Le degré de déchirure va de 1 à 4.");
+        if (degre != null && fiche.perinee() != Perinee.DECHIRURE_SIMPLE && fiche.perinee() != Perinee.DECHIRURE_COMPLETE) degre = null;
+        a.troisiemePeriode(fiche.uterotonique(), cesarienne ? null : fiche.tractionCordon(), fiche.massageUterin(), fiche.clampageTardif(),
+                fiche.placentaComplet(), cesarienne ? null : fiche.revisionUterine(), degre, cesarienne ? null : fiche.suture());
+        Set<Complication> complications = EnumSet.noneOf(Complication.class);
+        if (fiche.complicationsCochees() != null) fiche.complicationsCochees().stream().filter(Objects::nonNull).forEach(complications::add);
+        if (a.hemorragie()) complications.add(Complication.HPP);
+        a.traitements(cesarienne || mode == Mode.FORCEPS || mode == Mode.VENTOUSE ? optionnel(fiche.indicationCesarienne(), 300) : null,
+                fiche.anesthesie(), complications, fiche.sulfateMagnesium(), fiche.antibiotiques(), fiche.transfusion());
+    }
+
+    private void appliquer(NouveauNe enfant, FicheNouveauNe e, Grossesse grossesse, LocalDate jour, Utilisateur auteur) {
+        boolean vivant = enfant.vivant();
+        enfant.mesures(entier(e.poids(), 300, 7000, "Le poids de naissance va de 300 à 7 000 g."),
+                decimal(e.taille(), 20, 65, "La taille de naissance va de 20 à 65 cm."),
+                decimal(e.perimetreCranien(), 18, 45, "Le périmètre crânien va de 18 à 45 cm."),
+                vivant ? entier(e.apgar1(), 0, 10, "L’Apgar se cote de 0 à 10.") : null,
+                vivant ? entier(e.apgar5(), 0, 10, "L’Apgar se cote de 0 à 10.") : null,
+                vivant ? entier(e.apgar10(), 0, 10, "L’Apgar se cote de 0 à 10.") : null);
+        enfant.soins(vivant && Boolean.TRUE.equals(e.reanimation()), vivant && Boolean.TRUE.equals(e.allaitementPrecoce()),
+                vivant && Boolean.TRUE.equals(e.vitamineK()), vivant && Boolean.TRUE.equals(e.vaccinsNaissance()), optionnel(e.observations(), 500));
+        enfant.soinsEssentiels(vivant ? decimal(e.temperature(), 30, 42, "La température du nouveau-né va de 30 à 42 °C.") : null,
+                vivant ? e.sechage() : null, vivant ? e.peauAPeau() : null, vivant ? e.soinsCordon() : null, vivant ? e.soinsYeux() : null,
+                vivant ? e.bcg() : null, vivant ? e.polio0() : null, vivant ? e.hepatiteB0() : null, vivant ? e.prophylaxieArv() : null,
+                vivant ? e.refere() : null, optionnel(e.malformation(), 300));
+        if (vivant && Boolean.TRUE.equals(e.creerDossier()) && enfant.getPatient() == null) {
+            enfant.rattacher(creerDossierEnfant(grossesse.getPatient(), e, jour, auteur));
+        }
     }
 
     /** Ouvre le dossier patient du nouveau-né dans la structure, sans compte de connexion utilisable. */
@@ -318,164 +670,293 @@ public class MaterniteService {
         return patients.save(enfant);
     }
 
-    // ---------------------------------------------------------------- Suites de couches
+    // ---------------------------------------------------------------- Suites de couches (6 heures)
+
+    @Transactional
+    public Dossier surveiller(Long id, FicheSurveillance fiche, Utilisateur auteur) {
+        Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
+        SurveillancePostPartum s = new SurveillancePostPartum(grossesse, auteur.getId(), nom(auteur));
+        appliquer(s, grossesse, fiche);
+        surveillances.saveAndFlush(s);
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier modifierSurveillance(Long surveillanceId, FicheSurveillance fiche) {
+        SurveillancePostPartum s = surveillances.findById(surveillanceId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Surveillance introuvable."));
+        Grossesse grossesse = grossesses.verrouiller(s.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        appliquer(s, grossesse, fiche);
+        surveillances.flush();
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier supprimerSurveillance(Long surveillanceId) {
+        SurveillancePostPartum s = surveillances.findById(surveillanceId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Surveillance introuvable."));
+        Grossesse grossesse = s.getGrossesse();
+        surveillances.delete(s);
+        surveillances.flush();
+        return vue(grossesse);
+    }
+
+    private void appliquer(SurveillancePostPartum s, Grossesse grossesse, FicheSurveillance fiche) {
+        Accouchement a = accouchements.findByGrossesse_Id(grossesse.getId())
+                .orElseThrow(() -> erreur(HttpStatus.CONFLICT, "Enregistrez d’abord l’accouchement."));
+        Instant quand = fiche.faiteLe() == null ? Instant.now() : fiche.faiteLe();
+        if (quand.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "L’heure de la surveillance est dans le futur.");
+        long minutes = ChronoUnit.MINUTES.between(a.getSurvenuLe(), quand);
+        if (minutes < 0 || minutes > SurveillancePostPartum.DUREE_MINUTES) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Les suites de couches couvrent les 6 heures qui suivent l’accouchement : "
+                    + "au-delà, enregistrez une consultation postnatale (CPoN).");
+        }
+        Integer systolique = entier(fiche.tensionSystolique(), 50, 260, "La tension systolique va de 50 à 260 mmHg.");
+        Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
+        verifierTension(systolique, diastolique);
+        s.renseigner(quand, (int) minutes, systolique, diastolique, entier(fiche.pouls(), 30, 200, "Le pouls va de 30 à 200 par minute."),
+                decimal(fiche.temperature(), 34, 43, "La température va de 34 à 43 °C."), fiche.globe(), fiche.saignement(), fiche.miction(),
+                fiche.teteeEnfant(), optionnel(fiche.etatEnfant(), 300), optionnel(fiche.observations(), 500));
+    }
+
+    // ---------------------------------------------------------------- Consultations postnatales (CPoN)
 
     @Transactional
     public Dossier consultationPostnatale(Long id, FicheCpon fiche, Utilisateur auteur) {
         Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
         if (grossesse.getStatut() != Statut.ACCOUCHEE) throw erreur(HttpStatus.CONFLICT, "Enregistrez d’abord l’accouchement.");
-        LocalDate aujourdHui = LocalDate.now(ZONE);
-        LocalDate jour = fiche.faiteLe() == null ? aujourdHui : fiche.faiteLe();
-        if (jour.isAfter(aujourdHui) || jour.isBefore(grossesse.getFinLe())) {
-            throw erreur(HttpStatus.BAD_REQUEST, "La consultation doit être datée entre l’accouchement et aujourd’hui.");
-        }
-        long jours = ChronoUnit.DAYS.between(grossesse.getFinLe(), jour);
-        if (jours > 365) throw erreur(HttpStatus.BAD_REQUEST, "Les suites de couches se suivent dans l’année qui suit l’accouchement.");
-        Integer systolique = entier(fiche.tensionSystolique(), 60, 260, "La tension systolique va de 60 à 260 mmHg.");
-        Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
-        verifierTension(systolique, diastolique);
-        ConsultationPostnatale cpon = new ConsultationPostnatale(grossesse, jour, (int) jours, auteur.getId(), nom(auteur));
-        cpon.examen(systolique, diastolique, decimal(fiche.temperature(), 34, 43, "La température va de 34 à 43 °C."),
-                fiche.involutionNormale(), fiche.lochies(), fiche.allaitement(), optionnel(fiche.planification(), 120),
-                optionnel(fiche.etatEnfant(), 500), optionnel(fiche.observations(), 1000));
+        LocalDate jour = fiche.faiteLe() == null ? LocalDate.now(ZONE) : fiche.faiteLe();
+        ConsultationPostnatale cpon = new ConsultationPostnatale(grossesse, jour, joursApres(grossesse, jour), auteur.getId(), nom(auteur));
+        appliquer(cpon, fiche, jour);
         postnatales.saveAndFlush(cpon);
         return vue(grossesse);
     }
 
-    // ---------------------------------------------------------------- Vues et alertes
+    @Transactional
+    public Dossier modifierCpon(Long cponId, FicheCpon fiche) {
+        ConsultationPostnatale cpon = postnatales.findById(cponId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
+        Grossesse grossesse = grossesses.verrouiller(cpon.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        LocalDate jour = fiche.faiteLe() == null ? cpon.getFaiteLe() : fiche.faiteLe();
+        cpon.dater(jour, joursApres(grossesse, jour));
+        appliquer(cpon, fiche, jour);
+        postnatales.flush();
+        return vue(grossesse);
+    }
+
+    private static int joursApres(Grossesse grossesse, LocalDate jour) {
+        if (jour.isAfter(LocalDate.now(ZONE)) || jour.isBefore(grossesse.getFinLe())) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La consultation doit être datée entre l’accouchement et aujourd’hui.");
+        }
+        long jours = ChronoUnit.DAYS.between(grossesse.getFinLe(), jour);
+        if (jours > 365) throw erreur(HttpStatus.BAD_REQUEST, "Les consultations postnatales se suivent dans l’année qui suit l’accouchement.");
+        return (int) jours;
+    }
+
+    private static void appliquer(ConsultationPostnatale cpon, FicheCpon fiche, LocalDate jour) {
+        Integer systolique = entier(fiche.tensionSystolique(), 60, 260, "La tension systolique va de 60 à 260 mmHg.");
+        Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
+        verifierTension(systolique, diastolique);
+        LocalDate rendezVous = fiche.prochainRendezVous();
+        if (rendezVous != null && (!rendezVous.isAfter(jour) || rendezVous.isAfter(jour.plusDays(180)))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Le prochain rendez-vous doit suivre la consultation, dans les six mois.");
+        }
+        cpon.examen(systolique, diastolique, decimal(fiche.temperature(), 34, 43, "La température va de 34 à 43 °C."),
+                fiche.involutionNormale(), fiche.lochies(), fiche.allaitement(), optionnel(fiche.planification(), 120),
+                optionnel(fiche.etatEnfant(), 500), optionnel(fiche.observations(), 1000));
+        cpon.complements(entier(fiche.pouls(), 40, 180, "Le pouls va de 40 à 180 par minute."),
+                decimal(fiche.hemoglobine(), 2, 20, "L’hémoglobine va de 2 à 20 g/dL."), fiche.seins(), fiche.cicatrice(), fiche.signesDepression(),
+                fiche.ferDonne(), fiche.vitamineA(), fiche.methodePf(), entier(fiche.poidsEnfant(), 500, 15000, "Le poids de l’enfant va de 500 à 15 000 g."),
+                decimal(fiche.temperatureEnfant(), 30, 43, "La température de l’enfant va de 30 à 43 °C."), fiche.cordon(), fiche.ictere(),
+                fiche.vaccinsEnfantAJour(), rendezVous);
+    }
+
+    // ---------------------------------------------------------------- Planification familiale
+
+    public List<VuePf> planificationDe(Long patientId) {
+        patiente(patientId);
+        return pfs.findByPatient_IdOrderByFaiteLeAscIdAsc(patientId).stream().map(MaterniteService::vuePf).toList();
+    }
+
+    @Transactional
+    public List<VuePf> consultationPf(Long patientId, FichePf fiche, Utilisateur auteur) {
+        Patient patient = patiente(patientId);
+        ConsultationPf pf = new ConsultationPf(patient, auteur.getId(), nom(auteur));
+        appliquer(pf, patient, fiche);
+        pfs.saveAndFlush(pf);
+        return planificationDe(patientId);
+    }
+
+    @Transactional
+    public List<VuePf> modifierPf(Long pfId, FichePf fiche) {
+        ConsultationPf pf = pfs.findById(pfId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation PF introuvable."));
+        if (pf.annulee()) throw erreur(HttpStatus.CONFLICT, "Cette consultation est annulée.");
+        appliquer(pf, pf.getPatient(), fiche);
+        pfs.flush();
+        return planificationDe(pf.getPatient().getId());
+    }
+
+    @Transactional
+    public List<VuePf> annulerPf(Long pfId, String motif) {
+        ConsultationPf pf = pfs.findById(pfId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation PF introuvable."));
+        if (!pf.annulee()) pf.annuler(texte(motif, 300, "Indiquez le motif de l’annulation."));
+        pfs.flush();
+        return planificationDe(pf.getPatient().getId());
+    }
+
+    private void appliquer(ConsultationPf pf, Patient patient, FichePf fiche) {
+        LocalDate aujourdHui = LocalDate.now(ZONE);
+        LocalDate jour = fiche.faiteLe() == null ? aujourdHui : fiche.faiteLe();
+        if (jour.isAfter(aujourdHui) || jour.isBefore(aujourdHui.minusYears(5))) throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez la date de la consultation.");
+        ConsultationPf.Type type = requis(fiche.type(), "Indiquez le type de consultation.");
+        ConsultationPf.Methode methode = fiche.methode() == null ? ConsultationPf.Methode.AUCUNE : fiche.methode();
+        if (methode == ConsultationPf.Methode.AUCUNE && type != ConsultationPf.Type.CONSEIL && type != ConsultationPf.Type.ARRET) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Choisissez la méthode contraceptive.");
+        }
+        Grossesse grossesse = null;
+        if (fiche.grossesseId() != null) {
+            grossesse = grossesses.findById(fiche.grossesseId()).orElseThrow(MaterniteService::introuvable);
+            if (!grossesse.getPatient().getId().equals(patient.getId())) throw erreur(HttpStatus.BAD_REQUEST, "Cette grossesse n’est pas celle de la patiente.");
+        }
+        Integer quantite = entier(fiche.quantite(), 0, 24, "La quantité remise va de 0 à 24.");
+        Integer systolique = entier(fiche.tensionSystolique(), 60, 260, "La tension systolique va de 60 à 260 mmHg.");
+        Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
+        verifierTension(systolique, diastolique);
+        LocalDate rendezVous = fiche.prochainRendezVous();
+        if (rendezVous == null && methode.jours > 0 && type != ConsultationPf.Type.ARRET && type != ConsultationPf.Type.CONSEIL) {
+            rendezVous = jour.plusDays((long) methode.jours * (methode.parUnite ? Math.max(1, quantite == null ? 1 : quantite) : 1));
+        }
+        if (rendezVous != null && !rendezVous.isAfter(jour)) throw erreur(HttpStatus.BAD_REQUEST, "Le prochain rendez-vous doit suivre la consultation.");
+        LocalDate retrait = fiche.retraitPrevu();
+        if (retrait == null && methode.annees > 0 && type != ConsultationPf.Type.ARRET) {
+            retrait = pfs.findByPatient_IdOrderByFaiteLeAscIdAsc(patient.getId()).stream()
+                    .filter(c -> !c.annulee() && c.getMethode() == methode && c.getRetraitPrevu() != null && c != pf)
+                    .map(ConsultationPf::getRetraitPrevu).reduce((x, y) -> y)
+                    .orElse(type == ConsultationPf.Type.PREMIERE || type == ConsultationPf.Type.CHANGEMENT ? jour.plusYears(methode.annees) : null);
+        }
+        pf.renseigner(grossesse, jour, type, methode, quantite, decimal(fiche.poids(), 30, 200, "Le poids va de 30 à 200 kg."), systolique,
+                diastolique, rendezVous, retrait, optionnel(fiche.effetsSecondaires(), 300), optionnel(fiche.observations(), 1000));
+    }
+
+    // ---------------------------------------------------------------- Vues
 
     private Dossier vue(Grossesse g) {
         LocalDate aujourdHui = LocalDate.now(ZONE);
         List<ConsultationPrenatale> toutes = prenatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(g.getId());
+        List<ConsultationPrenatale> actives = actives(toutes);
+        List<ExamenPrenatal> bilans = examens.findByGrossesse_IdOrderByFaitLeAscIdAsc(g.getId());
+        SuiviPtme ptme = ptmes.findByGrossesse_Id(g.getId()).orElse(null);
         Accouchement accouchement = accouchements.findByGrossesse_Id(g.getId()).orElse(null);
         List<NouveauNe> enfants = accouchement == null ? List.of() : nouveauNes.findByAccouchement_IdOrderByRangAsc(accouchement.getId());
+        List<SurveillancePostPartum> suivis = surveillances.findByGrossesse_IdOrderByFaiteLeAscIdAsc(g.getId());
         List<ConsultationPostnatale> suites = postnatales.findByGrossesse_IdOrderByFaiteLeAscIdAsc(g.getId());
-        Resume resume = resume(g, actives(toutes), accouchement, enfants, aujourdHui);
-        List<Alerte> alertes = new ArrayList<>(resume.alertes());
-        if (g.getStatut() == Statut.ACCOUCHEE && suites.isEmpty() && ChronoUnit.DAYS.between(g.getFinLe(), aujourdHui) <= 42) {
-            alertes.add(new Alerte(Niveau.INFO, "Aucune consultation postnatale : prévoir J3, J7 à J14 et 6 semaines."));
-        }
+        int age = g.ageGestationnel(g.getFinLe() == null ? aujourdHui : g.getFinLe());
+        List<Alerte> alertes = g.enCours() ? AlertesMaternite.grossesse(g, g.getPatient(), actives, bilans, ptme, age, aujourdHui)
+                : AlertesMaternite.issue(g, accouchement, enfants, suivis, suites, ptme, aujourdHui);
         List<Resume> autres = grossesses.dePatiente(g.getPatient().getId()).stream().filter(x -> !x.getId().equals(g.getId()))
                 .map(x -> new Resume(x.getId(), x.getPatient().getId(), null, null, null, null, x.getStatut(), x.getTermePrevu(),
                         x.ageGestationnel(x.getFinLe() == null ? aujourdHui : x.getFinLe()), x.getGestite(), x.getParite(), 0, null, null,
                         List.of(), List.of(), x.getFinLe(), null, 0)).toList();
         Patient p = g.getPatient();
-        VueAccouchement vueAccouchement = accouchement == null ? null : new VueAccouchement(accouchement.getId(), accouchement.getSurvenuLe(),
-                accouchement.getAgeGestationnel(), accouchement.getMode(), accouchement.getPresentation(), accouchement.getDureeTravail(),
-                accouchement.getDelivrance(), accouchement.getPerteSanguine(), accouchement.getPerinee(), accouchement.getEtatMere(),
-                accouchement.getComplications(), accouchement.getAccoucheur(),
-                accouchement.getSejour() == null ? null : accouchement.getSejour().getId(),
-                enfants.stream().map(MaterniteService::vueEnfant).toList());
-        return new Dossier(g.getId(), p.getId(), nom(p), p.getNumeroDossier(), p.getAgeActuel(), p.getPhone(), p.getGroupeSanguin(),
-                g.getStatut(), g.getDdr(), g.getTermePrevu(), g.debut(), resume.ageGestationnel(), g.getGestite(), g.getParite(),
-                g.getEnfantsVivants(), g.getAvortements(), g.getCesariennes(), g.risques().stream().map(Enum::name).toList(), g.getAntecedents(),
-                g.getFinLe(), g.getMotifInterruption(), alertes, toutes.stream().map(MaterniteService::vueCpn).toList(), vueAccouchement,
-                suites.stream().map(MaterniteService::vueCpon).toList(), autres, g.getOuverteLe());
+        VueAccouchement vueAccouchement = accouchement == null ? null : vueAccouchement(accouchement, enfants);
+        int tpi = actives.stream().map(ConsultationPrenatale::getDosePaludisme).filter(Objects::nonNull).max(Integer::compare).orElse(0);
+        int vat = Math.max(g.vat(), actives.stream().map(ConsultationPrenatale::getDoseTetanos).filter(Objects::nonNull).max(Integer::compare).orElse(0));
+        Set<ExamenPrenatal.Code> faits = bilans.stream().map(ExamenPrenatal::getCode).collect(Collectors.toCollection(() -> EnumSet.noneOf(ExamenPrenatal.Code.class)));
+        Calendrier calendrier = new Calendrier(actives.size(), AlertesMaternite.cpnAttendues(age), g.enCours() ? AlertesMaternite.prochainContact(age) : null,
+                tpi, vat, g.vat(), Arrays.stream(ExamenPrenatal.Code.values()).filter(c -> c.essentiel && !faits.contains(c)).map(Enum::name).toList());
+        String contact = p.getContactUrgenceNom() == null ? null : p.getContactUrgenceNom()
+                + (p.getContactUrgenceLien() == null ? "" : " (" + p.getContactUrgenceLien() + ")")
+                + (p.getContactUrgenceTelephone() == null ? "" : " · " + p.getContactUrgenceTelephone());
+        int[] numeroCpon = {0};
+        return new Dossier(g.getId(), p.getId(), nom(p), p.getNumeroDossier(), p.getAgeActuel(), p.getDateNaissance(), p.getPhone(), p.getAdresse(),
+                contact, p.getGroupeSanguin(), g.getStatut(), g.getDdr(), g.getTermePrevu(), g.debut(), age, g.getGestite(), g.getParite(),
+                g.getEnfantsVivants(), g.getAvortements(), g.getCesariennes(), g.risques().stream().map(Enum::name).toList(),
+                g.coches().stream().map(Enum::name).toList(), g.getAntecedents(), g.getDernierAccouchement(), g.intervalleMois(),
+                g.getVatAnterieures(), g.getTailleMere(), g.getFinLe(), g.getMotifInterruption(), alertes, calendrier,
+                toutes.stream().map(MaterniteService::vueCpn).toList(), bilans.stream().map(MaterniteService::vueExamen).toList(),
+                ptme == null ? null : vuePtme(ptme), vueAccouchement, suivis.stream().map(MaterniteService::vueSurveillance).toList(),
+                suites.stream().map(c -> vueCpon(c, ++numeroCpon[0])).toList(),
+                pfs.findByPatient_IdOrderByFaiteLeAscIdAsc(p.getId()).stream().map(MaterniteService::vuePf).toList(), autres, g.getOuverteLe());
     }
 
-    private Resume resume(Grossesse g, List<ConsultationPrenatale> cpn, Accouchement accouchement, List<NouveauNe> enfants, LocalDate aujourdHui) {
+    private Resume resume(Grossesse g, List<ConsultationPrenatale> cpn, List<ExamenPrenatal> bilans, SuiviPtme ptme, Accouchement accouchement,
+                          List<NouveauNe> enfants, LocalDate aujourdHui) {
         Patient p = g.getPatient();
         int age = g.ageGestationnel(g.getFinLe() == null ? aujourdHui : g.getFinLe());
         ConsultationPrenatale derniere = cpn.isEmpty() ? null : cpn.get(cpn.size() - 1);
-        List<Alerte> alertes = g.enCours() ? alertesGrossesse(g, p, cpn, age, aujourdHui) : alertesIssue(accouchement, enfants);
+        List<Alerte> alertes = g.enCours() ? AlertesMaternite.grossesse(g, p, cpn, bilans, ptme, age, aujourdHui)
+                : AlertesMaternite.issue(g, accouchement, enfants, null, null, ptme, aujourdHui);
         return new Resume(g.getId(), p.getId(), nom(p), p.getNumeroDossier(), p.getAgeActuel(), p.getPhone(), g.getStatut(), g.getTermePrevu(),
                 age, g.getGestite(), g.getParite(), cpn.size(), derniere == null ? null : derniere.getFaiteLe(),
                 derniere == null ? null : derniere.getProchainRendezVous(), g.risques().stream().map(Enum::name).toList(), alertes, g.getFinLe(),
                 accouchement == null ? null : accouchement.getMode(), (int) enfants.stream().filter(NouveauNe::vivant).count());
     }
 
-    static List<Alerte> alertesGrossesse(Grossesse g, Patient p, List<ConsultationPrenatale> cpn, int age, LocalDate aujourdHui) {
-        List<Alerte> alertes = new ArrayList<>();
-        ConsultationPrenatale derniere = cpn.isEmpty() ? null : cpn.get(cpn.size() - 1);
-        if (age >= 42 * SEMAINE) alertes.add(new Alerte(Niveau.DANGER, "Terme dépassé : " + sa(age) + "."));
-        else if (age >= 41 * SEMAINE) alertes.add(new Alerte(Niveau.DANGER, "41 SA atteintes : organiser la prise en charge du terme."));
-        else if (age >= 37 * SEMAINE) alertes.add(new Alerte(Niveau.INFO, "Grossesse à terme."));
-        if (derniere != null) {
-            Integer sys = derniere.getTensionSystolique();
-            Integer dia = derniere.getTensionDiastolique();
-            boolean hta = sys != null && (sys >= 140 || dia >= 90);
-            boolean proteines = derniere.getProteinurie() != null && derniere.getProteinurie().compareTo(Proteinurie.DEUX_CROIX) >= 0;
-            if (hta && proteines) alertes.add(new Alerte(Niveau.DANGER, "Suspicion de pré-éclampsie : TA " + sys + "/" + dia + " et protéinurie."));
-            else if (hta) alertes.add(new Alerte(Niveau.DANGER, "Tension élevée à la dernière CPN : " + sys + "/" + dia + " mmHg."));
-            else if (proteines) alertes.add(new Alerte(Niveau.ATTENTION, "Protéinurie à la dernière CPN."));
-            Integer bcf = derniere.getBruitsCoeur();
-            if (bcf != null && (bcf < 110 || bcf > 160)) alertes.add(new Alerte(Niveau.DANGER, "Bruits du cœur fœtal anormaux : " + bcf + "/min."));
-            Double hb = derniere.getHemoglobine();
-            if (hb != null && hb < 7) alertes.add(new Alerte(Niveau.DANGER, "Anémie sévère : Hb " + hb + " g/dL."));
-            else if (hb != null && hb < 11) alertes.add(new Alerte(Niveau.ATTENTION, "Anémie : Hb " + hb + " g/dL."));
-            Integer hu = derniere.getHauteurUterine();
-            int saCpn = derniere.getAgeGestationnel() / SEMAINE;
-            if (hu != null && saCpn >= 20 && saCpn <= 36 && Math.abs(hu - (saCpn - 4)) > 4) {
-                alertes.add(new Alerte(Niveau.ATTENTION, "Hauteur utérine discordante : " + hu + " cm à " + saCpn + " SA."));
-            }
-            if ((derniere.getPresentation() == Presentation.SIEGE || derniere.getPresentation() == Presentation.TRANSVERSE) && saCpn >= 36) {
-                alertes.add(new Alerte(Niveau.ATTENTION, "Présentation non céphalique à " + saCpn + " SA."));
-            }
-            if (derniere.getProchainRendezVous() != null && derniere.getProchainRendezVous().isBefore(aujourdHui)) {
-                alertes.add(new Alerte(Niveau.ATTENTION, "Rendez-vous de CPN manqué (prévu le " + JOUR.format(derniere.getProchainRendezVous()) + ")."));
-            }
-        } else if (age >= 16 * SEMAINE) {
-            alertes.add(new Alerte(Niveau.ATTENTION, "Aucune consultation prénatale enregistrée."));
-        }
-        if (age >= 13 * SEMAINE && age < 40 * SEMAINE) {
-            Optional<ConsultationPrenatale> dernierTpi = cpn.stream().filter(c -> c.getDosePaludisme() != null).reduce((a, b) -> b);
-            if (dernierTpi.isEmpty() || ChronoUnit.DAYS.between(dernierTpi.get().getFaiteLe(), aujourdHui) >= 28) {
-                alertes.add(new Alerte(Niveau.INFO, "TPI (sulfadoxine-pyriméthamine) à donner : dose "
-                        + dernierTpi.map(c -> c.getDosePaludisme() + 1).orElse(1) + "."));
-            }
-        }
-        Set<Risque> risques = g.risques();
-        Integer ageMere = p.getAgeActuel();
-        if (ageMere != null && (ageMere < 18 || ageMere > 35) && !risques.contains(Risque.AGE_EXTREME)) {
-            alertes.add(new Alerte(Niveau.ATTENTION, "Âge maternel à risque : " + ageMere + " ans."));
-        }
-        if (!risques.isEmpty()) {
-            alertes.add(new Alerte(Niveau.ATTENTION, "Grossesse à risque : "
-                    + risques.stream().map(r -> r.libelle).collect(Collectors.joining(", ")) + "."));
-        }
-        alertes.sort(Comparator.comparing(Alerte::niveau));
-        return alertes;
-    }
-
-    static List<Alerte> alertesIssue(Accouchement a, List<NouveauNe> enfants) {
-        List<Alerte> alertes = new ArrayList<>();
-        if (a == null) return alertes;
-        if (a.hemorragie()) alertes.add(new Alerte(Niveau.DANGER, "Hémorragie du post-partum : " + a.getPerteSanguine() + " mL."));
-        if (a.getEtatMere() == EtatMere.DECEDEE) alertes.add(new Alerte(Niveau.DANGER, "Décès maternel."));
-        else if (a.getEtatMere() != EtatMere.BON) alertes.add(new Alerte(Niveau.ATTENTION, "Mère sous surveillance ou transférée."));
-        for (NouveauNe n : enfants) {
-            String qui = enfants.size() > 1 ? "Enfant " + n.getRang() + " : " : "Nouveau-né : ";
-            if (!n.vivant()) {
-                alertes.add(new Alerte(Niveau.DANGER, qui + (n.getIssue() == Issue.DECEDE_NEONATAL ? "décès néonatal." : "mort-né.")));
-            } else {
-                if (n.getApgar5() != null && n.getApgar5() < 7) alertes.add(new Alerte(Niveau.DANGER, qui + "Apgar " + n.getApgar5() + " à 5 minutes."));
-                if (n.petitPoids()) alertes.add(new Alerte(Niveau.ATTENTION, qui + "petit poids de naissance (" + n.getPoids() + " g)."));
-            }
-        }
-        alertes.sort(Comparator.comparing(Alerte::niveau));
-        return alertes;
-    }
-
     private static VueCpn vueCpn(ConsultationPrenatale c) {
-        return new VueCpn(c.getId(), c.getNumero(), c.getFaiteLe(), c.getAgeGestationnel(), c.getPoids(), c.getTensionSystolique(),
-                c.getTensionDiastolique(), c.getHauteurUterine(), c.getBruitsCoeur(), c.getMouvementsActifs(), c.getPresentation(), c.getOedemes(),
-                c.getProteinurie(), c.getHemoglobine(), c.getDosePaludisme(), c.getDoseTetanos(), c.isFerAcideFolique(), c.isMoustiquaire(),
-                c.isDeparasitage(), c.getExamens(), c.getObservations(), c.getProchainRendezVous(), c.getAuteurNom(), c.getAnnuleLe(),
-                c.getMotifAnnulation());
+        return new VueCpn(c.getId(), c.getNumero(), c.getFaiteLe(), c.getAgeGestationnel(), c.listePlaintes().stream().map(Enum::name).toList(),
+                c.getPlaintesDetail(), c.getPoids(), c.getTensionSystolique(), c.getTensionDiastolique(), c.getPouls(), c.getTemperature(),
+                c.getHauteurUterine(), c.getBruitsCoeur(), c.getMouvementsActifs(), c.getPresentation(), c.getOedemes(), c.getProteinurie(),
+                c.getGlycosurie(), c.getHemoglobine(), c.getDosePaludisme(), c.getDoseTetanos(), c.isFerAcideFolique(), c.isMoustiquaire(),
+                c.isDeparasitage(), c.listeConseils().stream().map(Enum::name).toList(), c.getExamens(), c.getObservations(),
+                c.getProchainRendezVous(), c.getAuteurNom(), c.getModifieLe(), c.getAnnuleLe(), c.getMotifAnnulation());
+    }
+
+    private static VueExamen vueExamen(ExamenPrenatal e) {
+        return new VueExamen(e.getId(), e.getCode(), e.getCode().libelle, e.getFaitLe(), e.getResultat(), e.getInterpretation(), e.getCommentaire(),
+                e.getAuteurNom());
+    }
+
+    private static VuePtme vuePtme(SuiviPtme s) {
+        return new VuePtme(s.isConseilPreTest(), s.getStatut(), s.getDateDepistage(), s.isResultatAnnonce(), s.getPartenaire(), s.isSousArv(),
+                s.getDebutArv(), s.getSchemaArv(), s.getObservance(), s.getChargeVirale(), s.getDateChargeVirale(), s.getProphylaxieEnfant(),
+                s.getDebutProphylaxie(), s.getCotrimoxazoleEnfant(), s.getAlimentation(), s.getPcrEnfant(), s.getDatePcr(), s.getSerologie18Mois(),
+                s.getObservations(), s.getModifieLe(), s.getModifiePar());
+    }
+
+    private static VueAccouchement vueAccouchement(Accouchement a, List<NouveauNe> enfants) {
+        return new VueAccouchement(a.getId(), a.getSurvenuLe(), a.getAgeGestationnel(), a.getMode(), a.getPresentation(), a.getDebutTravail(),
+                a.getRuptureMembranes(), a.getLiquide(), a.getDilatationAdmission(), a.getPartogramme(), a.getDureeTravail(), a.getDureeExpulsion(),
+                a.getDelivrance(), a.getUterotonique(), a.getTractionCordon(), a.getMassageUterin(), a.getClampageTardif(), a.getPlacentaComplet(),
+                a.getRevisionUterine(), a.gatpa(), a.getPerteSanguine(), a.getPerinee(), a.getDechirureDegre(), a.getSuture(),
+                a.getIndicationCesarienne(), a.getAnesthesie(), a.listeComplications().stream().map(Enum::name).toList(), a.getSulfateMagnesium(),
+                a.getAntibiotiques(), a.getTransfusion(), a.getEtatMere(), a.getComplications(), a.getAccoucheur(), a.getQualification(),
+                a.getSejour() == null ? null : a.getSejour().getId(), enfants.stream().map(MaterniteService::vueEnfant).toList());
     }
 
     private static VueEnfant vueEnfant(NouveauNe n) {
         Patient p = n.getPatient();
         return new VueEnfant(n.getId(), n.getRang(), n.getSexe(), n.getIssue(), n.getPoids(), n.getTaille(), n.getPerimetreCranien(),
-                n.getApgar1(), n.getApgar5(), n.getApgar10(), n.isReanimation(), n.isAllaitementPrecoce(), n.isVitamineK(),
-                n.isVaccinsNaissance(), n.getObservations(), p == null ? null : p.getId(), p == null ? null : nom(p),
-                p == null ? null : p.getNumeroDossier());
+                n.getTemperature(), n.getApgar1(), n.getApgar5(), n.getApgar10(), n.isReanimation(), n.isAllaitementPrecoce(), n.isVitamineK(),
+                n.isVaccinsNaissance(), n.getSechage(), n.getPeauAPeau(), n.getSoinsCordon(), n.getSoinsYeux(), n.getBcg(), n.getPolio0(),
+                n.getHepatiteB0(), n.getProphylaxieArv(), n.getRefere(), n.getMalformation(), n.getObservations(),
+                p == null ? null : p.getId(), p == null ? null : nom(p), p == null ? null : p.getNumeroDossier());
     }
 
-    private static VueCpon vueCpon(ConsultationPostnatale c) {
-        return new VueCpon(c.getId(), c.getFaiteLe(), c.getJoursApres(), c.getTensionSystolique(), c.getTensionDiastolique(),
-                c.getTemperature(), c.getInvolutionNormale(), c.getLochies(), c.getAllaitement(), c.getPlanification(), c.getEtatEnfant(),
-                c.getObservations(), c.getAuteurNom());
+    private static VueSurveillance vueSurveillance(SurveillancePostPartum s) {
+        return new VueSurveillance(s.getId(), s.getFaiteLe(), s.getMinutesApres(), s.getTensionSystolique(), s.getTensionDiastolique(), s.getPouls(),
+                s.getTemperature(), s.getGlobe(), s.getSaignement(), s.getMiction(), s.getTeteeEnfant(), s.getEtatEnfant(), s.getObservations(),
+                s.danger(), s.getAuteurNom());
+    }
+
+    private static VueCpon vueCpon(ConsultationPostnatale c, int numero) {
+        return new VueCpon(c.getId(), numero, c.getFaiteLe(), c.getJoursApres(), c.getTensionSystolique(), c.getTensionDiastolique(), c.getPouls(),
+                c.getTemperature(), c.getHemoglobine(), c.getInvolutionNormale(), c.getLochies(), c.getSeins(), c.getCicatrice(),
+                c.getSignesDepression(), c.getAllaitement(), c.getFerDonne(), c.getVitamineA(), c.getPlanification(), c.getMethodePf(),
+                c.getPoidsEnfant(), c.getTemperatureEnfant(), c.getCordon(), c.getIctere(), c.getVaccinsEnfantAJour(), c.getEtatEnfant(),
+                c.getObservations(), c.getProchainRendezVous(), c.getAuteurNom());
+    }
+
+    private static VuePf vuePf(ConsultationPf c) {
+        return new VuePf(c.getId(), c.getGrossesse() == null ? null : c.getGrossesse().getId(), c.getFaiteLe(), c.getType(), c.getMethode(),
+                c.getQuantite(), c.getPoids(), c.getTensionSystolique(), c.getTensionDiastolique(), c.getProchainRendezVous(), c.getRetraitPrevu(),
+                c.getEffetsSecondaires(), c.getObservations(), c.getAuteurNom(), c.getAnnuleLe(), c.getMotifAnnulation());
+    }
+
+    // ---------------------------------------------------------------- Outils
+
+    private Patient patiente(Long id) {
+        Patient patient = patients.findById(id).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Patiente introuvable."));
+        if (patient.getSexe() != null && Set.of("HOMME", "M", "MASCULIN").contains(patient.getSexe().trim().toUpperCase(Locale.ROOT))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Ce dossier est celui d’un homme.");
+        }
+        return patient;
     }
 
     private Grossesse enCours(Long id) {
@@ -495,9 +976,6 @@ public class MaterniteService {
         return liste.stream().filter(c -> !c.annulee()).toList();
     }
 
-    private static String sa(int jours) { return jours / SEMAINE + " SA" + (jours % SEMAINE == 0 ? "" : " + " + jours % SEMAINE + " j"); }
-    private static final java.time.format.DateTimeFormatter JOUR = java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH);
-
     private static int valeur(Integer nombre) { return nombre == null ? 0 : nombre; }
 
     private static ResponseStatusException introuvable() { return erreur(HttpStatus.NOT_FOUND, "Grossesse introuvable."); }
@@ -508,64 +986,137 @@ public class MaterniteService {
 
     public record Alerte(Niveau niveau, String texte) { }
 
+    public record Choix(String code, String libelle, String groupe) { }
+
+    public record ChoixBilan(String code, String libelle, String moment, boolean essentiel) { }
+
+    public record ChoixMethode(String code, String libelle, int jours, int annees, boolean parUnite) { }
+
+    public record Referentiels(List<Choix> risques, List<Choix> antecedents, List<Choix> plaintes, List<Choix> conseils, List<Choix> presentations,
+                               List<Choix> complications, List<ChoixBilan> bilans, List<ChoixMethode> methodesPf, List<Choix> typesPf,
+                               List<Choix> statutsVih, List<Integer> calendrierCpn) { }
+
     public record Indicateurs(int enCours, int termeProche, int aRisque, int rendezVousDuJour, int accouchementsDuMois,
-                              int naissancesVivantes, int cesariennesDuMois) { }
+                              int naissancesVivantes, int cesariennesDuMois, int pfDuMois, int pfEnRetard) { }
 
     public record Resume(Long id, Long patientId, String patiente, String numeroDossier, Integer age, String telephone, Statut statut,
                          LocalDate termePrevu, int ageGestationnel, int gestite, int parite, int consultations,
                          LocalDate derniereConsultation, LocalDate prochainRendezVous, List<String> risques, List<Alerte> alertes,
                          LocalDate finLe, Mode modeAccouchement, int enfantsVivants) { }
 
-    public record Tableau(LocalDate jour, Indicateurs indicateurs, List<Resume> enCours, List<Resume> recentes) { }
+    public record RendezVousPf(Long patientId, String patiente, String numeroDossier, String telephone, ConsultationPf.Methode methode,
+                               String methodeLibelle, LocalDate derniereVisite, LocalDate prochainRendezVous, int joursDeRetard) { }
 
-    public record VueCpn(Long id, int numero, LocalDate faiteLe, int ageGestationnel, Double poids, Integer tensionSystolique,
-                         Integer tensionDiastolique, Integer hauteurUterine, Integer bruitsCoeur, Boolean mouvementsActifs,
-                         Presentation presentation, Boolean oedemes, Proteinurie proteinurie, Double hemoglobine, Integer dosePaludisme,
-                         Integer doseTetanos, boolean ferAcideFolique, boolean moustiquaire, boolean deparasitage, String examens,
-                         String observations, LocalDate prochainRendezVous, String auteur, Instant annuleLe, String motifAnnulation) { }
+    public record Tableau(LocalDate jour, Indicateurs indicateurs, List<Resume> enCours, List<Resume> recentes, List<RendezVousPf> pf) { }
 
-    public record VueEnfant(Long id, int rang, Sexe sexe, Issue issue, Integer poids, Double taille, Double perimetreCranien,
+    public record Calendrier(int cpnFaites, int cpnAttendues, Integer prochainContactSa, int tpiDonnees, int vatRecues, int vatAvantGrossesse,
+                             List<String> bilansManquants) { }
+
+    public record VueCpn(Long id, int numero, LocalDate faiteLe, int ageGestationnel, List<String> plaintes, String plaintesDetail, Double poids,
+                         Integer tensionSystolique, Integer tensionDiastolique, Integer pouls, Double temperature, Integer hauteurUterine,
+                         Integer bruitsCoeur, Boolean mouvementsActifs, Presentation presentation, Boolean oedemes, Proteinurie proteinurie,
+                         Boolean glycosurie, Double hemoglobine, Integer dosePaludisme, Integer doseTetanos, boolean ferAcideFolique,
+                         boolean moustiquaire, boolean deparasitage, List<String> conseils, String examens, String observations,
+                         LocalDate prochainRendezVous, String auteur, Instant modifieLe, Instant annuleLe, String motifAnnulation) { }
+
+    public record VueExamen(Long id, ExamenPrenatal.Code code, String libelle, LocalDate faitLe, String resultat, Interpretation interpretation,
+                            String commentaire, String auteur) { }
+
+    public record VuePtme(boolean conseilPreTest, SuiviPtme.StatutVih statut, LocalDate dateDepistage, boolean resultatAnnonce,
+                          SuiviPtme.Resultat partenaire, boolean sousArv, LocalDate debutArv, String schemaArv, SuiviPtme.Observance observance,
+                          Integer chargeVirale, LocalDate dateChargeVirale, String prophylaxieEnfant, LocalDate debutProphylaxie,
+                          Boolean cotrimoxazoleEnfant, SuiviPtme.AlimentationEnfant alimentation, SuiviPtme.Resultat pcrEnfant, LocalDate datePcr,
+                          SuiviPtme.Resultat serologie18Mois, String observations, Instant modifieLe, String modifiePar) { }
+
+    public record VueEnfant(Long id, int rang, Sexe sexe, Issue issue, Integer poids, Double taille, Double perimetreCranien, Double temperature,
                             Integer apgar1, Integer apgar5, Integer apgar10, boolean reanimation, boolean allaitementPrecoce,
-                            boolean vitamineK, boolean vaccinsNaissance, String observations, Long patientId, String patient,
-                            String numeroDossier) { }
+                            boolean vitamineK, boolean vaccinsNaissance, Boolean sechage, Boolean peauAPeau, Boolean soinsCordon, Boolean soinsYeux,
+                            Boolean bcg, Boolean polio0, Boolean hepatiteB0, Boolean prophylaxieArv, Boolean refere, String malformation,
+                            String observations, Long patientId, String patient, String numeroDossier) { }
 
-    public record VueAccouchement(Long id, Instant survenuLe, int ageGestationnel, Mode mode, Presentation presentation,
-                                  Integer dureeTravail, Delivrance delivrance, Integer perteSanguine, Perinee perinee, EtatMere etatMere,
-                                  String complications, String accoucheur, Long sejourId, List<VueEnfant> enfants) { }
+    public record VueAccouchement(Long id, Instant survenuLe, int ageGestationnel, Mode mode, Presentation presentation, Instant debutTravail,
+                                  Instant ruptureMembranes, Liquide liquide, Integer dilatationAdmission, Boolean partogramme, Integer dureeTravail,
+                                  Integer dureeExpulsion, Delivrance delivrance, Uterotonique uterotonique, Boolean tractionCordon,
+                                  Boolean massageUterin, Boolean clampageTardif, Boolean placentaComplet, Boolean revisionUterine, boolean gatpa,
+                                  Integer perteSanguine, Perinee perinee, Integer dechirureDegre, Boolean suture, String indicationCesarienne,
+                                  Anesthesie anesthesie, List<String> complicationsCochees, Boolean sulfateMagnesium, Boolean antibiotiques,
+                                  Boolean transfusion, EtatMere etatMere, String complications, String accoucheur, Qualification qualification,
+                                  Long sejourId, List<VueEnfant> enfants) { }
 
-    public record VueCpon(Long id, LocalDate faiteLe, int joursApres, Integer tensionSystolique, Integer tensionDiastolique,
-                          Double temperature, Boolean involutionNormale, Lochies lochies, Allaitement allaitement, String planification,
-                          String etatEnfant, String observations, String auteur) { }
+    public record VueSurveillance(Long id, Instant faiteLe, int minutesApres, Integer tensionSystolique, Integer tensionDiastolique, Integer pouls,
+                                  Double temperature, Globe globe, Saignement saignement, Boolean miction, Boolean teteeEnfant, String etatEnfant,
+                                  String observations, boolean danger, String auteur) { }
 
-    public record Dossier(Long id, Long patientId, String patiente, String numeroDossier, Integer age, String telephone,
-                          String groupeSanguin, Statut statut, LocalDate ddr, LocalDate termePrevu, LocalDate debut, int ageGestationnel,
-                          int gestite, int parite, int enfantsVivants, int avortements, int cesariennes, List<String> risques,
-                          String antecedents, LocalDate finLe, String motifInterruption, List<Alerte> alertes, List<VueCpn> consultations,
-                          VueAccouchement accouchement, List<VueCpon> suites, List<Resume> autresGrossesses, Instant ouverteLe) { }
+    public record VueCpon(Long id, int numero, LocalDate faiteLe, int joursApres, Integer tensionSystolique, Integer tensionDiastolique,
+                          Integer pouls, Double temperature, Double hemoglobine, Boolean involutionNormale, Lochies lochies, Seins seins,
+                          Cicatrice cicatrice, Boolean signesDepression, Allaitement allaitement, Boolean ferDonne, Boolean vitamineA,
+                          String planification, ConsultationPf.Methode methodePf, Integer poidsEnfant, Double temperatureEnfant, Cordon cordon,
+                          Boolean ictere, Boolean vaccinsEnfantAJour, String etatEnfant, String observations, LocalDate prochainRendezVous,
+                          String auteur) { }
+
+    public record VuePf(Long id, Long grossesseId, LocalDate faiteLe, ConsultationPf.Type type, ConsultationPf.Methode methode, Integer quantite,
+                        Double poids, Integer tensionSystolique, Integer tensionDiastolique, LocalDate prochainRendezVous, LocalDate retraitPrevu,
+                        String effetsSecondaires, String observations, String auteur, Instant annuleLe, String motifAnnulation) { }
+
+    public record Dossier(Long id, Long patientId, String patiente, String numeroDossier, Integer age, LocalDate dateNaissance, String telephone,
+                          String adresse, String contactUrgence, String groupeSanguin, Statut statut, LocalDate ddr, LocalDate termePrevu,
+                          LocalDate debut, int ageGestationnel, int gestite, int parite, int enfantsVivants, int avortements, int cesariennes,
+                          List<String> risques, List<String> antecedentsCoches, String antecedents, LocalDate dernierAccouchement,
+                          Integer intervalleMois, Integer vatAnterieures, Integer tailleMere, LocalDate finLe, String motifInterruption,
+                          List<Alerte> alertes, Calendrier calendrier, List<VueCpn> consultations, List<VueExamen> examens, VuePtme ptme,
+                          VueAccouchement accouchement, List<VueSurveillance> surveillances, List<VueCpon> suites, List<VuePf> planification,
+                          List<Resume> autresGrossesses, Instant ouverteLe) { }
 
     public record FicheGrossesse(Long patientId, LocalDate ddr, LocalDate termePrevu, BigDecimal gestite, BigDecimal parite,
                                  BigDecimal enfantsVivants, BigDecimal avortements, BigDecimal cesariennes, List<Risque> risques,
-                                 String antecedents) { }
+                                 String antecedents, List<Antecedent> antecedentsCoches, LocalDate dernierAccouchement,
+                                 BigDecimal vatAnterieures, BigDecimal tailleMere) { }
 
     public record Interruption(LocalDate date, String motif) { }
 
     public record Motif(String motif) { }
 
-    public record FicheCpn(LocalDate faiteLe, BigDecimal poids, BigDecimal tensionSystolique, BigDecimal tensionDiastolique,
-                           BigDecimal hauteurUterine, BigDecimal bruitsCoeur, Boolean mouvementsActifs, Presentation presentation,
-                           Boolean oedemes, Proteinurie proteinurie, BigDecimal hemoglobine, BigDecimal dosePaludisme,
-                           BigDecimal doseTetanos, Boolean ferAcideFolique, Boolean moustiquaire, Boolean deparasitage, String examens,
-                           String observations, LocalDate prochainRendezVous) { }
+    public record FicheCpn(LocalDate faiteLe, List<Plainte> plaintes, String plaintesDetail, BigDecimal poids, BigDecimal tensionSystolique,
+                           BigDecimal tensionDiastolique, BigDecimal pouls, BigDecimal temperature, BigDecimal hauteurUterine,
+                           BigDecimal bruitsCoeur, Boolean mouvementsActifs, Presentation presentation, Boolean oedemes, Proteinurie proteinurie,
+                           Boolean glycosurie, BigDecimal hemoglobine, BigDecimal dosePaludisme, BigDecimal doseTetanos, Boolean ferAcideFolique,
+                           Boolean moustiquaire, Boolean deparasitage, List<Conseil> conseils, String examens, String observations,
+                           LocalDate prochainRendezVous, List<Antecedent> antecedents) { }
 
-    public record FicheNouveauNe(Sexe sexe, Issue issue, BigDecimal poids, BigDecimal taille, BigDecimal perimetreCranien,
+    public record FicheExamen(ExamenPrenatal.Code code, LocalDate faitLe, String resultat, Interpretation interpretation, String commentaire) { }
+
+    public record FichePtme(Boolean conseilPreTest, SuiviPtme.StatutVih statut, LocalDate dateDepistage, Boolean resultatAnnonce,
+                            SuiviPtme.Resultat partenaire, Boolean sousArv, LocalDate debutArv, String schemaArv, SuiviPtme.Observance observance,
+                            BigDecimal chargeVirale, LocalDate dateChargeVirale, String prophylaxieEnfant, LocalDate debutProphylaxie,
+                            Boolean cotrimoxazoleEnfant, SuiviPtme.AlimentationEnfant alimentation, SuiviPtme.Resultat pcrEnfant, LocalDate datePcr,
+                            SuiviPtme.Resultat serologie18Mois, String observations) { }
+
+    public record FicheNouveauNe(Sexe sexe, Issue issue, BigDecimal poids, BigDecimal taille, BigDecimal perimetreCranien, BigDecimal temperature,
                                  BigDecimal apgar1, BigDecimal apgar5, BigDecimal apgar10, Boolean reanimation, Boolean allaitementPrecoce,
-                                 Boolean vitamineK, Boolean vaccinsNaissance, String observations, Boolean creerDossier, String prenom) { }
+                                 Boolean vitamineK, Boolean vaccinsNaissance, Boolean sechage, Boolean peauAPeau, Boolean soinsCordon,
+                                 Boolean soinsYeux, Boolean bcg, Boolean polio0, Boolean hepatiteB0, Boolean prophylaxieArv, Boolean refere,
+                                 String malformation, String observations, Boolean creerDossier, String prenom) { }
 
-    public record FicheAccouchement(Instant survenuLe, Mode mode, Presentation presentation, BigDecimal dureeTravail,
-                                    Delivrance delivrance, BigDecimal perteSanguine, Perinee perinee, EtatMere etatMere,
-                                    String complications, String accoucheur, Long sejourId, List<FicheNouveauNe> enfants) { }
+    public record FicheAccouchement(Instant survenuLe, Mode mode, Presentation presentation, Instant debutTravail, Instant ruptureMembranes,
+                                    Liquide liquide, BigDecimal dilatationAdmission, Boolean partogramme, BigDecimal dureeTravail,
+                                    BigDecimal dureeExpulsion, Delivrance delivrance, Uterotonique uterotonique, Boolean tractionCordon,
+                                    Boolean massageUterin, Boolean clampageTardif, Boolean placentaComplet, Boolean revisionUterine,
+                                    BigDecimal perteSanguine, Perinee perinee, BigDecimal dechirureDegre, Boolean suture, String indicationCesarienne,
+                                    Anesthesie anesthesie, List<Complication> complicationsCochees, Boolean sulfateMagnesium, Boolean antibiotiques,
+                                    Boolean transfusion, EtatMere etatMere, String complications, String accoucheur, Qualification qualification,
+                                    Long sejourId, List<FicheNouveauNe> enfants) { }
 
-    public record FicheCpon(LocalDate faiteLe, BigDecimal tensionSystolique, BigDecimal tensionDiastolique, BigDecimal temperature,
-                            Boolean involutionNormale, Lochies lochies, Allaitement allaitement, String planification, String etatEnfant,
-                            String observations) { }
+    public record FicheSurveillance(Instant faiteLe, BigDecimal tensionSystolique, BigDecimal tensionDiastolique, BigDecimal pouls,
+                                    BigDecimal temperature, Globe globe, Saignement saignement, Boolean miction, Boolean teteeEnfant,
+                                    String etatEnfant, String observations) { }
+
+    public record FicheCpon(LocalDate faiteLe, BigDecimal tensionSystolique, BigDecimal tensionDiastolique, BigDecimal pouls, BigDecimal temperature,
+                            BigDecimal hemoglobine, Boolean involutionNormale, Lochies lochies, Seins seins, Cicatrice cicatrice,
+                            Boolean signesDepression, Allaitement allaitement, Boolean ferDonne, Boolean vitamineA, String planification,
+                            ConsultationPf.Methode methodePf, BigDecimal poidsEnfant, BigDecimal temperatureEnfant, Cordon cordon, Boolean ictere,
+                            Boolean vaccinsEnfantAJour, String etatEnfant, String observations, LocalDate prochainRendezVous) { }
+
+    public record FichePf(Long grossesseId, LocalDate faiteLe, ConsultationPf.Type type, ConsultationPf.Methode methode, BigDecimal quantite,
+                          BigDecimal poids, BigDecimal tensionSystolique, BigDecimal tensionDiastolique, LocalDate prochainRendezVous,
+                          LocalDate retraitPrevu, String effetsSecondaires, String observations) { }
 }

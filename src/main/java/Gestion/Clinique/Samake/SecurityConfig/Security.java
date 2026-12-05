@@ -186,12 +186,18 @@ public class Security {
         allow(requests, SOINS_PRESCRIRE, HttpMethod.POST, "/api/soins/sejours/{id}/lignes", "/api/soins/lignes/{id}/arret");
         allow(requests, SOINS_CREATE, HttpMethod.POST, "/api/soins/lignes/{id}/administrations", "/api/soins/administrations/{id}/annuler",
                 "/api/soins/sejours/{id}/constantes", "/api/soins/sejours/{id}/transmissions");
-        allow(requests, MATERNITE_READ, HttpMethod.GET, "/api/maternite/tableau", "/api/maternite/grossesses/{id}",
-                "/api/maternite/patients/{id}/grossesses");
+        allow(requests, MATERNITE_READ, HttpMethod.GET, "/api/maternite/tableau", "/api/maternite/referentiels", "/api/maternite/grossesses/{id}",
+                "/api/maternite/patients/{id}/grossesses", "/api/maternite/patients/{id}/pf");
         allow(requests, MATERNITE_CREATE, HttpMethod.POST, "/api/maternite/grossesses", "/api/maternite/grossesses/{id}/consultations",
-                "/api/maternite/grossesses/{id}/accouchement", "/api/maternite/grossesses/{id}/suites");
-        allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}");
-        allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler");
+                "/api/maternite/grossesses/{id}/accouchement", "/api/maternite/grossesses/{id}/suites", "/api/maternite/grossesses/{id}/examens",
+                "/api/maternite/grossesses/{id}/surveillances", "/api/maternite/patients/{id}/pf");
+        allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}", "/api/maternite/consultations/{id}",
+                "/api/maternite/examens/{id}", "/api/maternite/accouchements/{id}", "/api/maternite/nouveau-nes/{id}",
+                "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.DELETE, "/api/maternite/examens/{id}", "/api/maternite/surveillances/{id}");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler",
+                "/api/maternite/pf/{id}/annuler");
         allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",
                 "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/{id}",
                 "/api/reeducation/patients/{id}/programmes");

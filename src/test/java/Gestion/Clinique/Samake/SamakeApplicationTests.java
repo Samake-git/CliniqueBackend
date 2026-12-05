@@ -1064,7 +1064,7 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("Hémorragie"), alertes);
         org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("mort-né"), alertes);
         org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("petit poids"), alertes);
-        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("consultation postnatale"), alertes);
+        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("CPoN 1"), alertes);
         envoyer(admin, base + "/accouchement", accouchement, 409);
         envoyer(admin, base + "/consultations", Map.of("poids", 60), 409);
 
@@ -1072,7 +1072,7 @@ class SamakeApplicationTests {
         dossier = json.readTree(envoyer(admin, base + "/suites", Map.of("tensionSystolique", 120, "tensionDiastolique", 80,
                 "temperature", 37.2, "lochies", "NORMALES", "allaitement", "EXCLUSIF", "planification", "Implant"), 201));
         org.junit.jupiter.api.Assertions.assertEquals(1, dossier.get("suites").size());
-        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("consultation postnatale"));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("CPoN 1"));
         envoyer(admin, base + "/suites", Map.of("faiteLe", aujourdHui.minusDays(3).toString()), 400);
 
         // Avant 22 SA, l'issue s'enregistre comme une interruption.
@@ -1090,6 +1090,159 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals("INTERROMPUE", dossier.get("statut").asText());
         mvc.perform(get("/api/maternite/patients/" + mere.getId() + "/grossesses").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].enfantsVivants").value(1));
+    }
+
+    @Test
+    void materniteCpnBilansPtmeAccouchementOmsSuitesCponEtPf() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Patient mere = new Patient();
+        mere.setNom("Keïta");
+        mere.setPrenom("Mariam");
+        mere.setSexe("Femme");
+        mere = patients.save(mere);
+
+        // Ouverture à 37 SA : antécédents cochés, intervalle intergénésique court, VAT reçues avant la grossesse.
+        var ddr = aujourdHui.minusWeeks(37);
+        var fiche = new java.util.HashMap<String, Object>(Map.of("patientId", mere.getId(), "ddr", ddr.toString(), "gestite", 2, "parite", 1,
+                "enfantsVivants", 1, "antecedentsCoches", java.util.List.of("ASTHME", "CARDIOPATHIE"),
+                "dernierAccouchement", ddr.minusMonths(18).toString(), "vatAnterieures", 1, "tailleMere", 148));
+        var dossier = json.readTree(envoyer(admin, "/api/maternite/grossesses", fiche, 201));
+        long grossesse = dossier.get("id").asLong();
+        String base = "/api/maternite/grossesses/" + grossesse;
+        String risques = dossier.get("risques").toString();
+        for (String r : java.util.List.of("IIG_COURT", "ASTHME", "CARDIOPATHIE", "PETITE_TAILLE")) org.junit.jupiter.api.Assertions.assertTrue(risques.contains(r), risques);
+        org.junit.jupiter.api.Assertions.assertEquals(18, dossier.get("intervalleMois").asInt());
+        fiche.put("dernierAccouchement", ddr.plusDays(3).toString());
+        envoyer(admin, "/api/maternite/grossesses", fiche, 409);
+        appeler(HttpMethod.PUT, admin, base, fiche, 400);
+        mvc.perform(get("/api/maternite/referentiels").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.presentations[?(@.code == 'SIEGE_DECOMPLETE')]").exists())
+                .andExpect(jsonPath("$.calendrierCpn.length()").value(8));
+
+        // CPN saisie aujourd'hui puis CPN ancienne saisie en retard : elle prend le numéro 1.
+        var cpn = new java.util.HashMap<String, Object>(Map.of("faiteLe", aujourdHui.toString(), "plaintes", java.util.List.of("CEPHALEES", "TROUBLES_VISUELS"),
+                "hauteurUterine", 18, "bruitsCoeur", 140, "presentation", "SIEGE_DECOMPLETE", "dosePaludisme", 1, "doseTetanos", 2,
+                "conseils", java.util.List.of("PLAN_ACCOUCHEMENT", "SIGNES_DANGER"), "antecedents", java.util.List.of("ASTHME", "CARDIOPATHIE", "HTA")));
+        dossier = json.readTree(envoyer(admin, base + "/consultations", cpn, 201));
+        String alertes = dossier.get("alertes").toString();
+        for (String texte : java.util.List.of("moins de 19 cm", "Siège décomplété", "Signes de danger", "1 CPN faite(s) sur 6")) {
+            org.junit.jupiter.api.Assertions.assertTrue(alertes.contains(texte), texte + " absent de " + alertes);
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("risques").toString().contains("HTA"));
+        org.junit.jupiter.api.Assertions.assertEquals(2, dossier.get("consultations").get(0).get("conseils").size());
+        var ancienne = new java.util.HashMap<String, Object>(Map.of("faiteLe", ddr.plusWeeks(12).toString(), "dosePaludisme", 2));
+        envoyer(admin, base + "/consultations", ancienne, 400);
+        ancienne.remove("dosePaludisme");
+        ancienne.put("doseTetanos", 1);
+        envoyer(admin, base + "/consultations", ancienne, 400);
+        ancienne.put("doseTetanos", 3);
+        envoyer(admin, base + "/consultations", ancienne, 400);
+        ancienne.remove("doseTetanos");
+        ancienne.put("hauteurUterine", 9);
+        dossier = json.readTree(envoyer(admin, base + "/consultations", ancienne, 201));
+        var premiere = trouver(dossier.get("consultations"), "faiteLe", ddr.plusWeeks(12).toString());
+        org.junit.jupiter.api.Assertions.assertEquals(1, premiere.get("numero").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(2, trouver(dossier.get("consultations"), "faiteLe", aujourdHui.toString()).get("numero").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(2, dossier.get("calendrier").get("vatRecues").asInt());
+
+        // Tout reste modifiable : la CPN du jour passe à 37 cm, l'alerte change.
+        long cpnDuJour = trouver(dossier.get("consultations"), "faiteLe", aujourdHui.toString()).get("id").asLong();
+        cpn.put("hauteurUterine", 37);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/consultations/" + cpnDuJour, cpn, 200));
+        alertes = dossier.get("alertes").toString();
+        org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("plus de 35 cm"), alertes);
+        org.junit.jupiter.api.Assertions.assertFalse(alertes.contains("moins de 19 cm"), alertes);
+
+        // Bilans prénatals : VIH positif → PTME ouvert automatiquement ; rhésus négatif reporté sur le dossier patient.
+        envoyer(admin, base + "/examens", Map.of("resultat", "x"), 400);
+        dossier = json.readTree(envoyer(admin, base + "/examens", Map.of("code", "VIH", "interpretation", "POSITIF"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals("POSITIVE_DEPISTEE", dossier.get("ptme").get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Sérologie VIH positive"));
+        dossier = json.readTree(envoyer(admin, base + "/examens", Map.of("code", "GROUPE_RHESUS", "resultat", "O-"), 201));
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Rhésus négatif"));
+        org.junit.jupiter.api.Assertions.assertEquals("O-", patients.findById(mere.getId()).orElseThrow().getGroupeSanguin());
+        long syphilis = trouver(json.readTree(envoyer(admin, base + "/examens", Map.of("code", "SYPHILIS", "interpretation", "POSITIF"), 201))
+                .get("examens"), "code", "SYPHILIS").get("id").asLong();
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/examens/" + syphilis, Map.of("code", "SYPHILIS", "interpretation", "NEGATIF"), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("Syphilis positive"));
+        dossier = json.readTree(appeler(HttpMethod.DELETE, admin, "/api/maternite/examens/" + syphilis, Map.of(), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(2, dossier.get("examens").size());
+        appeler(HttpMethod.PUT, admin, base + "/ptme", Map.of("statut", "NEGATIVE", "sousArv", true), 400);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, base + "/ptme", Map.of("statut", "POSITIVE_DEPISTEE", "conseilPreTest", true,
+                "sousArv", true, "debutArv", aujourdHui.toString(), "schemaArv", "TDF + 3TC + DTG", "chargeVirale", 40), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("Sérologie VIH positive"));
+
+        // Accouchement avec les paramètres OMS : GATPA, éclampsie, nouveau-né hypotherme exposé au VIH.
+        var enfant = new java.util.HashMap<String, Object>(Map.of("sexe", "M", "poids", 3100, "temperature", 35.9, "apgar1", 8, "apgar5", 9,
+                "sechage", true, "peauAPeau", true, "vitamineK", true, "bcg", true, "polio0", true));
+        var survenu = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusSeconds(3600);
+        var accouchement = new java.util.HashMap<String, Object>(Map.of("survenuLe", survenu.toString(), "mode", "VOIE_BASSE",
+                "debutTravail", survenu.minusSeconds(8 * 3600).toString(), "liquide", "CLAIR", "partogramme", true, "uterotonique", "OCYTOCINE",
+                "tractionCordon", true, "massageUterin", true, "placentaComplet", true, "perteSanguine", 300));
+        accouchement.put("complicationsCochees", java.util.List.of("ECLAMPSIE"));
+        accouchement.put("sulfateMagnesium", true);
+        accouchement.put("enfants", java.util.List.of(enfant));
+        dossier = json.readTree(envoyer(admin, base + "/accouchement", accouchement, 201));
+        var a = dossier.get("accouchement");
+        org.junit.jupiter.api.Assertions.assertTrue(a.get("gatpa").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals(480, a.get("dureeTravail").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(a.get("enfants").get(0).get("vaccinsNaissance").asBoolean());
+        alertes = dossier.get("alertes").toString();
+        for (String texte : java.util.List.of("Éclampsie", "hypothermie", "prophylaxie ARV", "toutes les 15 minutes", "CPoN 1")) {
+            org.junit.jupiter.api.Assertions.assertTrue(alertes.contains(texte), texte + " absent de " + alertes);
+        }
+        accouchement.put("perteSanguine", 900);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/accouchements/" + a.get("id").asLong(), accouchement, 200));
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("accouchement").get("complicationsCochees").toString().contains("HPP"));
+        enfant.put("temperature", 36.8);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/nouveau-nes/" + a.get("enfants").get(0).get("id").asLong(), enfant, 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("hypothermie"));
+
+        // Suites de couches : uniquement dans les 6 heures, signe de danger signalé.
+        envoyer(admin, base + "/surveillances", Map.of("faiteLe", survenu.plusSeconds(7 * 3600).toString()), 400);
+        dossier = json.readTree(envoyer(admin, base + "/surveillances", Map.of("faiteLe", survenu.plusSeconds(1800).toString(),
+                "tensionSystolique", 170, "tensionDiastolique", 115, "pouls", 96, "globe", "BIEN_FORME", "saignement", "NORMAL"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(30, dossier.get("surveillances").get(0).get("minutesApres").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Suites de couches : signe de danger"));
+        long surveillance = dossier.get("surveillances").get(0).get("id").asLong();
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/surveillances/" + surveillance, Map.of("faiteLe", survenu.plusSeconds(1800).toString(),
+                "tensionSystolique", 120, "tensionDiastolique", 80, "globe", "BIEN_FORME"), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("signe de danger"));
+
+        // CPoN puis modification ; PTME : prophylaxie de l'enfant.
+        dossier = json.readTree(envoyer(admin, base + "/suites", Map.of("tensionSystolique", 120, "tensionDiastolique", 80, "seins", "NORMAUX",
+                "methodePf", "IMPLANT_5_ANS", "cordon", "PROPRE", "temperatureEnfant", 38.2), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(1, dossier.get("suites").get(0).get("numero").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("température anormale de l’enfant"));
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/suites/" + dossier.get("suites").get(0).get("id").asLong(),
+                Map.of("tensionSystolique", 120, "tensionDiastolique", 80, "temperatureEnfant", 37.0), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("température anormale"));
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, base + "/ptme", Map.of("statut", "POSITIVE_DEPISTEE", "sousArv", true,
+                "prophylaxieEnfant", "Névirapine 6 semaines", "debutProphylaxie", aujourdHui.toString(), "alimentation", "ALLAITEMENT_EXCLUSIF"), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("prophylaxie ARV"));
+        // La grossesse accouchée reste modifiable.
+        fiche.put("dernierAccouchement", ddr.minusMonths(30).toString());
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, base, fiche, 200));
+        org.junit.jupiter.api.Assertions.assertEquals("ACCOUCHEE", dossier.get("statut").asText());
+
+        // Planification familiale : rendez-vous calculé, retrait d'implant, rendez-vous dépassé au tableau.
+        String pf = "/api/maternite/patients/" + mere.getId() + "/pf";
+        envoyer(admin, pf, Map.of("type", "RENOUVELLEMENT"), 400);
+        var liste = json.readTree(envoyer(admin, pf, Map.of("type", "PREMIERE", "methode", "INJECTABLE_3_MOIS",
+                "faiteLe", aujourdHui.minusDays(100).toString(), "grossesseId", grossesse), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(aujourdHui.minusDays(9).toString(), liste.get(0).get("prochainRendezVous").asText());
+        mvc.perform(get("/api/maternite/tableau").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pf[?(@.patientId == " + mere.getId() + ")].joursDeRetard").value(9));
+        liste = json.readTree(envoyer(admin, pf, Map.of("type", "CHANGEMENT", "methode", "IMPLANT_5_ANS"), 201));
+        org.junit.jupiter.api.Assertions.assertEquals(aujourdHui.plusYears(5).toString(), liste.get(1).get("retraitPrevu").asText());
+        liste = json.readTree(envoyer(admin, "/api/maternite/pf/" + liste.get(1).get("id").asLong() + "/annuler", Map.of("motif", "Erreur de saisie"), 200));
+        org.junit.jupiter.api.Assertions.assertFalse(liste.get(1).get("annuleLe").isNull());
+        Patient homme = new Patient();
+        homme.setNom("Sangaré");
+        homme.setSexe("Homme");
+        homme = patients.save(homme);
+        envoyer(admin, "/api/maternite/patients/" + homme.getId() + "/pf", Map.of("type", "CONSEIL"), 400);
     }
 
     @Test
@@ -1687,6 +1840,12 @@ class SamakeApplicationTests {
     private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
         for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
         throw new AssertionError("Introuvable : " + champ + " = " + valeur);
+    }
+
+    private String appeler(HttpMethod methode, String jeton, String chemin, Map<String, ?> corps, int attendu) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(methode, chemin).header(HttpHeaders.AUTHORIZATION, jeton)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps)))
+                .andExpect(status().is(attendu)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
     private String envoyer(String jeton, String chemin, Map<String, ?> corps, int attendu) throws Exception {
