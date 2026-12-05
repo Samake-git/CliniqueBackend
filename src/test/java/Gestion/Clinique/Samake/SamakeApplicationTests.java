@@ -1122,11 +1122,11 @@ class SamakeApplicationTests {
 
         // CPN saisie aujourd'hui puis CPN ancienne saisie en retard : elle prend le numéro 1.
         var cpn = new java.util.HashMap<String, Object>(Map.of("faiteLe", aujourdHui.toString(), "plaintes", java.util.List.of("CEPHALEES", "TROUBLES_VISUELS"),
-                "hauteurUterine", 18, "bruitsCoeur", 140, "presentation", "SIEGE_DECOMPLETE", "dosePaludisme", 1, "doseTetanos", 2,
+                "hauteurUterine", 26, "bruitsCoeur", 140, "presentation", "SIEGE_DECOMPLETE", "dosePaludisme", 1, "doseTetanos", 2,
                 "conseils", java.util.List.of("PLAN_ACCOUCHEMENT", "SIGNES_DANGER"), "antecedents", java.util.List.of("ASTHME", "CARDIOPATHIE", "HTA")));
         dossier = json.readTree(envoyer(admin, base + "/consultations", cpn, 201));
         String alertes = dossier.get("alertes").toString();
-        for (String texte : java.util.List.of("moins de 19 cm", "Siège décomplété", "Signes de danger", "1 CPN faite(s) sur 6")) {
+        for (String texte : java.util.List.of("moins de 29 cm", "Siège décomplété", "Signes de danger", "1 CPN faite(s) sur 6")) {
             org.junit.jupiter.api.Assertions.assertTrue(alertes.contains(texte), texte + " absent de " + alertes);
         }
         org.junit.jupiter.api.Assertions.assertTrue(dossier.get("risques").toString().contains("HTA"));
@@ -1152,7 +1152,7 @@ class SamakeApplicationTests {
         dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/consultations/" + cpnDuJour, cpn, 200));
         alertes = dossier.get("alertes").toString();
         org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("plus de 35 cm"), alertes);
-        org.junit.jupiter.api.Assertions.assertFalse(alertes.contains("moins de 19 cm"), alertes);
+        org.junit.jupiter.api.Assertions.assertFalse(alertes.contains("moins de 29 cm"), alertes);
 
         // Bilans prénatals : VIH positif → PTME ouvert automatiquement ; rhésus négatif reporté sur le dossier patient.
         envoyer(admin, base + "/examens", Map.of("resultat", "x"), 400);

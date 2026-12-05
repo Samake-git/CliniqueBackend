@@ -30,7 +30,7 @@ final class AlertesMaternite {
     /** Hauteur utérine au-delà de laquelle une alerte est levée, quel que soit le terme. */
     static final int HU_MAXIMUM = 35;
     /** Hauteur utérine en dessous de laquelle une grossesse à terme est suspecte. */
-    static final int HU_MINIMUM_TERME = 19;
+    static final int HU_MINIMUM_TERME = 29;
     /** Fenêtre de la première dose de TPI (SP) : dès 13 SA, avant 15 SA révolues. */
     static final int TPI_DEBUT_SA = 13;
     static final int TPI_LIMITE_SA = 15;
