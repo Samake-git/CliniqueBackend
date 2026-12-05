@@ -190,12 +190,14 @@ public class Security {
                 "/api/maternite/patients/{id}/grossesses", "/api/maternite/patients/{id}/pf");
         allow(requests, MATERNITE_CREATE, HttpMethod.POST, "/api/maternite/grossesses", "/api/maternite/grossesses/{id}/consultations",
                 "/api/maternite/grossesses/{id}/accouchement", "/api/maternite/grossesses/{id}/suites", "/api/maternite/grossesses/{id}/examens",
-                "/api/maternite/grossesses/{id}/surveillances", "/api/maternite/patients/{id}/pf");
-        allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme");
+                "/api/maternite/grossesses/{id}/surveillances", "/api/maternite/patients/{id}/pf",
+                "/api/maternite/grossesses/{id}/partographe");
+        allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme", "/api/maternite/grossesses/{id}/admission");
         allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}", "/api/maternite/consultations/{id}",
                 "/api/maternite/examens/{id}", "/api/maternite/accouchements/{id}", "/api/maternite/nouveau-nes/{id}",
-                "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}");
-        allow(requests, MATERNITE_UPDATE, HttpMethod.DELETE, "/api/maternite/examens/{id}", "/api/maternite/surveillances/{id}");
+                "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}", "/api/maternite/partographe/{id}");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.DELETE, "/api/maternite/examens/{id}", "/api/maternite/surveillances/{id}",
+                "/api/maternite/partographe/{id}");
         allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler",
                 "/api/maternite/pf/{id}/annuler");
         allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",

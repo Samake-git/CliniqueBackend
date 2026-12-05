@@ -65,6 +65,8 @@ public class MaterniteService {
     private final ExamenPrenatalRepository examens;
     private final SuiviPtmeRepository ptmes;
     private final SurveillancePostPartumRepository surveillances;
+    private final AdmissionTravailRepository admissions;
+    private final SuiviTravailRepository partographe;
     private final ConsultationPfRepository pfs;
     private final PatientRepository patients;
     private final SejourRepository sejours;
@@ -76,7 +78,7 @@ public class MaterniteService {
                             NouveauNeRepository nouveauNes, ConsultationPostnataleRepository postnatales, ExamenPrenatalRepository examens,
                             SuiviPtmeRepository ptmes, SurveillancePostPartumRepository surveillances, ConsultationPfRepository pfs,
                             PatientRepository patients, SejourRepository sejours, RoleRepository roles, PasswordEncoder encodeur,
-                            DossierPatientService dossiers) {
+                            DossierPatientService dossiers, AdmissionTravailRepository admissions, SuiviTravailRepository partographe) {
         this.grossesses = grossesses;
         this.prenatales = prenatales;
         this.accouchements = accouchements;
@@ -91,6 +93,8 @@ public class MaterniteService {
         this.roles = roles;
         this.encodeur = encodeur;
         this.dossiers = dossiers;
+        this.admissions = admissions;
+        this.partographe = partographe;
     }
 
     // ---------------------------------------------------------------- Lecture
@@ -670,6 +674,96 @@ public class MaterniteService {
         return patients.save(enfant);
     }
 
+    // ---------------------------------------------------------------- Salle de naissance : admission et partographe GGTA
+
+    /** Crée ou modifie l'admission en salle de naissance (une par grossesse). */
+    @Transactional
+    public Dossier admettre(Long id, FicheAdmission fiche, Utilisateur auteur) {
+        Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
+        AdmissionTravail admission = admissions.findByGrossesse_Id(id).orElse(null);
+        if (admission == null) {
+            if (!grossesse.enCours()) throw erreur(HttpStatus.CONFLICT, "Cette grossesse est close.");
+            admission = new AdmissionTravail(grossesse, auteur.getId(), nom(auteur));
+        }
+        Instant maintenant = Instant.now().plus(Duration.ofMinutes(5));
+        Instant admise = fiche.admiseLe() == null ? Instant.now() : fiche.admiseLe();
+        if (admise.isAfter(maintenant)) throw erreur(HttpStatus.BAD_REQUEST, "L’heure d’entrée est dans le futur.");
+        int age = grossesse.ageGestationnel(LocalDate.ofInstant(admise, ZONE));
+        if (age < 22 * SEMAINE) throw erreur(HttpStatus.BAD_REQUEST, "Avant 22 semaines d’aménorrhée, il ne s’agit pas d’un accouchement.");
+        for (Instant t : Arrays.asList(fiche.debutTravail(), fiche.ruptureMembranes(), fiche.phaseActiveLe())) {
+            if (t != null && t.isAfter(maintenant)) throw erreur(HttpStatus.BAD_REQUEST, "Une heure saisie est dans le futur.");
+            if (t != null && t.isBefore(admise.minus(Duration.ofDays(30)))) throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez les dates du travail.");
+        }
+        if (fiche.phaseActiveLe() != null && fiche.debutTravail() != null && fiche.phaseActiveLe().isBefore(fiche.debutTravail())) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La phase active ne peut précéder le début du travail.");
+        }
+        Integer systolique = entier(fiche.tensionSystolique(), 50, 260, "La tension systolique va de 50 à 260 mmHg.");
+        Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
+        verifierTension(systolique, diastolique);
+        admission.entree(admise, optionnel(fiche.motif(), 300), fiche.debutTravail(), fiche.travailInduit(), fiche.ruptureMembranes(),
+                fiche.phaseActiveLe(), fiche.hemorragie(), grossesse.getParite() == 0 ? null : fiche.dernierEnfantMortNe());
+        admission.premierExamen(fiche.presentation(), systolique, diastolique, entier(fiche.pouls(), 30, 220, "Le pouls va de 30 à 220 par minute."),
+                decimal(fiche.temperature(), 34, 43, "La température va de 34 à 43 °C."),
+                decimal(fiche.hauteurUterine(), 10, 60, "La hauteur utérine va de 10 à 60 cm."),
+                entier(fiche.bruitsCoeur(), 40, 240, "Les BCF vont de 40 à 240 par minute."),
+                entier(fiche.contractions(), 0, 10, "Les contractions vont de 0 à 10 en 10 minutes."), fiche.liquide(),
+                entier(fiche.dilatation(), 0, 10, "La dilatation va de 0 à 10 cm."), optionnel(fiche.observations(), 500));
+        admissions.saveAndFlush(admission);
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier suivreTravail(Long id, FicheSuiviTravail fiche, Utilisateur auteur) {
+        Grossesse grossesse = grossesses.verrouiller(id).orElseThrow(MaterniteService::introuvable);
+        SuiviTravail s = new SuiviTravail(grossesse, auteur.getId(), nom(auteur));
+        appliquer(s, grossesse, fiche);
+        partographe.saveAndFlush(s);
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier modifierSuiviTravail(Long suiviId, FicheSuiviTravail fiche) {
+        SuiviTravail s = partographe.findById(suiviId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Contrôle introuvable."));
+        Grossesse grossesse = grossesses.verrouiller(s.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
+        appliquer(s, grossesse, fiche);
+        partographe.flush();
+        return vue(grossesse);
+    }
+
+    @Transactional
+    public Dossier supprimerSuiviTravail(Long suiviId) {
+        SuiviTravail s = partographe.findById(suiviId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Contrôle introuvable."));
+        Grossesse grossesse = s.getGrossesse();
+        partographe.delete(s);
+        partographe.flush();
+        return vue(grossesse);
+    }
+
+    private void appliquer(SuiviTravail s, Grossesse grossesse, FicheSuiviTravail fiche) {
+        AdmissionTravail admission = admissions.findByGrossesse_Id(grossesse.getId())
+                .orElseThrow(() -> erreur(HttpStatus.CONFLICT, "Enregistrez d’abord l’admission en salle de naissance."));
+        Instant quand = fiche.faiteLe() == null ? Instant.now() : fiche.faiteLe();
+        if (quand.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "L’heure du contrôle est dans le futur.");
+        if (quand.isBefore(admission.getAdmiseLe().minus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "Le contrôle précède l’admission.");
+        accouchements.findByGrossesse_Id(grossesse.getId()).ifPresent(a -> {
+            if (quand.isAfter(a.getSurvenuLe())) throw erreur(HttpStatus.BAD_REQUEST, "Après la naissance, utilisez les suites de couches.");
+        });
+        Integer systolique = entier(fiche.tensionSystolique(), 50, 260, "La tension systolique va de 50 à 260 mmHg.");
+        Integer diastolique = entier(fiche.tensionDiastolique(), 30, 180, "La tension diastolique va de 30 à 180 mmHg.");
+        verifierTension(systolique, diastolique);
+        s.soutien(quand, Boolean.TRUE.equals(fiche.deuxiemeStade()), fiche.accompagnant(), fiche.antiDouleur(), fiche.liquidesOraux(), fiche.posture());
+        s.bebe(entier(fiche.rcfBase(), 40, 240, "Le RCF va de 40 à 240 par minute."), fiche.ralentissement(), fiche.liquide(), fiche.position(),
+                entier(fiche.bosse(), 0, 3, "La bosse se cote de 0 à +++."), entier(fiche.modelage(), 0, 3, "Le modelage se cote de 0 à +++."));
+        s.femme(entier(fiche.pouls(), 30, 220, "Le pouls va de 30 à 220 par minute."), systolique, diastolique,
+                decimal(fiche.temperature(), 34, 43, "La température va de 34 à 43 °C."),
+                entier(fiche.proteinurie(), 0, 3, "La protéinurie se cote de 0 à +++."), entier(fiche.acetonurie(), 0, 3, "L’acétonurie se cote de 0 à +++."));
+        s.progression(entier(fiche.contractions(), 0, 10, "Les contractions vont de 0 à 10 en 10 minutes."),
+                entier(fiche.dureeContractions(), 0, 180, "La durée des contractions va de 0 à 180 secondes."),
+                entier(fiche.dilatation(), 0, 10, "La dilatation va de 0 à 10 cm."), entier(fiche.descente(), 0, 5, "La descente se note de 0 à 5 cinquièmes."));
+        s.traitements(optionnel(fiche.ocytocine(), 60), optionnel(fiche.medicaments(), 300), optionnel(fiche.liquidesIv(), 300),
+                optionnel(fiche.evaluation(), 600), optionnel(fiche.planSoins(), 600));
+    }
+
     // ---------------------------------------------------------------- Suites de couches (6 heures)
 
     @Transactional
@@ -850,6 +944,21 @@ public class MaterniteService {
         int age = g.ageGestationnel(g.getFinLe() == null ? aujourdHui : g.getFinLe());
         List<Alerte> alertes = g.enCours() ? AlertesMaternite.grossesse(g, g.getPatient(), actives, bilans, ptme, age, aujourdHui)
                 : AlertesMaternite.issue(g, accouchement, enfants, suivis, suites, ptme, aujourdHui);
+        AdmissionTravail admission = admissions.findByGrossesse_Id(g.getId()).orElse(null);
+        List<SuiviTravail> travail = partographe.findByGrossesse_IdOrderByFaiteLeAscIdAsc(g.getId());
+        VueAdmission vueAdmission = null;
+        if (admission != null) {
+            int ageAdmission = g.ageGestationnel(LocalDate.ofInstant(admission.getAdmiseLe(), ZONE));
+            List<Controle> controles = AlertesTravail.admission(admission, g, actives.size(), ageAdmission);
+            boolean enTravail = g.enCours() && accouchement == null;
+            vueAdmission = vueAdmission(admission, ageAdmission, controles, enTravail ? AlertesTravail.prochainControle(admission, travail) : null);
+            if (enTravail) {
+                List<Alerte> fusion = new ArrayList<>(AlertesTravail.enCours(g, admission, controles, travail,
+                        ptme != null && ptme.getStatut().positive(), Instant.now()));
+                fusion.addAll(alertes);
+                alertes = AlertesMaternite.trier(fusion);
+            }
+        }
         List<Resume> autres = grossesses.dePatiente(g.getPatient().getId()).stream().filter(x -> !x.getId().equals(g.getId()))
                 .map(x -> new Resume(x.getId(), x.getPatient().getId(), null, null, null, null, x.getStatut(), x.getTermePrevu(),
                         x.ageGestationnel(x.getFinLe() == null ? aujourdHui : x.getFinLe()), x.getGestite(), x.getParite(), 0, null, null,
@@ -873,7 +982,8 @@ public class MaterniteService {
                 toutes.stream().map(MaterniteService::vueCpn).toList(), bilans.stream().map(MaterniteService::vueExamen).toList(),
                 ptme == null ? null : vuePtme(ptme), vueAccouchement, suivis.stream().map(MaterniteService::vueSurveillance).toList(),
                 suites.stream().map(c -> vueCpon(c, ++numeroCpon[0])).toList(),
-                pfs.findByPatient_IdOrderByFaiteLeAscIdAsc(p.getId()).stream().map(MaterniteService::vuePf).toList(), autres, g.getOuverteLe());
+                pfs.findByPatient_IdOrderByFaiteLeAscIdAsc(p.getId()).stream().map(MaterniteService::vuePf).toList(), autres, g.getOuverteLe(),
+                vueAdmission, travail.stream().map(s -> vueSuivi(s, travail, g.getParite())).toList());
     }
 
     private Resume resume(Grossesse g, List<ConsultationPrenatale> cpn, List<ExamenPrenatal> bilans, SuiviPtme ptme, Accouchement accouchement,
@@ -927,6 +1037,21 @@ public class MaterniteService {
                 n.isVaccinsNaissance(), n.getSechage(), n.getPeauAPeau(), n.getSoinsCordon(), n.getSoinsYeux(), n.getBcg(), n.getPolio0(),
                 n.getHepatiteB0(), n.getProphylaxieArv(), n.getRefere(), n.getMalformation(), n.getObservations(),
                 p == null ? null : p.getId(), p == null ? null : nom(p), p == null ? null : p.getNumeroDossier());
+    }
+
+    private static VueAdmission vueAdmission(AdmissionTravail a, int age, List<Controle> controles, Instant prochainControle) {
+        return new VueAdmission(a.getId(), a.getAdmiseLe(), age, a.getMotif(), a.getDebutTravail(), a.getTravailInduit(), a.getRuptureMembranes(),
+                a.getPhaseActiveLe(), a.getHemorragie(), a.getDernierEnfantMortNe(), a.getPresentation(), a.getTensionSystolique(),
+                a.getTensionDiastolique(), a.getPouls(), a.getTemperature(), a.getHauteurUterine(), a.getBruitsCoeur(), a.getContractions(),
+                a.getLiquide(), a.getDilatation(), a.getObservations(), a.getAgentAccueil(), controles, prochainControle);
+    }
+
+    private static VueSuiviTravail vueSuivi(SuiviTravail s, List<SuiviTravail> tous, int parite) {
+        return new VueSuiviTravail(s.getId(), s.getFaiteLe(), s.isDeuxiemeStade(), s.getAccompagnant(), s.getAntiDouleur(), s.getLiquidesOraux(),
+                s.getPosture(), s.getRcfBase(), s.getRalentissement(), s.getLiquide(), s.getPosition(), s.getBosse(), s.getModelage(), s.getPouls(),
+                s.getTensionSystolique(), s.getTensionDiastolique(), s.getTemperature(), s.getProteinurie(), s.getAcetonurie(), s.getContractions(),
+                s.getDureeContractions(), s.getDilatation(), s.getDescente(), s.getOcytocine(), s.getMedicaments(), s.getLiquidesIv(),
+                s.getEvaluation(), s.getPlanSoins(), s.getAuteurNom(), AlertesTravail.colonne(s, tous, parite));
     }
 
     private static VueSurveillance vueSurveillance(SurveillancePostPartum s) {
@@ -985,6 +1110,40 @@ public class MaterniteService {
     public enum Niveau { DANGER, ATTENTION, INFO }
 
     public record Alerte(Niveau niveau, String texte) { }
+
+    /** Classement du guide de gestion du travail : normal, alerte, référence ou évacuation. */
+    public enum Classe { NORMAL, ALERTE, REFERENCE, NON_RENSEIGNE }
+
+    /** Une ligne du tableau « risque / 1er examen » de l'admission. */
+    public record Controle(String groupe, String parametre, String valeur, Classe classe, String conduite) { }
+
+    public record VueAdmission(Long id, Instant admiseLe, int ageGestationnel, String motif, Instant debutTravail, Boolean travailInduit,
+                               Instant ruptureMembranes, Instant phaseActiveLe, Boolean hemorragie, Boolean dernierEnfantMortNe,
+                               Presentation presentation, Integer tensionSystolique, Integer tensionDiastolique, Integer pouls, Double temperature,
+                               Double hauteurUterine, Integer bruitsCoeur, Integer contractions, Liquide liquide, Integer dilatation,
+                               String observations, String agentAccueil, List<Controle> controles, Instant prochainControle) { }
+
+    public record VueSuiviTravail(Long id, Instant faiteLe, boolean deuxiemeStade, Boolean accompagnant, Boolean antiDouleur, Boolean liquidesOraux,
+                                  SuiviTravail.Posture posture, Integer rcfBase, SuiviTravail.Ralentissement ralentissement,
+                                  SuiviTravail.LiquideTravail liquide, SuiviTravail.Position position, Integer bosse, Integer modelage,
+                                  Integer pouls, Integer tensionSystolique, Integer tensionDiastolique, Double temperature, Integer proteinurie,
+                                  Integer acetonurie, Integer contractions, Integer dureeContractions, Integer dilatation, Integer descente,
+                                  String ocytocine, String medicaments, String liquidesIv, String evaluation, String planSoins, String auteur,
+                                  List<String> alertes) { }
+
+    public record FicheAdmission(Instant admiseLe, String motif, Instant debutTravail, Boolean travailInduit, Instant ruptureMembranes,
+                                 Instant phaseActiveLe, Boolean hemorragie, Boolean dernierEnfantMortNe, Presentation presentation,
+                                 BigDecimal tensionSystolique, BigDecimal tensionDiastolique, BigDecimal pouls, BigDecimal temperature,
+                                 BigDecimal hauteurUterine, BigDecimal bruitsCoeur, BigDecimal contractions, Liquide liquide, BigDecimal dilatation,
+                                 String observations) { }
+
+    public record FicheSuiviTravail(Instant faiteLe, Boolean deuxiemeStade, Boolean accompagnant, Boolean antiDouleur, Boolean liquidesOraux,
+                                    SuiviTravail.Posture posture, BigDecimal rcfBase, SuiviTravail.Ralentissement ralentissement,
+                                    SuiviTravail.LiquideTravail liquide, SuiviTravail.Position position, BigDecimal bosse, BigDecimal modelage,
+                                    BigDecimal pouls, BigDecimal tensionSystolique, BigDecimal tensionDiastolique, BigDecimal temperature,
+                                    BigDecimal proteinurie, BigDecimal acetonurie, BigDecimal contractions, BigDecimal dureeContractions,
+                                    BigDecimal dilatation, BigDecimal descente, String ocytocine, String medicaments, String liquidesIv,
+                                    String evaluation, String planSoins) { }
 
     public record Choix(String code, String libelle, String groupe) { }
 
@@ -1065,7 +1224,7 @@ public class MaterniteService {
                           Integer intervalleMois, Integer vatAnterieures, Integer tailleMere, LocalDate finLe, String motifInterruption,
                           List<Alerte> alertes, Calendrier calendrier, List<VueCpn> consultations, List<VueExamen> examens, VuePtme ptme,
                           VueAccouchement accouchement, List<VueSurveillance> surveillances, List<VueCpon> suites, List<VuePf> planification,
-                          List<Resume> autresGrossesses, Instant ouverteLe) { }
+                          List<Resume> autresGrossesses, Instant ouverteLe, VueAdmission admission, List<VueSuiviTravail> partographe) { }
 
     public record FicheGrossesse(Long patientId, LocalDate ddr, LocalDate termePrevu, BigDecimal gestite, BigDecimal parite,
                                  BigDecimal enfantsVivants, BigDecimal avortements, BigDecimal cesariennes, List<Risque> risques,

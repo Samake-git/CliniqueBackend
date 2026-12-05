@@ -80,6 +80,26 @@ public class MaterniteController {
         return maternite.ptme(id, fiche, auteur);
     }
 
+    // Salle de naissance : admission et partographe GGTA
+    @PutMapping("/grossesses/{id}/admission")
+    public Dossier admettre(@PathVariable Long id, @RequestBody FicheAdmission fiche, @AuthenticationPrincipal Utilisateur auteur) {
+        return maternite.admettre(id, fiche, auteur);
+    }
+
+    @PostMapping("/grossesses/{id}/partographe")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Dossier suivreTravail(@PathVariable Long id, @RequestBody FicheSuiviTravail fiche, @AuthenticationPrincipal Utilisateur auteur) {
+        return maternite.suivreTravail(id, fiche, auteur);
+    }
+
+    @PutMapping("/partographe/{id}")
+    public Dossier modifierSuiviTravail(@PathVariable Long id, @RequestBody FicheSuiviTravail fiche) {
+        return maternite.modifierSuiviTravail(id, fiche);
+    }
+
+    @DeleteMapping("/partographe/{id}")
+    public Dossier supprimerSuiviTravail(@PathVariable Long id) { return maternite.supprimerSuiviTravail(id); }
+
     // Accouchement et nouveau-nés
     @PostMapping("/grossesses/{id}/accouchement")
     @ResponseStatus(HttpStatus.CREATED)

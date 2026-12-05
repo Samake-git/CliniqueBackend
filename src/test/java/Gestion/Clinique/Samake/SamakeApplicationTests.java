@@ -1246,6 +1246,63 @@ class SamakeApplicationTests {
     }
 
     @Test
+    void materniteAdmissionEtPartographeGgta() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Patient mere = new Patient();
+        mere.setNom("Diarra");
+        mere.setPrenom("Fanta");
+        mere.setSexe("Femme");
+        mere = patients.save(mere);
+        var dossier = json.readTree(envoyer(admin, "/api/maternite/grossesses", Map.of("patientId", mere.getId(),
+                "ddr", aujourdHui.minusWeeks(39).toString(), "gestite", 2, "parite", 1, "enfantsVivants", 1, "cesariennes", 1, "tailleMere", 160), 201));
+        String base = "/api/maternite/grossesses/" + dossier.get("id").asLong();
+        var maintenant = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+
+        appeler(HttpMethod.POST, admin, base + "/partographe", Map.of("dilatation", 5), 409);
+        var admission = new java.util.HashMap<String, Object>(Map.of("admiseLe", maintenant.minusSeconds(8 * 3600).toString(),
+                "motif", "Contractions douloureuses", "debutTravail", maintenant.minusSeconds(10 * 3600).toString(), "travailInduit", false,
+                "ruptureMembranes", maintenant.minusSeconds(14 * 3600).toString(), "presentation", "CEPHALIQUE_SOMMET",
+                "tensionSystolique", 150, "tensionDiastolique", 95, "bruitsCoeur", 140));
+        admission.put("contractions", 4);
+        admission.put("dernierEnfantMortNe", false);
+        admission.put("hemorragie", false);
+        admission.put("dilatation", 5);
+        appeler(HttpMethod.PUT, admin, base + "/admission", Map.of("admiseLe", maintenant.plusSeconds(3600).toString()), 400);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, base + "/admission", admission, 200));
+        var controles = dossier.get("admission").get("controles").toString();
+        org.junit.jupiter.api.Assertions.assertTrue(controles.contains("\"parametre\":\"Césarienne antérieure\",\"valeur\":\"1 césarienne(s)\",\"classe\":\"REFERENCE\""), controles);
+        org.junit.jupiter.api.Assertions.assertTrue(controles.contains("\"parametre\":\"TA\",\"valeur\":\"150/95\",\"classe\":\"ALERTE\""), controles);
+        org.junit.jupiter.api.Assertions.assertTrue(controles.contains("\"parametre\":\"BCF\",\"valeur\":\"140/min\",\"classe\":\"NORMAL\""), controles);
+        String alertes = dossier.get("alertes").toString();
+        for (String texte : java.util.List.of("Utérus cicatriciel", "antibioprophylaxie", "Contrôle du travail en retard")) {
+            org.junit.jupiter.api.Assertions.assertTrue(alertes.contains(texte), texte + " absent de " + alertes);
+        }
+
+        // Partographe : 5 cm depuis 7 h sans progrès (limite 6 h), RCF bas et décubitus dorsal à la dernière colonne.
+        envoyer(admin, base + "/partographe", Map.of("faiteLe", maintenant.minusSeconds(7 * 3600).toString(), "dilatation", 5, "rcfBase", 140,
+                "accompagnant", true, "posture", "MOBILE"), 201);
+        appeler(HttpMethod.POST, admin, base + "/partographe", Map.of("faiteLe", maintenant.minusSeconds(9 * 3600).toString()), 400);
+        dossier = json.readTree(envoyer(admin, base + "/partographe", Map.of("faiteLe", maintenant.minusSeconds(60).toString(), "dilatation", 5,
+                "rcfBase", 105, "posture", "DECUBITUS_DORSAL", "contractions", 2), 201));
+        var colonnes = dossier.get("partographe");
+        org.junit.jupiter.api.Assertions.assertEquals(2, colonnes.size());
+        org.junit.jupiter.api.Assertions.assertEquals(0, colonnes.get(0).get("alertes").size());
+        String derniere = colonnes.get(1).get("alertes").toString();
+        for (String texte : java.util.List.of("RCF de base 105", "Décubitus dorsal", "Pas de progrès à 5 cm", "2 contraction(s)")) {
+            org.junit.jupiter.api.Assertions.assertTrue(derniere.contains(texte), texte + " absent de " + derniere);
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("alertes").toString().contains("Partographe"));
+        org.junit.jupiter.api.Assertions.assertFalse(dossier.get("alertes").toString().contains("Contrôle du travail en retard"));
+        long suivi = colonnes.get(1).get("id").asLong();
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/maternite/partographe/" + suivi, Map.of("faiteLe", maintenant.minusSeconds(60).toString(),
+                "dilatation", 7, "rcfBase", 140, "posture", "MOBILE", "contractions", 4), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(0, dossier.get("partographe").get(1).get("alertes").size());
+        dossier = json.readTree(appeler(HttpMethod.DELETE, admin, "/api/maternite/partographe/" + suivi, Map.of(), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(1, dossier.get("partographe").size());
+    }
+
+    @Test
     void reeducationProgrammePlanningSeancesBilansEtCaisse() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
