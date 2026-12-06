@@ -83,6 +83,9 @@ public class ConsultationPrenatale extends StructureEntity {
     /** Conseils donnés (codes {@link Conseil}). */
     @Column(length = 500)
     private String conseils;
+    /** Conseils donnés en texte libre : ce que la sage-femme a dit, adapté à la situation de la femme. */
+    @Column(length = 1500)
+    private String conseilsTexte;
     @Column(length = 500)
     private String examens;
     @Column(length = 1000)
@@ -149,8 +152,9 @@ public class ConsultationPrenatale extends StructureEntity {
         this.deparasitage = deparasitage;
     }
 
-    void conclure(Set<Conseil> conseils, String examens, String observations, LocalDate prochainRendezVous) {
+    void conclure(Set<Conseil> conseils, String conseilsTexte, String examens, String observations, LocalDate prochainRendezVous) {
         this.conseils = Obstetrique.coder(conseils);
+        this.conseilsTexte = conseilsTexte;
         this.examens = examens;
         this.observations = observations;
         this.prochainRendezVous = prochainRendezVous;

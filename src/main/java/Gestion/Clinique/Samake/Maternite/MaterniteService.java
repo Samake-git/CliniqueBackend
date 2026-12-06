@@ -367,7 +367,7 @@ public class MaterniteService {
                 Boolean.TRUE.equals(fiche.deparasitage()));
         Set<Conseil> conseils = EnumSet.noneOf(Conseil.class);
         if (fiche.conseils() != null) fiche.conseils().stream().filter(Objects::nonNull).forEach(conseils::add);
-        cpn.conclure(conseils, optionnel(fiche.examens(), 500), optionnel(fiche.observations(), 1000), rendezVous);
+        cpn.conclure(conseils, optionnel(fiche.conseilsTexte(), 1500), optionnel(fiche.examens(), 500), optionnel(fiche.observations(), 1000), rendezVous);
         if (fiche.antecedents() != null) {
             Set<Antecedent> coches = EnumSet.noneOf(Antecedent.class);
             fiche.antecedents().stream().filter(Objects::nonNull).forEach(coches::add);
@@ -1004,7 +1004,7 @@ public class MaterniteService {
                 c.getPlaintesDetail(), c.getPoids(), c.getTensionSystolique(), c.getTensionDiastolique(), c.getPouls(), c.getTemperature(),
                 c.getHauteurUterine(), c.getBruitsCoeur(), c.getMouvementsActifs(), c.getPresentation(), c.getOedemes(), c.getProteinurie(),
                 c.getGlycosurie(), c.getHemoglobine(), c.getDosePaludisme(), c.getDoseTetanos(), c.isFerAcideFolique(), c.isMoustiquaire(),
-                c.isDeparasitage(), c.listeConseils().stream().map(Enum::name).toList(), c.getExamens(), c.getObservations(),
+                c.isDeparasitage(), c.listeConseils().stream().map(Enum::name).toList(), c.getConseilsTexte(), c.getExamens(), c.getObservations(),
                 c.getProchainRendezVous(), c.getAuteurNom(), c.getModifieLe(), c.getAnnuleLe(), c.getMotifAnnulation());
     }
 
@@ -1175,7 +1175,7 @@ public class MaterniteService {
                          Integer tensionSystolique, Integer tensionDiastolique, Integer pouls, Double temperature, Integer hauteurUterine,
                          Integer bruitsCoeur, Boolean mouvementsActifs, Presentation presentation, Boolean oedemes, Proteinurie proteinurie,
                          Boolean glycosurie, Double hemoglobine, Integer dosePaludisme, Integer doseTetanos, boolean ferAcideFolique,
-                         boolean moustiquaire, boolean deparasitage, List<String> conseils, String examens, String observations,
+                         boolean moustiquaire, boolean deparasitage, List<String> conseils, String conseilsTexte, String examens, String observations,
                          LocalDate prochainRendezVous, String auteur, Instant modifieLe, Instant annuleLe, String motifAnnulation) { }
 
     public record VueExamen(Long id, ExamenPrenatal.Code code, String libelle, LocalDate faitLe, String resultat, Interpretation interpretation,
@@ -1239,7 +1239,7 @@ public class MaterniteService {
                            BigDecimal tensionDiastolique, BigDecimal pouls, BigDecimal temperature, BigDecimal hauteurUterine,
                            BigDecimal bruitsCoeur, Boolean mouvementsActifs, Presentation presentation, Boolean oedemes, Proteinurie proteinurie,
                            Boolean glycosurie, BigDecimal hemoglobine, BigDecimal dosePaludisme, BigDecimal doseTetanos, Boolean ferAcideFolique,
-                           Boolean moustiquaire, Boolean deparasitage, List<Conseil> conseils, String examens, String observations,
+                           Boolean moustiquaire, Boolean deparasitage, List<Conseil> conseils, String conseilsTexte, String examens, String observations,
                            LocalDate prochainRendezVous, List<Antecedent> antecedents) { }
 
     public record FicheExamen(ExamenPrenatal.Code code, LocalDate faitLe, String resultat, Interpretation interpretation, String commentaire) { }

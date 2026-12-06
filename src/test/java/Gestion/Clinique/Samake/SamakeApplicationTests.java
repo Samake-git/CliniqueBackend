@@ -1124,6 +1124,7 @@ class SamakeApplicationTests {
         var cpn = new java.util.HashMap<String, Object>(Map.of("faiteLe", aujourdHui.toString(), "plaintes", java.util.List.of("CEPHALEES", "TROUBLES_VISUELS"),
                 "hauteurUterine", 26, "bruitsCoeur", 140, "presentation", "SIEGE_DECOMPLETE", "dosePaludisme", 1, "doseTetanos", 2,
                 "conseils", java.util.List.of("PLAN_ACCOUCHEMENT", "SIGNES_DANGER"), "antecedents", java.util.List.of("ASTHME", "CARDIOPATHIE", "HTA")));
+        cpn.put("conseilsTexte", "Dormir sous moustiquaire, revenir si saignement.");
         dossier = json.readTree(envoyer(admin, base + "/consultations", cpn, 201));
         String alertes = dossier.get("alertes").toString();
         for (String texte : java.util.List.of("moins de 29 cm", "Siège décomplété", "Signes de danger", "1 CPN faite(s) sur 6")) {
@@ -1131,6 +1132,7 @@ class SamakeApplicationTests {
         }
         org.junit.jupiter.api.Assertions.assertTrue(dossier.get("risques").toString().contains("HTA"));
         org.junit.jupiter.api.Assertions.assertEquals(2, dossier.get("consultations").get(0).get("conseils").size());
+        org.junit.jupiter.api.Assertions.assertEquals("Dormir sous moustiquaire, revenir si saignement.", dossier.get("consultations").get(0).get("conseilsTexte").asText());
         var ancienne = new java.util.HashMap<String, Object>(Map.of("faiteLe", ddr.plusWeeks(12).toString(), "dosePaludisme", 2));
         envoyer(admin, base + "/consultations", ancienne, 400);
         ancienne.remove("dosePaludisme");
