@@ -8,6 +8,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.security.crypto.bcrypt.BCrypt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -22,6 +25,24 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 class PlatformWorkflowTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+
+    @DynamicPropertySource
+    static void platformCredentials(DynamicPropertyRegistry properties) {
+        properties.add("keneyaso.platform.email", () -> "platform@example.test");
+        properties.add("keneyaso.platform.password-hash", () -> BCrypt.hashpw("test-platform-password", BCrypt.gensalt(4)));
+    }
+
+    @Test
+    void platformLoginOpensSubscriptionAreaWithoutOpeningClinicalData() throws Exception {
+        String response = mvc.perform(post("/api/auth/plateforme").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"platform@example.test\",\"password\":\"test-platform-password\"}"))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = "Bearer " + json.readTree(response).get("token").asText();
+        mvc.perform(get("/api/auth/permissions").header("Authorization", token))
+            .andExpect(status().isOk()).andExpect(jsonPath("plateforme").value(true));
+        mvc.perform(get("/api/plateforme/structures").header("Authorization", token)).andExpect(status().isOk());
+        mvc.perform(get("/api/structure").header("Authorization", token)).andExpect(status().isForbidden());
+    }
 
     @Test
     void platformCanSetModuleTariffWithoutInventingDefaultPrices() throws Exception {
