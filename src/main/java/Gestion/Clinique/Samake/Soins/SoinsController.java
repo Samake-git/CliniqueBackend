@@ -34,6 +34,9 @@ public class SoinsController {
         return soins.fiche(id, jour);
     }
 
+    @GetMapping("/sejours/{id}/temperature")
+    public SoinsService.FeuilleTemperature temperature(@PathVariable Long id) { return soins.feuilleTemperature(id); }
+
     @GetMapping("/medicaments")
     public List<MedicamentDisponible> medicaments(@RequestParam(defaultValue = "") String recherche) { return soins.medicaments(recherche); }
 

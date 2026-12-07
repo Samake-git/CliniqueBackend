@@ -93,6 +93,21 @@ public class SoinsService {
         return resultat;
     }
 
+    /**
+     * Feuille de température du séjour, remplie automatiquement : tous les relevés infirmiers du plus ancien au plus récent
+     * et les traitements prescrits, sans recopie à la main.
+     */
+    public FeuilleTemperature feuilleTemperature(Long sejourId) {
+        Sejour sejour = sejours.findById(sejourId).orElseThrow(SoinsService::sejourIntrouvable);
+        Patient patient = sejour.getPatient();
+        return new FeuilleTemperature(sejour.getId(), patient.getId(), nom(patient), patient.getNumeroDossier(),
+                patient.getDateNaissance() == null ? null : patient.getDateNaissance().toString(), patient.getSexe(),
+                sejour.getLit().getChambre().getUnite().getNom(), sejour.getLit().getChambre().getNumero(), sejour.getLit().getNumero(),
+                sejour.getMotif(), sejour.getMedecinReferent(), sejour.getEntreeLe(), sejour.getSortieLe(),
+                constantes.findBySejour_IdOrderByPriseLeAscIdAsc(sejour.getId()).stream().map(VueConstante::new).toList(),
+                lignes.duSejour(sejour.getId()).stream().map(l -> new VueLigne(l, null)).toList());
+    }
+
     public Fiche fiche(Long sejourId, LocalDate jour) {
         Sejour sejour = sejours.findById(sejourId).orElseThrow(SoinsService::sejourIntrouvable);
         return vue(sejour, jour == null ? LocalDate.now(ZONE) : jour);
@@ -498,6 +513,10 @@ public class SoinsService {
 
     public record LigneTableau(Long sejourId, Long patientId, String patient, String unite, String chambre, String lit, String motif,
                                int traitementsActifs, List<Prise> prises, VueConstante derniereConstante) {}
+
+    public record FeuilleTemperature(Long sejourId, Long patientId, String patient, String numeroDossier, String dateNaissance,
+                                     String sexe, String unite, String chambre, String lit, String motif, String medecinReferent,
+                                     Instant entreeLe, Instant sortieLe, List<VueConstante> constantes, List<VueLigne> lignes) {}
 
     public record Fiche(Long sejourId, Long patientId, String patient, String numeroDossier, String unite, String chambre, String lit,
                         String motif, String medecinReferent, Instant entreeLe, boolean enCours, LocalDate jour, List<VueLigne> lignes,

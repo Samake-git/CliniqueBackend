@@ -12,7 +12,11 @@ public final class Vues {
 
     public record Dossier(Identite identite, List<AllergieVue> allergies, List<AntecedentVue> antecedents,
                           List<DiagnosticVue> diagnostics, List<TriageService.Revision> constantes,
-                          List<ConsultationVue> consultations, long nombreConsultations) {}
+                          List<ConsultationVue> consultations, long nombreConsultations, List<SejourVue> hospitalisations) {}
+
+    /** Séjour hospitalier du patient, pour ouvrir la fiche de soins et la feuille de température depuis le dossier. */
+    public record SejourVue(Long id, Instant entreeLe, Instant sortieLe, boolean enCours, String unite, String chambre, String lit,
+                            String motif, String medecinReferent, String modeSortie) {}
 
     public record Identite(Long id, String numeroDossier, String nom, String prenom, String sexe,
                            LocalDate dateNaissance, boolean dateNaissanceEstimee, Integer age, String ageLibelle,

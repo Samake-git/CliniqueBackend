@@ -6,6 +6,8 @@ import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.ConsultationRepository;
 import Gestion.Clinique.Samake.Repository.PatientRepository;
 import Gestion.Clinique.Samake.Service.TriageService;
+import Gestion.Clinique.Samake.Hospitalisation.Sejour;
+import Gestion.Clinique.Samake.Hospitalisation.SejourRepository;
 import Gestion.Clinique.Samake.Soins.ConstanteSoin;
 import Gestion.Clinique.Samake.Soins.ConstanteSoinRepository;
 import org.springframework.data.domain.PageRequest;
@@ -37,11 +39,12 @@ public class DossierPatientService {
     private final CompteurDossierRepository compteurs;
     private final ConsultationRepository consultations;
     private final ConstanteSoinRepository releves;
+    private final SejourRepository sejours;
 
     public DossierPatientService(PatientRepository patients, AllergieRepository allergies, AntecedentRepository antecedents,
                                  DiagnosticRepository diagnostics, Cim10Repository codes, ConstanteRepository constantes,
                                  CompteurDossierRepository compteurs, ConsultationRepository consultations,
-                                 ConstanteSoinRepository releves) {
+                                 ConstanteSoinRepository releves, SejourRepository sejours) {
         this.patients = patients;
         this.allergies = allergies;
         this.antecedents = antecedents;
@@ -51,6 +54,7 @@ public class DossierPatientService {
         this.compteurs = compteurs;
         this.consultations = consultations;
         this.releves = releves;
+        this.sejours = sejours;
     }
 
     /** Attribue au patient le prochain numéro de dossier de la structure (KY-2026-00042), s'il n'en a pas. */
@@ -81,7 +85,8 @@ public class DossierPatientService {
                 constantes(patientId),
                 consultations.findTop20ByPatient_IdOrderByDateCreationDesc(patientId).stream()
                         .map(c -> consultation(c, diags)).toList(),
-                consultations.countByPatient_Id(patientId));
+                consultations.countByPatient_Id(patientId),
+                sejours.duPatient(patientId).stream().map(DossierPatientService::sejour).toList());
     }
 
     /**
@@ -95,6 +100,12 @@ public class DossierPatientService {
                                 .map(DossierPatientService::releve))
                 .sorted(Comparator.comparing(TriageService.Revision::dateSaisie, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+    }
+
+    private static Vues.SejourVue sejour(Sejour s) {
+        return new Vues.SejourVue(s.getId(), s.getEntreeLe(), s.getSortieLe(), s.enCours(), s.getLit().getChambre().getUnite().getNom(),
+                s.getLit().getChambre().getNumero(), s.getLit().getNumero(), s.getMotif(), s.getMedecinReferent(),
+                s.getModeSortie() == null ? null : s.getModeSortie().name());
     }
 
     private static TriageService.Revision releve(ConstanteSoin c) {

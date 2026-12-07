@@ -24,6 +24,12 @@ public interface SejourRepository extends JpaRepository<Sejour, Long> {
 
     boolean existsByPatient_IdAndSortieLeIsNull(Long patientId);
 
+    /** Tous les séjours d'un patient, le plus récent d'abord (dossier patient). */
+    @Query("""
+            select s from Sejour s join fetch s.lit l join fetch l.chambre c join fetch c.unite
+            where s.patient.id = :patient order by s.entreeLe desc, s.id desc""")
+    List<Sejour> duPatient(@Param("patient") Long patient);
+
     @Query("select s from Sejour s join fetch s.patient join fetch s.lit where s.sortieLe is null and s.lit.id in :lits")
     List<Sejour> enCoursSurLits(@Param("lits") Collection<Long> lits);
 
