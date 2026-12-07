@@ -115,13 +115,14 @@ public class TriageService {
     public record Revision(int revision, Priorite priorite, Double temperature, Integer systolique,
                            Integer diastolique, Integer pouls, Integer saturation, String observations,
                            String soins, String motifCorrection, Instant dateSaisie, Long auteurId,
-                           Double poids, Integer taille, Integer frequenceRespiratoire, Double glycemie, Double imc) {
+                           Double poids, Integer taille, Integer frequenceRespiratoire, Double glycemie, Double imc,
+                           String source) {
         public Revision(Triage saisie) {
             this(saisie.getRevision(), saisie.getPriorite(), saisie.getTemperature(), saisie.getSystolique(),
                     saisie.getDiastolique(), saisie.getPouls(), saisie.getSaturation(), saisie.getObservations(),
                     saisie.getSoins(), saisie.getMotifCorrection(), saisie.getDateSaisie(), saisie.getAuteurId(),
                     saisie.getPoids(), saisie.getTaille(), saisie.getFrequenceRespiratoire(), saisie.getGlycemie(),
-                    saisie.getImc());
+                    saisie.getImc(), "TRIAGE");
         }
     }
 }

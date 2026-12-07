@@ -972,6 +972,10 @@ class SamakeApplicationTests {
         fiche = json.readTree(envoyer(admin, base + "/constantes", Map.of("temperature", 39.2, "tensionSystolique", 120,
                 "tensionDiastolique", 80, "pouls", 104, "saturation", 96, "douleur", 4), 201));
         org.junit.jupiter.api.Assertions.assertEquals(39.2, fiche.get("constantes").get(0).get("temperature").asDouble());
+        // Le dossier patient reprend les relevés de l'hospitalisation, pour ses courbes.
+        mvc.perform(get("/api/dossiers/" + patient.getId()).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.constantes[0].temperature").value(39.2))
+                .andExpect(jsonPath("$.constantes[0].source").value("HOSPITALISATION"));
         fiche = json.readTree(envoyer(admin, base + "/transmissions", Map.of("categorie", "CONSIGNE", "texte", "Surveiller la fièvre toutes les 4 h"), 201));
         org.junit.jupiter.api.Assertions.assertEquals("CONSIGNE", fiche.get("transmissions").get(0).get("categorie").asText());
         String tableau = mvc.perform(get("/api/soins/tableau").param("jour", jour).header(HttpHeaders.AUTHORIZATION, admin))

@@ -6,6 +6,8 @@ import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.ConsultationRepository;
 import Gestion.Clinique.Samake.Repository.PatientRepository;
 import Gestion.Clinique.Samake.Service.TriageService;
+import Gestion.Clinique.Samake.Soins.ConstanteSoin;
+import Gestion.Clinique.Samake.Soins.ConstanteSoinRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -15,7 +17,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.stream.Stream;
 import java.util.List;
 
 /** Dossier patient structuré : identité, allergies, antécédents, diagnostics CIM-10 et constantes. */
@@ -32,10 +36,12 @@ public class DossierPatientService {
     private final ConstanteRepository constantes;
     private final CompteurDossierRepository compteurs;
     private final ConsultationRepository consultations;
+    private final ConstanteSoinRepository releves;
 
     public DossierPatientService(PatientRepository patients, AllergieRepository allergies, AntecedentRepository antecedents,
                                  DiagnosticRepository diagnostics, Cim10Repository codes, ConstanteRepository constantes,
-                                 CompteurDossierRepository compteurs, ConsultationRepository consultations) {
+                                 CompteurDossierRepository compteurs, ConsultationRepository consultations,
+                                 ConstanteSoinRepository releves) {
         this.patients = patients;
         this.allergies = allergies;
         this.antecedents = antecedents;
@@ -44,6 +50,7 @@ public class DossierPatientService {
         this.constantes = constantes;
         this.compteurs = compteurs;
         this.consultations = consultations;
+        this.releves = releves;
     }
 
     /** Attribue au patient le prochain numéro de dossier de la structure (KY-2026-00042), s'il n'en a pas. */
@@ -71,10 +78,29 @@ public class DossierPatientService {
                 allergies.findByPatient_IdOrderByActiveDescIdDesc(patientId).stream().map(Vues.AllergieVue::de).toList(),
                 antecedents.findByPatient_IdOrderByActifDescIdDesc(patientId).stream().map(Vues.AntecedentVue::de).toList(),
                 diags.stream().map(Vues.DiagnosticVue::de).toList(),
-                constantes.historique(patientId, PageRequest.of(0, 60)).stream().map(TriageService.Revision::new).toList(),
+                constantes(patientId),
                 consultations.findTop20ByPatient_IdOrderByDateCreationDesc(patientId).stream()
                         .map(c -> consultation(c, diags)).toList(),
                 consultations.countByPatient_Id(patientId));
+    }
+
+    /**
+     * Constantes du patient, du plus récent au plus ancien : triages des passages (consultation, urgences) et relevés
+     * faits pendant les hospitalisations, pour que les courbes du dossier montrent toute l'évolution.
+     */
+    private List<TriageService.Revision> constantes(Long patientId) {
+        return Stream.concat(
+                        constantes.historique(patientId, PageRequest.of(0, 60)).stream().map(TriageService.Revision::new),
+                        releves.findBySejour_Patient_IdOrderByPriseLeDescIdDesc(patientId, PageRequest.of(0, 200)).stream()
+                                .map(DossierPatientService::releve))
+                .sorted(Comparator.comparing(TriageService.Revision::dateSaisie, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    private static TriageService.Revision releve(ConstanteSoin c) {
+        return new TriageService.Revision(0, null, c.getTemperature(), c.getTensionSystolique(), c.getTensionDiastolique(), c.getPouls(),
+                c.getSaturation(), c.getCommentaire(), null, null, c.getPriseLe(), c.getAuteur(), null, null,
+                c.getFrequenceRespiratoire(), c.getGlycemie(), null, "HOSPITALISATION");
     }
 
     @Transactional(readOnly = true)

@@ -11,6 +11,9 @@ import java.util.List;
 public interface ConstanteSoinRepository extends JpaRepository<ConstanteSoin, Long> {
     List<ConstanteSoin> findBySejour_IdOrderByPriseLeDescIdDesc(Long sejour, Pageable page);
 
+    /** Relevés de tous les séjours d'un patient, du plus récent au plus ancien (dossier patient). */
+    List<ConstanteSoin> findBySejour_Patient_IdOrderByPriseLeDescIdDesc(Long patient, Pageable page);
+
     /** Dernier relevé de chaque séjour. */
     @Query("""
             select c from ConstanteSoin c where c.sejour.id in :sejours and c.priseLe =
