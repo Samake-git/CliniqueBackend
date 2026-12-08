@@ -980,7 +980,8 @@ class SamakeApplicationTests {
                 .andExpect(jsonPath("$.hospitalisations[0].enCours").value(true));
         // Feuille de température remplie automatiquement depuis les relevés.
         mvc.perform(get(base + "/temperature").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.constantes[0].temperature").value(39.2)).andExpect(jsonPath("$.constantes[0].pouls").value(104));
+                .andExpect(jsonPath("$.constantes[0].temperature").value(39.2)).andExpect(jsonPath("$.constantes[0].pouls").value(104))
+                .andExpect(jsonPath("$.nom").isNotEmpty()).andExpect(jsonPath("$.allergies").exists());
         fiche = json.readTree(envoyer(admin, base + "/transmissions", Map.of("categorie", "CONSIGNE", "texte", "Surveiller la fièvre toutes les 4 h"), 201));
         org.junit.jupiter.api.Assertions.assertEquals("CONSIGNE", fiche.get("transmissions").get(0).get("categorie").asText());
         String tableau = mvc.perform(get("/api/soins/tableau").param("jour", jour).header(HttpHeaders.AUTHORIZATION, admin))
