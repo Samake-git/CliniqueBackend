@@ -1,9 +1,12 @@
 package Gestion.Clinique.Samake.SecurityConfig;
 
 import Gestion.Clinique.Samake.Service.UtilisateurService;
+import jakarta.servlet.DispatcherType;
 import lombok.AllArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -12,38 +15,216 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+import static Gestion.Clinique.Samake.SecurityConfig.Permission.*;
 
 @Configuration
 @EnableWebSecurity
 @AllArgsConstructor
 public class Security {
 
-    private JwtAuthFilter jwtAuthFilter;
-    private UtilisateurService utilisateurService;
+    private final JwtAuthFilter jwtAuthFilter;
+    private final UtilisateurService utilisateurService;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception{
         httpSecurity.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
-                .authorizeHttpRequests(request-> request
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/medecin/**").hasAnyRole( "MEDECIN", "ADMIN", "RECEPTIONNISTE", "LABORANTIN")
-                        .requestMatchers("/api/receptionniste/**").hasAnyRole("ADMIN", "RECEPTIONNISTE", "MEDECIN", "LABORANTIN")
-                        .requestMatchers("/api/laborantin/**").hasAnyRole("ADMIN", "LABORANTIN", "MEDECIN", "RECEPTIONNISTE")
-                        .requestMatchers("/api/patient/**").hasRole("PATIENT")
-                        .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/files/**").permitAll()
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(this::configureAccess)
+                .exceptionHandling(config -> config.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .sessionManagement(manager->manager.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authenticationProvider(authenticationProvider()).addFilterBefore(
                         jwtAuthFilter, UsernamePasswordAuthenticationFilter.class
                 );
         return httpSecurity.build();
+    }
+
+    private void configureAccess(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests) {
+        requests.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/plateforme").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/inscription-structure").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/permissions").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/structure").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/structure").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/structure/logo", "/api/structure/cachet").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/structure/logo", "/api/structure/cachet").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/paiements/notifications/mobile-money").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/abonnement/etat").authenticated()
+                .requestMatchers("/api/abonnement", "/api/abonnement/**").hasRole("ADMIN")
+                .requestMatchers("/api/plateforme/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/admin/roles/**").denyAll()
+                .requestMatchers(HttpMethod.PUT, "/api/admin/roles/**").denyAll()
+                .requestMatchers(HttpMethod.DELETE, "/api/admin/roles/**").denyAll()
+                .requestMatchers("/api/patient/**").hasRole("PATIENT")
+                .requestMatchers(HttpMethod.GET, "/files/{filename}").authenticated()
+                .requestMatchers("/files", "/upload").hasRole("ADMIN");
+
+        // Specific actions take precedence over the service rules below.
+        allow(requests, PATIENTS_READ, HttpMethod.GET, "/api/admin/utilisateurs/patients/count",
+                "/api/receptionniste/ticket/Patient_total");
+        allow(requests, PATIENTS_CREATE, HttpMethod.POST, "/api/admin/ajouter/Patient");
+        allow(requests, PATIENTS_UPDATE, HttpMethod.PUT, "/api/admin/modifier/Patient/{id}");
+        requests.requestMatchers("/api/admin/**").hasRole("ADMIN");
+
+        requests.requestMatchers(HttpMethod.GET, "/api/receptionniste/ticket/patients")
+                .hasAnyAuthority("ROLE_ADMIN", ACCUEIL_CREATE.code(), ACCUEIL_UPDATE.code());
+        allowCrud(requests, ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
+                "/api/receptionniste/ticket/**", "/api/receptionniste/motifconsultation/**",
+                "/api/medecin/ticket/**", "/api/medecin/MotifConsultation/**", "/api/medecin/motifconsultation/**");
+        allowCrud(requests, PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, PATIENTS_DELETE, "/api/medecin/patients/**");
+        allowCrud(requests, CONSULTATIONS_READ, CONSULTATIONS_CREATE, CONSULTATIONS_UPDATE, CONSULTATIONS_DELETE,
+                "/api/medecin/Consultation/**");
+        allowCrud(requests, PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE, PRESCRIPTIONS_DELETE,
+                "/api/medecin/prescriptions/**", "/api/medecin/prescriptionDetail/**");
+        allowCrud(requests, LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE,
+                "/api/medecin/analyses/**", "/api/laborantin/CategorieAnalyse/**",
+                "/api/laborantin/type-analyses/**", "/api/laborantin/analyses/**", "/api/laborantin/resultats-examens/**");
+        allow(requests, RENDEZ_VOUS_UPDATE, HttpMethod.POST,
+                "/api/medecin/EmploisDuTemps/reserver/{id}", "/api/medecin/EmploisDuTemps/liberer/{id}");
+        allow(requests, RENDEZ_VOUS_UPDATE, HttpMethod.DELETE, "/api/medecin/rendezvous/annuler/{id}");
+        allowCrud(requests, RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE,
+                "/api/medecin/EmploisDuTemps/**", "/api/medecin/rendezvous/**");
+
+        allow(requests, TRIAGE_READ, HttpMethod.GET, "/api/triage/tickets/{id}");
+        allow(requests, TRIAGE_CREATE, HttpMethod.POST, "/api/triage/tickets/{id}");
+        allow(requests, TRIAGE_UPDATE, HttpMethod.PUT, "/api/triage/tickets/{id}");
+        allow(requests, DOSSIER_READ, HttpMethod.GET, "/api/dossiers/{patientId}", "/api/cim10");
+        allow(requests, DOSSIER_CREATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies",
+                "/api/dossiers/{patientId}/antecedents", "/api/dossiers/{patientId}/diagnostics");
+        allow(requests, DOSSIER_UPDATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies/{id}/retirer",
+                "/api/dossiers/{patientId}/antecedents/{id}/retirer", "/api/dossiers/{patientId}/diagnostics/{id}/confirmer",
+                "/api/dossiers/{patientId}/diagnostics/{id}/annuler");
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets", "/api/caisse/tickets/{id}");
+        allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture",
+                "/api/caisse/tickets/{id}/facture/lignes", "/api/caisse/tickets/{id}/facture/lignes/{position}/retirer");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements/{idPaiement}/annuler");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/demandes", "/api/laboratoire/demandes/{id}",
+                "/api/laboratoire/demandes/{id}/rapports/{revision}", "/api/laboratoire/demandes/{id}/contexte",
+                "/api/laboratoire/comptes-rendus/{consultationId}", "/api/laboratoire/catalogue");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/catalogue/importer");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/catalogue");
+        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes", "/api/laboratoire/demandes/lot");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/dictionnaire");
+        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/categories/usuelles");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions",
+                "/api/laboratoire/etiquettes", "/api/laboratoire/delais");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions/{code}");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/bilans/{id}", "/api/laboratoire/types/{id}/delais");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.DELETE, "/api/laboratoire/bilans/{id}");
+        requests.requestMatchers(HttpMethod.PUT, "/api/laboratoire/demandes/{id}/priorite")
+                .hasAnyAuthority("ROLE_ADMIN", LABORATOIRE_CREATE.code(), LABORATOIRE_UPDATE.code(), LABORATOIRE_VALIDER.code());
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/prelever-lot", "/api/laboratoire/echantillons/reception");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/qualite/appareils", "/api/laboratoire/qualite/appareils/{id}/interventions",
+                "/api/laboratoire/qualite/disponibles", "/api/laboratoire/qualite/controles", "/api/laboratoire/qualite/controles/{id}/mesures");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/qualite/appareils", "/api/laboratoire/qualite/controles");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/qualite/appareils/{id}", "/api/laboratoire/qualite/controles/{id}");
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/qualite/appareils/{id}/interventions",
+                "/api/laboratoire/qualite/controles/{id}/mesures");
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.PUT, "/api/laboratoire/qualite/mesures/{id}/action");
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/laboratoire/demandes/{id}/prelever",
+                "/api/laboratoire/demandes/{id}/saisir", "/api/laboratoire/demandes/{id}/annuler",
+                "/api/laboratoire/demandes/{id}/reception");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/demandes/{id}/valider",
+                "/api/laboratoire/demandes/{id}/retour", "/api/laboratoire/demandes/{id}/rectifier");
+        requests.requestMatchers(HttpMethod.POST, "/api/laboratoire/demandes/{id}/classer")
+                .hasAnyAuthority(LABORATOIRE_UPDATE.code(), LABORATOIRE_VALIDER.code());
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/types/{id}/references",
+                "/api/tableau-de-bord/laboratoire");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/references");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.GET, "/api/laboratoire/types/{id}/references/modele");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/types/{id}/references/imports");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/suivis-critiques", "/api/laboratoire/suivis-critiques/total");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/suivis-critiques/{id}/contacts");
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/tableau-de-bord/caisse", "/api/tableau-de-bord/caisse/total");
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets/{id}/analyses");
+        allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/analyses/{analyseId}");
+        allow(requests, PHARMACIE_READ, HttpMethod.GET, "/api/pharmacie/lots", "/api/pharmacie/ordonnances/a-servir", "/api/pharmacie/ordonnances/{id}",
+                "/api/pharmacie/medicaments", "/api/pharmacie/alertes", "/api/pharmacie/alertes/stock-bas",
+                "/api/pharmacie/alertes/peremptions", "/api/pharmacie/alertes/perimes");
+        allow(requests, PHARMACIE_STOCK, HttpMethod.POST, "/api/pharmacie/lots", "/api/pharmacie/medicaments");
+        allow(requests, PHARMACIE_STOCK, HttpMethod.PUT, "/api/pharmacie/medicaments/{id}");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements/{reglement}/annuler");
+        allow(requests, PHARMACIE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances");
+        allow(requests, PHARMACIE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances/{mouvement}/annuler");
+        allow(requests, HOSPITALISATION_READ, HttpMethod.GET, "/api/hospitalisation/plan", "/api/hospitalisation/sejours",
+                "/api/hospitalisation/sejours/{id}");
+        allow(requests, HOSPITALISATION_GERER, HttpMethod.POST, "/api/hospitalisation/unites", "/api/hospitalisation/chambres",
+                "/api/hospitalisation/lits");
+        allow(requests, HOSPITALISATION_GERER, HttpMethod.PUT, "/api/hospitalisation/unites/{id}", "/api/hospitalisation/chambres/{id}",
+                "/api/hospitalisation/lits/{id}");
+        allow(requests, HOSPITALISATION_CREATE, HttpMethod.POST, "/api/hospitalisation/sejours");
+        allow(requests, HOSPITALISATION_UPDATE, HttpMethod.POST, "/api/hospitalisation/lits/{id}/etat",
+                "/api/hospitalisation/sejours/{id}/transfert", "/api/hospitalisation/sejours/{id}/sortie",
+                "/api/hospitalisation/sejours/{id}/actes", "/api/hospitalisation/sejours/{id}/actes/{acte}/annuler");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/hospitalisation/sejours/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/hospitalisation/sejours/{id}/paiements/{reglement}/annuler");
+        allow(requests, ASSURANCES_READ, HttpMethod.GET, "/api/assurances/organismes", "/api/assurances/patients/{patientId}/couvertures",
+                "/api/assurances/prises-en-charge/{source}/{id}", "/api/assurances/creances", "/api/assurances/organismes/{id}/a-facturer",
+                "/api/assurances/bordereaux", "/api/assurances/bordereaux/{id}");
+        allow(requests, ASSURANCES_CREATE, HttpMethod.POST, "/api/assurances/patients/{patientId}/couvertures",
+                "/api/assurances/couvertures/{id}/resilier", "/api/assurances/prises-en-charge/{source}/{id}");
+        allow(requests, ASSURANCES_CREATE, HttpMethod.DELETE, "/api/assurances/prises-en-charge/{source}/{id}");
+        allow(requests, ASSURANCES_GERER, HttpMethod.POST, "/api/assurances/organismes", "/api/assurances/conventions",
+                "/api/assurances/bordereaux", "/api/assurances/bordereaux/{id}/lignes/{ligne}/retirer",
+                "/api/assurances/bordereaux/{id}/abandonner", "/api/assurances/bordereaux/{id}/envoyer",
+                "/api/assurances/bordereaux/{id}/lignes/{ligne}/rejet");
+        allow(requests, ASSURANCES_GERER, HttpMethod.PUT, "/api/assurances/organismes/{id}", "/api/assurances/conventions/{id}");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements/{paiement}/annuler");
+        allow(requests, SOINS_READ, HttpMethod.GET, "/api/soins/tableau", "/api/soins/sejours/{id}", "/api/soins/sejours/{id}/temperature");
+        allow(requests, SOINS_PRESCRIRE, HttpMethod.GET, "/api/soins/medicaments");
+        allow(requests, SOINS_PRESCRIRE, HttpMethod.POST, "/api/soins/sejours/{id}/lignes", "/api/soins/lignes/{id}/arret");
+        allow(requests, SOINS_CREATE, HttpMethod.POST, "/api/soins/lignes/{id}/administrations", "/api/soins/administrations/{id}/annuler",
+                "/api/soins/sejours/{id}/constantes", "/api/soins/sejours/{id}/transmissions");
+        allow(requests, MATERNITE_READ, HttpMethod.GET, "/api/maternite/tableau", "/api/maternite/referentiels", "/api/maternite/grossesses/{id}",
+                "/api/maternite/patients/{id}/grossesses", "/api/maternite/patients/{id}/pf");
+        allow(requests, MATERNITE_CREATE, HttpMethod.POST, "/api/maternite/grossesses", "/api/maternite/grossesses/{id}/consultations",
+                "/api/maternite/grossesses/{id}/accouchement", "/api/maternite/grossesses/{id}/suites", "/api/maternite/grossesses/{id}/examens",
+                "/api/maternite/grossesses/{id}/surveillances", "/api/maternite/patients/{id}/pf",
+                "/api/maternite/grossesses/{id}/partographe");
+        allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme", "/api/maternite/grossesses/{id}/admission");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}", "/api/maternite/consultations/{id}",
+                "/api/maternite/examens/{id}", "/api/maternite/accouchements/{id}", "/api/maternite/nouveau-nes/{id}",
+                "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}", "/api/maternite/partographe/{id}");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.DELETE, "/api/maternite/examens/{id}", "/api/maternite/surveillances/{id}",
+                "/api/maternite/partographe/{id}");
+        allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler",
+                "/api/maternite/pf/{id}/annuler");
+        allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",
+                "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/{id}",
+                "/api/reeducation/patients/{id}/programmes");
+        allow(requests, REEDUCATION_CREATE, HttpMethod.POST, "/api/reeducation/programmes", "/api/reeducation/programmes/{id}/bilans",
+                "/api/reeducation/programmes/{id}/seances", "/api/reeducation/programmes/{id}/seances/serie",
+                "/api/reeducation/seances/{id}/realiser", "/api/reeducation/seances/{id}/absence", "/api/reeducation/seances/{id}/annuler",
+                "/api/reeducation/seances/{id}/deplacer");
+        allow(requests, REEDUCATION_UPDATE, HttpMethod.PUT, "/api/reeducation/programmes/{id}");
+        allow(requests, REEDUCATION_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/statut");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements/{reglement}/annuler");
+        requests.anyRequest().denyAll();
+    }
+
+    private void allowCrud(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests, Permission read, Permission create,
+                           Permission update, Permission delete, String... paths) {
+        allow(requests, read, HttpMethod.GET, paths);
+        allow(requests, create, HttpMethod.POST, paths);
+        allow(requests, update, HttpMethod.PUT, paths);
+        allow(requests, delete, HttpMethod.DELETE, paths);
+    }
+
+    private void allow(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests, Permission permission,
+                       HttpMethod method, String... paths) {
+        requests.requestMatchers(method, paths).hasAnyAuthority("ROLE_ADMIN", permission.code());
     }
 
     @Bean

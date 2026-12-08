@@ -1,0 +1,291 @@
+package Gestion.Clinique.Samake.Service;
+
+import Gestion.Clinique.Samake.Assurance.PriseEnCharge.Source;
+import Gestion.Clinique.Samake.Assurance.TiersPayant;
+import Gestion.Clinique.Samake.Model.Facture;
+import Gestion.Clinique.Samake.Model.Analyse;
+import Gestion.Clinique.Samake.Model.Facture.Ligne;
+import Gestion.Clinique.Samake.Model.ReglementFacture;
+import Gestion.Clinique.Samake.Model.ReglementFacture.Mode;
+import Gestion.Clinique.Samake.Model.Ticket;
+import Gestion.Clinique.Samake.Repository.FactureRepository;
+import Gestion.Clinique.Samake.Repository.AnalyseRepository;
+import Gestion.Clinique.Samake.Repository.ReglementFactureRepository;
+import Gestion.Clinique.Samake.Repository.TicketRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+@Service
+@Transactional(readOnly = true)
+public class FacturationService {
+    private final TicketRepository tickets;
+    private final FactureRepository factures;
+    private final ReglementFactureRepository reglements;
+    private final AnalyseRepository analyses;
+    private final TiersPayant tiersPayant;
+
+    public FacturationService(TicketRepository tickets, FactureRepository factures, ReglementFactureRepository reglements,
+                              AnalyseRepository analyses, TiersPayant tiersPayant) {
+        this.tiersPayant = tiersPayant;
+        this.tickets = tickets;
+        this.factures = factures;
+        this.reglements = reglements;
+        this.analyses = analyses;
+    }
+
+    public Slice<Visite> rechercher(String recherche, int page) {
+        if (page < 0 || page > 100_000) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
+        }
+        String terme = recherche.strip().toLowerCase(Locale.ROOT);
+        if (terme.length() > 100) throw erreur(HttpStatus.BAD_REQUEST, "Recherche trop longue.");
+        long numero;
+        try {
+            numero = Long.parseLong(terme);
+        } catch (NumberFormatException e) {
+            numero = 0;
+        }
+        return tickets.rechercherPourCaisse(terme, numero, PageRequest.of(page, 30)).map(Visite::new);
+    }
+
+    public Dossier consulter(Long ticketId) {
+        Ticket ticket = tickets.findById(ticketId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Ticket introuvable."));
+        verifierPatient(ticket);
+        return new Dossier(new Visite(ticket), factures.findByTicket_Id(ticketId).map(this::vue).orElse(null));
+    }
+
+    @Transactional
+    public VueFacture ouvrir(Long ticketId) {
+        Ticket ticket = verrouillerTicket(ticketId);
+        return factures.findByTicket_Id(ticketId).map(this::vue).orElseGet(() -> {
+            if (ticket.isEstPaye()) throw erreur(HttpStatus.CONFLICT, "Ce ticket a déjà été encaissé.");
+            float prix = ticket.getMotifConsultation().getPrix();
+            long montant = Math.round((double) prix);
+            if (prix != montant || montant < 0 || montant > 100_000_000) {
+                throw erreur(HttpStatus.BAD_REQUEST, "Le tarif du motif doit être un montant entier en FCFA.");
+            }
+            Facture facture = new Facture(ticket, ticket.getMotifConsultation().getNom(), montant);
+            return vue(factures.save(facture));
+        });
+    }
+
+    @Transactional
+    public VueFacture ajouterLigne(Long ticketId, DemandeLigne demande) {
+        Facture facture = facturePourModification(ticketId);
+        verifierModificationLignes(facture);
+        if (facture.getLignes().size() >= 100) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Cette facture contient déjà 100 lignes.");
+        }
+        if (demande.analyseId() != null) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Ajoutez les analyses depuis les demandes de la visite.");
+        }
+        facture.getLignes().add(ligne(demande));
+        return vue(facture);
+    }
+
+    public List<Ligne> analysesFacturables(Long ticketId) {
+        Ticket ticket = tickets.findById(ticketId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Ticket introuvable."));
+        verifierPatient(ticket);
+        return analyses.findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(ticketId, Analyse.Etape.VALIDEE)
+                .stream().map(this::ligneAnalyse).toList();
+    }
+
+    @Transactional
+    public VueFacture ajouterAnalyse(Long ticketId, int analyseId) {
+        Facture facture = facturePourModification(ticketId);
+        // Contrairement aux autres actes, une analyse validée s'ajoute même après un premier encaissement : le patient
+        // règle souvent la consultation d'abord, et son résultat ne lui est remis qu'une fois l'analyse payée.
+        // Seule une facture déjà portée sur un bordereau de tiers payant reste figée.
+        tiersPayant.verifierModifiable(Source.FACTURE, facture.getTicket().getId());
+        if (facture.getLignes().stream().anyMatch(ligne -> Integer.valueOf(analyseId).equals(ligne.analyseId()))) {
+            return vue(facture);
+        }
+        if (facture.getLignes().size() >= 100) throw erreur(HttpStatus.BAD_REQUEST, "Cette facture contient déjà 100 lignes.");
+        Analyse analyse = analyses.findForUpdateById(analyseId)
+                .filter(a -> a.getEtape() == Analyse.Etape.VALIDEE)
+                .filter(a -> ticketId.equals(a.getConsultation().getTicket().getId()))
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Analyse validée introuvable sur cette visite."));
+        facture.getLignes().add(ligneAnalyse(analyse));
+        synchroniserTicket(ticketId, facture);
+        return vue(facture);
+    }
+
+    @Transactional
+    public VueFacture supprimerLigne(Long ticketId, int position, DemandeLigne attendue) {
+        Facture facture = facturePourModification(ticketId);
+        verifierModificationLignes(facture);
+        if (position < 1 || position >= facture.getLignes().size()
+                || !facture.getLignes().get(position).equals(ligne(attendue))) {
+            throw erreur(HttpStatus.CONFLICT, "La ligne a changé. Rechargez la facture.");
+        }
+        facture.getLignes().remove(position);
+        return vue(facture);
+    }
+
+    @Transactional
+    public VueFacture encaisser(Long ticketId, Encaissement demande, Long caissier) {
+        Facture facture = facturePourModification(ticketId);
+        long montant = entier(demande.montant(), 1, 10_000_000_000_000L);
+        if (demande.reference() == null || demande.mode() == null) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez un montant et un mode de règlement.");
+        }
+        String reference = demande.reference().toString();
+        String externe = demande.referenceExterne() == null ? null : demande.referenceExterne().strip();
+        if (externe != null && externe.isEmpty()) externe = null;
+        if (externe != null && externe.length() > 80) throw erreur(HttpStatus.BAD_REQUEST, "Référence de transaction trop longue.");
+        if (externe == null && (demande.mode() == Mode.MOBILE_MONEY || demande.mode() == Mode.VIREMENT)) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez la référence de la transaction (SMS de l’opérateur ou avis de virement).");
+        }
+        var historique = reglements.findByFacture_IdOrderByIdAsc(facture.getId());
+        var precedent = historique.stream().filter(p -> reference.equals(p.getReferenceSaisie())).findFirst();
+        if (precedent.isPresent()) {
+            ReglementFacture reglement = precedent.get();
+            if (reglement.getMontant() != montant || reglement.getMode() != demande.mode()) {
+                throw erreur(HttpStatus.CONFLICT, "Cette référence a déjà servi pour un autre règlement.");
+            }
+            return vue(facture);
+        }
+        if (montant > total(facture) - part(facture) - encaisse(historique)) {
+            throw erreur(HttpStatus.CONFLICT, "Le montant dépasse le reste à payer par le patient.");
+        }
+        reglements.save(new ReglementFacture(facture, reference, montant, demande.mode(), caissier, externe));
+        synchroniserTicket(ticketId, facture);
+        return vue(facture);
+    }
+
+    @Transactional
+    public VueFacture annuler(Long ticketId, Long reglementId, Annulation demande, Long caissier) {
+        Facture facture = facturePourModification(ticketId);
+        if (demande.motif() == null || demande.motif().isBlank() || demande.motif().strip().length() > 300) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez le motif de l’annulation.");
+        }
+        ReglementFacture reglement = reglements.findByFacture_IdOrderByIdAsc(facture.getId()).stream()
+                .filter(p -> reglementId.equals(p.getId())).findFirst()
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Règlement introuvable."));
+        if (reglement.getAnnuleLe() == null) reglement.annuler(caissier, demande.motif().strip());
+        synchroniserTicket(ticketId, facture);
+        return vue(facture);
+    }
+
+    /** Le ticket est « payé » tant que sa facture est soldée : listes, tableau de bord et caisse restent d'accord. */
+    private void synchroniserTicket(Long ticketId, Facture facture) {
+        reglements.flush();
+        boolean soldee = total(facture) > 0
+                && total(facture) - part(facture) - encaisse(reglements.findByFacture_IdOrderByIdAsc(facture.getId())) <= 0;
+        Ticket ticket = tickets.findById(ticketId).orElseThrow();
+        if (ticket.isEstPaye() != soldee) {
+            ticket.setEstPaye(soldee);
+            ticket.setDatePaiement(soldee ? new java.util.Date() : null);
+        }
+    }
+
+    private Facture facturePourModification(Long ticketId) {
+        verrouillerTicket(ticketId);
+        return factures.findByTicket_Id(ticketId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Ouvrez d’abord la facture."));
+    }
+
+    private Ticket verrouillerTicket(Long ticketId) {
+        Ticket ticket = tickets.findForUpdateById(ticketId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Ticket introuvable."));
+        verifierPatient(ticket);
+        return ticket;
+    }
+
+    private void verifierPatient(Ticket ticket) {
+        if (ticket.getPatient() == null) throw erreur(HttpStatus.CONFLICT, "Associez d’abord un patient au ticket.");
+    }
+
+    private void verifierModificationLignes(Facture facture) {
+        tiersPayant.verifierModifiable(Source.FACTURE, facture.getTicket().getId());
+        if (!reglements.findByFacture_IdOrderByIdAsc(facture.getId()).isEmpty()) {
+            throw erreur(HttpStatus.CONFLICT, "Les actes sont figés après le premier encaissement.");
+        }
+    }
+
+    /** Part de l'organisme payeur (tiers payant) ; le patient ne règle que le reste. */
+    private long part(Facture facture) {
+        return tiersPayant.part(Source.FACTURE, facture.getTicket().getId(), total(facture));
+    }
+
+    /** Resynchronise le ticket après l'ajout ou le retrait d'une prise en charge. */
+    @Transactional
+    public void priseEnChargeModifiee(Long ticketId) {
+        verrouillerTicket(ticketId);
+        factures.findByTicket_Id(ticketId).ifPresent(facture -> synchroniserTicket(ticketId, facture));
+    }
+
+    private long total(Facture facture) {
+        return facture.getLignes().stream().mapToLong(Ligne::montant).sum();
+    }
+
+    private Ligne ligne(DemandeLigne demande) {
+        if (demande.libelle() == null || demande.libelle().isBlank() || demande.libelle().strip().length() > 120) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez un libellé valable.");
+        }
+        return new Ligne(demande.libelle().strip(), (int) entier(demande.quantite(), 1, 999),
+                entier(demande.prixUnitaire(), 0, 100_000_000), demande.analyseId());
+    }
+
+    private Ligne ligneAnalyse(Analyse analyse) {
+        String libelle = "Analyse · " + analyse.getTypeAnalyse().getNom();
+        return new Ligne(libelle.substring(0, Math.min(120, libelle.length())), 1, analyse.getTarifVisite(), analyse.getId());
+    }
+
+    private long entier(BigDecimal valeur, long minimum, long maximum) {
+        if (valeur == null || valeur.compareTo(BigDecimal.valueOf(minimum)) < 0
+                || valeur.compareTo(BigDecimal.valueOf(maximum)) > 0 || valeur.stripTrailingZeros().scale() > 0) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La quantité et les montants en FCFA doivent être des nombres entiers valides.");
+        }
+        return valeur.longValueExact();
+    }
+
+    private long encaisse(List<ReglementFacture> paiements) {
+        return paiements.stream().filter(p -> p.getAnnuleLe() == null).mapToLong(ReglementFacture::getMontant).sum();
+    }
+
+    private VueFacture vue(Facture facture) {
+        var paiements = reglements.findByFacture_IdOrderByIdAsc(facture.getId());
+        long total = total(facture);
+        long encaisse = encaisse(paiements);
+        Long ticketId = facture.getTicket().getId();
+        long part = tiersPayant.part(Source.FACTURE, ticketId, total);
+        return new VueFacture(facture.getId(), facture.getDateCreation(), List.copyOf(facture.getLignes()),
+                total, encaisse, total - part - encaisse, paiements.stream().map(Recu::new).toList(), part,
+                tiersPayant.vue(Source.FACTURE, ticketId, total));
+    }
+
+    private ResponseStatusException erreur(HttpStatus statut, String message) {
+        return new ResponseStatusException(statut, message);
+    }
+
+    public record Visite(Long ticketId, String prenom, String nom, boolean dejaEncaisse, Long patientId) {
+        Visite(Ticket ticket) {
+            this(ticket.getId(), ticket.getPatient().getPrenom(), ticket.getPatient().getNom(), ticket.isEstPaye(),
+                    ticket.getPatient().getId());
+        }
+    }
+
+    public record DemandeLigne(String libelle, BigDecimal quantite, BigDecimal prixUnitaire, Integer analyseId) {}
+    public record Encaissement(BigDecimal montant, Mode mode, UUID reference, String referenceExterne) {}
+    public record Annulation(String motif) {}
+    public record Dossier(Visite visite, VueFacture facture) {}
+    public record VueFacture(Long id, Instant dateCreation, List<Ligne> lignes, long total, long encaisse,
+                             long reste, List<Recu> paiements, long partAssureur, TiersPayant.Vue priseEnCharge) {}
+    public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, Instant annuleLe,
+                       Long annulePar, String motifAnnulation, String referenceExterne) {
+        Recu(ReglementFacture reglement) {
+            this(reglement.getId(), reglement.getMontant(), reglement.getMode(), reglement.getDatePaiement(),
+                    reglement.getCaissierId(), reglement.getAnnuleLe(), reglement.getAnnulePar(), reglement.getMotifAnnulation(),
+                    reglement.getReferenceExterne());
+        }
+    }
+}

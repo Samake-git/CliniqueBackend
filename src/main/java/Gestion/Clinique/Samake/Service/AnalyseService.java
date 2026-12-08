@@ -6,6 +6,9 @@ import Gestion.Clinique.Samake.Repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 
 import java.util.Date;
@@ -18,9 +21,6 @@ public class AnalyseService {
     @Autowired
     private AnalyseRepository analyseRepository;
 
-    @Autowired
-    private PaiementRepository paiementRepository;
-
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
@@ -30,6 +30,12 @@ public class AnalyseService {
 
     @Autowired
     private PatientRepository patientRepository;
+
+    @Autowired
+    private TypeAnalyseRepository typeAnalyseRepository;
+
+    @Autowired
+    private AideLaboratoire aideLaboratoire;
 
     private Utilisateur getUtilisateurConnecte() throws Exception {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -56,10 +62,17 @@ public class AnalyseService {
             }
         }
 
+        analyse.setId(0);
+        analyse.setEtape(null);
+        analyse.setEstPaye(false);
         analyse.setEtat("En Attente");
         analyse.setUser(utilisateur);
         analyse.setDateAnalyse(new Date());
-        analyse.setCategorieAnalyse(analyse.getCategorieAnalyse());
+        if (analyse.getCategorieAnalyse() == null && analyse.getTypeAnalyse() != null) {
+            // Catégorie déduite de la discipline de l’examen : le laborantin n’a pas à la choisir.
+            typeAnalyseRepository.findById(analyse.getTypeAnalyse().getId())
+                    .ifPresent(type -> analyse.setCategorieAnalyse(aideLaboratoire.categorie(type.getDiscipline())));
+        }
 
         // Sauvegarder l'analyse après les vérifications
         return analyseRepository.save(analyse);
@@ -68,7 +81,7 @@ public class AnalyseService {
 
     // Récupérer toutes les analyses
     public List<Analyse> getAllAnalyses() {
-        return analyseRepository.findAll();
+        return analyseRepository.findByEtapeIsNull();
     }
 
     // Récupérer une analyse par ID
@@ -77,10 +90,12 @@ public class AnalyseService {
     }
 
     // Mettre à jour une analyse existante
+    @Transactional
     public Analyse updateAnalyse(int id, Analyse updatedAnalyse) {
-        Optional<Analyse> existingAnalyse = analyseRepository.findById(id);
+        Optional<Analyse> existingAnalyse = analyseRepository.findForUpdateById(id);
         if (existingAnalyse.isPresent()) {
             Analyse analyse = existingAnalyse.get();
+            verifierCircuitHistorique(analyse);
             analyse.setAppareilUtilise(updatedAnalyse.getAppareilUtilise());
             analyse.setDateAnalyse(updatedAnalyse.getDateAnalyse());
             analyse.setTypeAnalyse(updatedAnalyse.getTypeAnalyse());
@@ -94,8 +109,12 @@ public class AnalyseService {
     }
 
     // Supprimer une analyse par ID
+    @Transactional
     public void deleteAnalyse(int id) {
-        analyseRepository.deleteById(id);
+        Analyse analyse = analyseRepository.findForUpdateById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        verifierCircuitHistorique(analyse);
+        analyseRepository.delete(analyse);
     }
 
     public long getAnalysesEnAttente() {
@@ -111,37 +130,9 @@ public class AnalyseService {
     }
 
 
-    // Méthode pour payer une analyse
-    // Méthode pour payer une analyse
-    public String payerAnalyse(Long analyseId) throws Exception {
-        Utilisateur utilisateur = getUtilisateurConnecte();
-        Optional<Analyse> analyseOptional = analyseRepository.findById(analyseId);
-
-        if (analyseOptional.isPresent()) {
-            Analyse analyse = analyseOptional.get();
-
-            if (!analyse.isEstPaye()) {
-                // Récupérer le prix de l'analyse à partir de TypeAnalyse
-                double prixAnalyse = analyse.getTypeAnalyse().getPrix();
-
-                // Créer et enregistrer le paiement
-                Paiement paiement = new Paiement();
-                paiement.setAnalyse(analyse);
-                paiement.setUtilisateur(utilisateur); // Utilisateur connecté
-                paiement.setMontant((float) prixAnalyse);
-                paiement.setDatePaiement(new Date());
-                paiement.setEstPaye(true);
-
-                paiementRepository.save(paiement); // Enregistrement du paiement
-                analyse.setEstPaye(true);
-                analyseRepository.save(analyse); // Mise à jour de l'analyse
-
-                return "Le paiement de l'analyse a été effectué avec succès. Prix : " + prixAnalyse;
-            } else {
-                return "Cette analyse a déjà été payée.";
-            }
-        } else {
-            return "Analyse introuvable.";
+    private void verifierCircuitHistorique(Analyse analyse) {
+        if (analyse.getEtape() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Utilisez le circuit du laboratoire ou la facture de la visite.");
         }
     }
 

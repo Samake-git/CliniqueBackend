@@ -1,5 +1,12 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.Dossier.DossierPatientService;
+import Gestion.Clinique.Samake.Dossier.IdentiteClinique;
+import org.springframework.data.domain.Sort;
+import Gestion.Clinique.Samake.DTO.PageResultat;
+import Gestion.Clinique.Samake.config.Acces;
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 
 import Gestion.Clinique.Samake.DTO.ConsultationRequest;
 import Gestion.Clinique.Samake.Model.*;
@@ -10,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -62,12 +70,31 @@ public class MedecinControlleur {
 
     @Autowired
     private AdminService adminService;
+    @Autowired
+    private DossierPatientService dossiersPatients;
 
     @Autowired
     private EmploiDuTempsService emploiDuTempsService;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.AnalyseRepository analyseRepository;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.PrescriptionRepository prescriptionRepository;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.ConsultationRepository consultationRepository;
 
 
 
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
+    @GetMapping("/patients/page")
+    public Gestion.Clinique.Samake.DTO.PageResultat<Utilisateur> pagePatients(@RequestParam(defaultValue = "") String q,
+                                                                         @RequestParam(defaultValue = "0") int page,
+                                                                         @RequestParam(defaultValue = "25") int taille) {
+        return Gestion.Clinique.Samake.DTO.PageResultat.de(utilisateurRepository.rechercherPatients(
+            Gestion.Clinique.Samake.DTO.PageResultat.motif(q),
+            Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, org.springframework.data.domain.Sort.by("id").descending())));
+    }
+
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @GetMapping("/patients/afficherTous")
       public ResponseEntity<List<Utilisateur>> getAllPatientUsers() {
         List<Utilisateur> patients = adminService.listUtilisateursPatient();
@@ -76,6 +103,7 @@ public class MedecinControlleur {
 
 
     // Endpoint pour prendre en charge un ticket (par un médecin)
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @PutMapping("/ticket/prise-en-charge/{id}")
     public ResponseEntity<?> prendreEnChargeTicket(@PathVariable Long id) { // Changez int en Long
         try {
@@ -87,6 +115,7 @@ public class MedecinControlleur {
     }
 
     // Endpoint pour marquer un ticket comme traité
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @PutMapping("/ticket/traiter/{id}")
     public ResponseEntity<?> traiterTicket(@PathVariable Long id) { // Changez int en Long
         try {
@@ -99,12 +128,14 @@ public class MedecinControlleur {
 
 
     // Récupérer tous les motifs de consultation
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @GetMapping(path = "/MotifConsultation/afficherTous")
     public List<MotifConsultation> getAllMotifs() {
         return motifConsultationService.getAllMotifs();
     }
 
     // Récupérer un motif de consultation par ID
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @GetMapping("/MotifConsultation/afficherPar/{id}")
     public ResponseEntity<MotifConsultation> getMotifById(@PathVariable int id) {
         try {
@@ -116,6 +147,7 @@ public class MedecinControlleur {
     }
 
     // Créer un nouveau motif de consultation
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @PostMapping(path = "/motifconsultation/Creer")
     public ResponseEntity<MotifConsultation> createMotif(@RequestBody MotifConsultation motif) {
         try {
@@ -127,6 +159,7 @@ public class MedecinControlleur {
     }
 
     // Modifier un motif de consultation
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @PutMapping("/motifconsultation/modifier/{id}")
     public ResponseEntity<MotifConsultation> updateMotif(@PathVariable int id, @RequestBody MotifConsultation motifDetails) {
         try {
@@ -138,6 +171,7 @@ public class MedecinControlleur {
     }
 
     // Supprimer un motif de consultation
+    @ModuleRequis(ModuleStructure.ACCUEIL)
     @DeleteMapping("/motifconsultation/supprimer/{id}")
     public ResponseEntity<Void> deleteMotif(@PathVariable int id) {
         try {
@@ -150,13 +184,15 @@ public class MedecinControlleur {
 
 
     // Ajouter une consultation
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PostMapping("/Consultation/ajouter")
     public ResponseEntity<Consultation> addConsultation(@RequestBody ConsultationRequest request) throws Exception {
-        Long patientId = request.getPatient().getId();  // Récupérer l'ID du patient
+        Long patientId = request.getPatient() == null ? null : request.getPatient().getId();
 
         // Ajouter la consultation avec les valeurs fournies dans la requête
         Consultation consultation = consultationService.ajouterConsultation(
                 patientId,
+                request.getTicketId(),
                 request.getDescription(),
                 request.getNote()
         );
@@ -166,6 +202,7 @@ public class MedecinControlleur {
 
 
     // Modifier une consultation
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PutMapping("/Consultation/modifier/{id}")
     public ResponseEntity<?> modifierConsultation(@PathVariable int id, @RequestBody Consultation updatedConsultation) {
         try {
@@ -177,6 +214,7 @@ public class MedecinControlleur {
     }
 
     // Supprimer une consultation
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @DeleteMapping("/Consultation/supprimer/{id}")
     public ResponseEntity<?> supprimerConsultation(@PathVariable int id) {
         try {
@@ -187,7 +225,16 @@ public class MedecinControlleur {
         }
     }
 
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
+    @GetMapping("/Consultation/page")
+    public PageResultat<Consultation> pageConsultation(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(consultationRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+    }
+
     // Afficher toutes les consultations
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Consultation/affichertous")
     public ResponseEntity<List<Consultation>> getAllConsultations() {
         List<Consultation> consultations = consultationService.getAllConsultations();
@@ -195,6 +242,7 @@ public class MedecinControlleur {
     }
 
     // Afficher une consultation par ID
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Consultation/afficher/{id}")
     public ResponseEntity<?> getConsultationById(@PathVariable int id) {
         try {
@@ -209,6 +257,7 @@ public class MedecinControlleur {
 
 
     // Créer une nouvelle prescription
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PostMapping(path = "/prescriptions/ajouter")
     public ResponseEntity<?> createPrescription(@RequestBody Prescription prescription) {
         try {
@@ -224,13 +273,23 @@ public class MedecinControlleur {
     }
 
 
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
+    @GetMapping("/prescriptions/page")
+    public PageResultat<Prescription> pagePrescription(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(prescriptionRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+    }
+
     // Récupérer toutes les prescriptions
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/prescriptions/afficherTous")
     public ResponseEntity<List<Prescription>> getAllPrescriptions() {
         return ResponseEntity.ok(prescriptionService.getAllPrescriptions());
     }
 
     // Récupérer une prescription par ID
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/prescriptions/afficher/{id}")
     public ResponseEntity<Prescription> getPrescriptionById(@PathVariable Integer id) {
         return prescriptionService.getPrescriptionById(id)
@@ -239,6 +298,7 @@ public class MedecinControlleur {
     }
 
     // Mettre à jour une prescription
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PutMapping("/prescriptions/modifier/{id}")
     public ResponseEntity<Prescription> updatePrescription(@PathVariable Integer id, @RequestBody Prescription updatedPrescription) {
         try {
@@ -252,6 +312,7 @@ public class MedecinControlleur {
 
 
     // Supprimer une prescription par ID
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @DeleteMapping("/prescriptions/supprimer/{id}")
     public ResponseEntity<Void> deletePrescription(@PathVariable int id) {
         try {
@@ -262,6 +323,7 @@ public class MedecinControlleur {
         }
     }
 
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/prescriptionDetail/prescription/{prescriptionId}")
     public ResponseEntity<List<PrescriptionDetail>> getPrescriptionDetailsByPrescriptionId(@PathVariable Integer prescriptionId) {
         List<PrescriptionDetail> details = prescriptionDetailService.getPrescriptionDetailsByPrescriptionId(prescriptionId);
@@ -270,9 +332,17 @@ public class MedecinControlleur {
 
 
     // Créer un nouveau détail de prescription
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PostMapping(path = "/prescriptionDetail/ajouter")
-    public ResponseEntity<PrescriptionDetail> createPrescriptionDetail(@RequestBody PrescriptionDetail prescriptionDetail) {
+    public ResponseEntity<PrescriptionDetail> createPrescriptionDetail(@RequestBody PrescriptionDetail prescriptionDetail,
+                                                                       @RequestParam(required = false) Integer prescriptionId) {
         try {
+            // La référence vers l'ordonnance n'est pas lue dans le corps (@JsonBackReference) : elle passe en paramètre.
+            if (prescriptionId != null) {
+                Prescription ordonnance = new Prescription();
+                ordonnance.setId(prescriptionId);
+                prescriptionDetail.setPrescription(ordonnance);
+            }
             PrescriptionDetail createdDetail = prescriptionDetailService.createPrescriptionDetail(prescriptionDetail);
             return ResponseEntity.ok(createdDetail);
         } catch (IllegalArgumentException e) {
@@ -284,6 +354,7 @@ public class MedecinControlleur {
 
 
     // Récupérer tous les détails de prescription
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping(path = "/prescriptionDetail/afficherTous")
     public ResponseEntity<List<PrescriptionDetail>> getAllPrescriptionDetails() {
         List<PrescriptionDetail> details = prescriptionDetailService.getAllPrescriptionDetails();
@@ -293,6 +364,7 @@ public class MedecinControlleur {
 
 
     // Mettre à jour un détail de prescription
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PutMapping("/prescriptionDetail/modifier/{id}")
     public ResponseEntity<PrescriptionDetail> updatePrescriptionDetail(@PathVariable Integer id, @RequestBody PrescriptionDetail updatedDetail) {
         try {
@@ -304,6 +376,7 @@ public class MedecinControlleur {
     }
 
     // Supprimer un détail de prescription
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @DeleteMapping("/prescriptionDetail/supprimer/{id}")
     public ResponseEntity<Void> deletePrescriptionDetail(@PathVariable Integer id) {
         prescriptionDetailService.deletePrescriptionDetail(id);
@@ -314,13 +387,23 @@ public class MedecinControlleur {
 
 
     // Endpoint pour créer une nouvelle analyse
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @PostMapping("/analyses/ajouter")
     public ResponseEntity<Analyse> createAnalyse(@RequestBody Analyse analyse) throws Exception {
         Analyse createdAnalyse = analyseService.createAnalyse(analyse);
         return ResponseEntity.ok(createdAnalyse);
     }
 
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
+    @GetMapping("/analyses/page")
+    public PageResultat<Analyse> pageAnalyse(@RequestParam(defaultValue = "") String q,
+                                             @RequestParam(defaultValue = "0") int page,
+                                             @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(analyseRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+    }
+
     // Endpoint pour récupérer toutes les analyses
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/analyses/afficherTous")
     public ResponseEntity<List<Analyse>> getAllAnalyses() {
         List<Analyse> analyses = analyseService.getAllAnalyses();
@@ -328,6 +411,7 @@ public class MedecinControlleur {
     }
 
     // Endpoint pour récupérer une analyse par ID
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/analyses/afficher/{id}")
     public ResponseEntity<Analyse> getAnalyseById(@PathVariable int id) {
         Optional<Analyse> analyse = analyseService.getAnalyseById(id);
@@ -337,6 +421,7 @@ public class MedecinControlleur {
 
 
     // Endpoint pour mettre à jour une analyse
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @PutMapping("/analyses/modifier/{id}")
     public ResponseEntity<Analyse> updateAnalyse(@PathVariable int id, @RequestBody Analyse updatedAnalyse) {
         try {
@@ -349,6 +434,7 @@ public class MedecinControlleur {
 
 
     // Endpoint pour supprimer une analyse par ID
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @DeleteMapping("/analyses/supprimer/{id}")
     public ResponseEntity<Void> deleteAnalyse(@PathVariable int id) {
         analyseService.deleteAnalyse(id);
@@ -357,6 +443,7 @@ public class MedecinControlleur {
 
     // Endpoint pour emplois du temps
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PostMapping("/EmploisDuTemps/ajouter")
     public EmploiDuTemps ajouterDisponibilite(@RequestBody EmploiDuTemps emploiDuTemps) throws Exception {
 
@@ -371,37 +458,44 @@ public class MedecinControlleur {
         return emploiDuTempsService.ajouterDisponibilite(emploiDuTemps);
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PutMapping("/EmploisDuTemps/modifier/{id}")
     public EmploiDuTemps modifierDisponibilite(@PathVariable Long id, @RequestBody EmploiDuTemps emploiDuTempsDetails) {
         return emploiDuTempsService.modifierDisponibilite(id, emploiDuTempsDetails);
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @DeleteMapping("/EmploisDuTemps/supprimer/{id}")
     public void supprimerDisponibilite(@PathVariable Long id) {
         emploiDuTempsService.supprimerDisponibilite(id);
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/afficher")
     public List<EmploiDuTemps> afficherDisponibilites() {
         return emploiDuTempsService.afficherDisponibilites();
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/afficher/jour")
     public List<EmploiDuTemps> afficherDisponibilitesParJour(@RequestParam LocalDate jour) {
         return emploiDuTempsService.afficherDisponibilitesParJour(jour);
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/mes-disponibilites")
     public List<EmploiDuTemps> getMesDisponibilites() throws Exception {
         return emploiDuTempsService.afficherDisponibilitesParCreateur();
     }
 
     // Reservez une heures de disponibilite
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PostMapping("/EmploisDuTemps/reserver/{id}")
     public EmploiDuTemps reserverCreneau(@PathVariable Long id, @RequestParam String rendezVous) {
         return emploiDuTempsService.reserverCreneau(id, rendezVous);
     }
     // LIberer une heures de disponibilite
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PostMapping("/EmploisDuTemps/liberer/{id}")
     public EmploiDuTemps libererCreneau(@PathVariable Long id) {
         return emploiDuTempsService.libererCreneau(id);
@@ -409,6 +503,7 @@ public class MedecinControlleur {
 
 
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @DeleteMapping("/rendezvous/annuler/{id}")
     public ResponseEntity<Void> annulerRendezVous(@PathVariable Long id) {
         try {
@@ -419,6 +514,7 @@ public class MedecinControlleur {
         }
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PutMapping("/rendezvous/valider/{id}")
     public ResponseEntity<RendezVous> validerRendezVous(@PathVariable Long id) {
         try {
@@ -429,12 +525,14 @@ public class MedecinControlleur {
         }
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping(path = "/rendezvous/afficherTous")
     public ResponseEntity<List<RendezVous>> obtenirTousRendezVous() {
         List<RendezVous> rendezVousList = rendezVousService.obtenirTousRendezVous();
         return ResponseEntity.ok(rendezVousList);
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/rendezvous/emploiDuTemps/{emploiDuTempsId}")
     public ResponseEntity<List<RendezVous>> obtenirRendezVousParEmploiDuTemps(@PathVariable Long emploiDuTempsId) {
         try {
@@ -450,6 +548,7 @@ public class MedecinControlleur {
 
     @PostMapping(path = "/patients/ajouter", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     public ResponseEntity<?> AjouterPatient(
             @RequestParam("nom") String nom,
             @RequestParam("prenom") String prenom,
@@ -459,9 +558,9 @@ public class MedecinControlleur {
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
-            @RequestParam("age") int age,
+            @ModelAttribute IdentiteClinique identite,
             @RequestParam("poids") String poids,
-            @RequestParam("photos") MultipartFile photos,
+            @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
 
         // Vérifiez si l'email ou le nom d'utilisateur existe déjà
@@ -478,7 +577,8 @@ public class MedecinControlleur {
             nouvelUtilisateur.setPhone(phone);
             nouvelUtilisateur.setSexe(sexe);
             nouvelUtilisateur.setAdresse(adresse);
-            nouvelUtilisateur.setAge(age);
+            identite.appliquer(nouvelUtilisateur);
+            dossiersPatients.attribuerNumero(nouvelUtilisateur);
             nouvelUtilisateur.setPoids(poids);
             // Gérer le mot de passe
             if (motDePasse == null || motDePasse.isEmpty()) {
@@ -506,15 +606,18 @@ public class MedecinControlleur {
             utilisateurRepository.save(nouvelUtilisateur);
 
             // Envoyer un email de confirmation
-            adminService.envoyerEmailConfirmation(nouvelUtilisateur, motDePasse);
+            adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
         }
     }
 
 
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @PutMapping(path = "/patients/modifier/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> modifierPatient(
             @PathVariable Long id,
@@ -526,7 +629,7 @@ public class MedecinControlleur {
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
-            @RequestParam("age") int age,
+            @ModelAttribute IdentiteClinique identite,
             @RequestParam("poids") String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
@@ -540,7 +643,7 @@ public class MedecinControlleur {
         patientModifie.setPhone(phone);
         patientModifie.setSexe(sexe);
         patientModifie.setAdresse(adresse);
-        patientModifie.setAge(age);
+        identite.appliquer(patientModifie);
         patientModifie.setPoids(poids);
         patientModifie.setEthenie(ethenie);
 
@@ -558,6 +661,8 @@ public class MedecinControlleur {
         try {
             Patient patientResultat = adminService.modifierPatient(id, patientModifie);
             return ResponseEntity.ok(patientResultat);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification du patient : " + e.getMessage());
         }
@@ -565,6 +670,7 @@ public class MedecinControlleur {
 
 
 
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @DeleteMapping("/patients/supprimer/{id}")
     public String supprimerPatient(@PathVariable("id") Long id) {
         return adminService.supprimerPatient(id); // Appelle le service pour supprimer le patient

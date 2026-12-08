@@ -1,5 +1,8 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.Acces;
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 
 import Gestion.Clinique.Samake.DTO.DemandeRendezVousRequest;
 import Gestion.Clinique.Samake.DTO.RendezVousModifierDTO;
@@ -10,16 +13,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
-import java.util.Optional;
 
 
 @RestController
@@ -51,19 +55,18 @@ public class PatientControlleur {
     private PasswordEncoder passwordEncoder;
 
     // Endpoint pour afficher un admin par ID
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @GetMapping("/utilisateurs/afficher/{id}")
-    public ResponseEntity<?> afficherAdmin(@PathVariable Long id) {
-        Optional<Utilisateur> adminOptional = utilisateurRepository.findById(id);
-
-        if (adminOptional.isPresent()) {
-            return ResponseEntity.ok(adminOptional.get());
-        } else {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body("Admin non trouvé avec l'id : " + id);
+    public ResponseEntity<Utilisateur> afficherProfil(@PathVariable Long id,
+                                                      @AuthenticationPrincipal Utilisateur patient) {
+        if (patient == null || !id.equals(patient.getId())) {
+            return ResponseEntity.notFound().build();
         }
+        return ResponseEntity.ok(patient);
     }
 
     // Endpoint pour récupérer les prescriptions du patient connecté
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Prescription/afficher")
     public ResponseEntity<List<Prescription>> getPrescriptionsByConnectedPatient() {
         try {
@@ -75,6 +78,7 @@ public class PatientControlleur {
     }
 
     // Endpoint pour récupérer les résultats d'examen du patient connecté
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/Resultat_Analyse/afficher")
     public ResponseEntity<List<ResultatExamen>> getResultatsByConnectedPatient() {
         try {
@@ -89,6 +93,7 @@ public class PatientControlleur {
 
 
     // Endpoint pour récupérer les analyses d'un patient
+    @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/Analyses/afficher")
     public ResponseEntity<List<Analyse>> getAnalysesByConnectedPatient() {
         try {
@@ -103,6 +108,7 @@ public class PatientControlleur {
 
 
     // Endpoint pour récupérer les consultations du patient connecté
+    @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/consultations/afficher")
     public ResponseEntity<List<Consultation>> getConsultationsByPatient() {
         try {
@@ -116,6 +122,7 @@ public class PatientControlleur {
         }
     }
 
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @PutMapping("/modifierMotDePasse")
     public ResponseEntity<String> modifierMotDePasse(@RequestBody Map<String, String> requestBody) {
         try {
@@ -148,6 +155,7 @@ public class PatientControlleur {
 
 // Endpoint pour rendezVOUS
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PostMapping("/rendezvous/demander")
     public ResponseEntity<?> demanderRendezVous(@RequestBody DemandeRendezVousRequest request) {
         try {
@@ -167,7 +175,8 @@ public class PatientControlleur {
 
 
     // Endpoint pour obtenir les rendez-vous du patient connecté
-    @GetMapping("/rendezvous/mes-rendezvous")
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
+    @GetMapping({"/rendezvous/mes-rendezvous", "/rendezvous/afficher/patient"})
     public ResponseEntity<List<RendezVous>> getRendezVousParPatientConnecte() {
         try {
             List<RendezVous> rendezVousList = rendezVousService.obtenirRendezVousParPatientConnecte();
@@ -178,6 +187,7 @@ public class PatientControlleur {
     }
 
     // Endpoint pour modifier un rendez-vous
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PutMapping("/rendezvous/modifier/{id}")
     public ResponseEntity<RendezVous> modifierRendezVous(
             @PathVariable Long id,
@@ -185,46 +195,43 @@ public class PatientControlleur {
         try {
             RendezVous rendezVous = rendezVousService.modifierRendezVous(id, dto.getDescription(), dto.getHeureDebut(), dto.getHeureFin());
             return ResponseEntity.ok(rendezVous);
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(400).body(null);
         }
     }
 
     // Endpoint pour supprimer un rendez-vous
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @DeleteMapping("/rendezvous/supprimer/{id}")
     public ResponseEntity<String> supprimerRendezVous(@PathVariable Long id) {
         try {
             rendezVousService.supprimerRendezVous(id);
             return ResponseEntity.ok("Rendez-vous supprimé avec succès.");
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(400).body("Erreur lors de la suppression du rendez-vous.");
         }
     }
 
 
-    @GetMapping("/rendezvous/afficher/patient")
-    public ResponseEntity<List<RendezVous>> obtenirTousRendezVousPatient() {
-        List<RendezVous> rendezVousList = rendezVousService.obtenirTousRendezVous();
-        return ResponseEntity.ok(rendezVousList);
-    }
-
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/rendezvous/afficher/{id}")
     public ResponseEntity<RendezVous> obtenirRendezVousParId(@PathVariable Long id) {
-        try {
-            RendezVous rendezVous = rendezVousService.obtenirRendezVousParId(id);
-            return ResponseEntity.ok(rendezVous);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(null);
-        }
+        return ResponseEntity.ok(rendezVousService.obtenirRendezVousParId(id));
     }
 
  // Endpoint Emplois du temps
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/afficher")
     public List<EmploiDuTemps> afficherDisponibilites() {
         return emploiDuTempsService.afficherDisponibilites();
     }
 
+    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/filter")
     public ResponseEntity<List<EmploiDuTemps>> filterDisponibilites(
             @RequestParam(required = false) String statut,

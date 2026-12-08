@@ -5,9 +5,14 @@ import Gestion.Clinique.Samake.Repository.PatientRepository;
 import Gestion.Clinique.Samake.Repository.RoleRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,17 +26,35 @@ import java.util.Optional;
 @Service
 public class AdminService {
 
+    private static final Logger logger = LoggerFactory.getLogger(AdminService.class);
+
     @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.StructureRepository structures;
+    @Autowired
+    private Gestion.Clinique.Samake.config.StructureSchemaMigration.MigrationState structureMigration;
     private  RoleRepository roleRepository;
     @Autowired
     private  PatientRepository patientRepository;
 
     @Autowired
     private JavaMailSender mailSender;
+
+    @Value("${keneyaso.mail.enabled:false}")
+    private boolean mailEnabled;
+
+    @Value("${keneyaso.mail.from:}")
+    private String mailFrom;
+
+    @Value("${keneyaso.admin.email:}")
+    private String adminEmail;
+
+    @Value("${keneyaso.admin.password:}")
+    private String adminPassword;
 
     @Autowired
     public AdminService(RoleRepository roleRepository) {
@@ -177,7 +200,7 @@ public class AdminService {
         utilisateur.setPassword(passwordEncoder.encode(motDePasseClair));
         utilisateurRepository.save(utilisateur);
 
-        envoyerEmailConfirmation(utilisateur, motDePasseClair);
+        envoyerEmailConfirmation(utilisateur);
         return utilisateur;
     }
 
@@ -253,7 +276,7 @@ public class AdminService {
             utilisateurRepository.save(patient);
 
             // Envoi de l'email de confirmation après la sauvegarde
-            envoyerEmailConfirmation(patient, motDePasseClair);
+            envoyerEmailConfirmation(patient);
 
             return patient;
 
@@ -268,6 +291,11 @@ public class AdminService {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || authentication instanceof AnonymousAuthenticationToken) {
             throw new RuntimeException("Utilisateur non authentifié");
+        }
+        String nouveauMotDePasse = patientModifie.getPassword();
+        if (nouveauMotDePasse != null && !nouveauMotDePasse.isEmpty()
+                && authentication.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+            throw new AccessDeniedException("La réinitialisation du mot de passe est réservée aux administrateurs.");
         }
 
         // Vérifier si le patient existe
@@ -290,14 +318,16 @@ public class AdminService {
         patientExistant.setPhone(patientModifie.getPhone());
         patientExistant.setSexe(patientModifie.getSexe());
         patientExistant.setAdresse(patientModifie.getAdresse());
-        patientExistant.setAge(patientModifie.getAge());
+        Gestion.Clinique.Samake.Dossier.IdentiteClinique.recopier(patientModifie, patientExistant);
         patientExistant.setPoids(patientModifie.getPoids());
         patientExistant.setEthenie(patientModifie.getEthenie());
-        patientExistant.setPhotos(patientModifie.getPhotos());
+        if (patientModifie.getPhotos() != null) {
+            patientExistant.setPhotos(patientModifie.getPhotos());
+        }
 
         // Si un nouveau mot de passe est fourni, mettre à jour le mot de passe
-        if (patientModifie.getPassword() != null && !patientModifie.getPassword().isEmpty()) {
-            patientExistant.setPassword(passwordEncoder.encode(patientModifie.getPassword()));
+        if (nouveauMotDePasse != null && !nouveauMotDePasse.isEmpty()) {
+            patientExistant.setPassword(passwordEncoder.encode(nouveauMotDePasse));
         }
 
         // Sauvegarder les modifications
@@ -306,14 +336,23 @@ public class AdminService {
     }
 
 
-    public void envoyerEmailConfirmation(Utilisateur utilisateur, String motDePasseClair) {
+    public void envoyerEmailConfirmation(Utilisateur utilisateur) {
+        if (!mailEnabled) {
+            return;
+        }
         SimpleMailMessage message = new SimpleMailMessage();
+        if (!mailFrom.isBlank()) {
+            message.setFrom(mailFrom);
+        }
         message.setTo(utilisateur.getEmail());
         message.setSubject("Compte créé avec succès");
-        message.setText("Bonjour, votre compte a été créé avec succès. " +
-                "Veuillez modifier votre mot de passe pour des raisons de sécurité. Vos identifiants sont:\n" +
-                "Username: " + utilisateur.getUsername() + "\nMot de passe: " + motDePasseClair);
-        mailSender.send(message);
+        message.setText("Bonjour, votre compte Keneyaso a été créé. " +
+                "Contactez votre établissement pour obtenir vos instructions de connexion.");
+        try {
+            mailSender.send(message);
+        } catch (MailException e) {
+            logger.warn("Le compte a été créé mais son e-mail de confirmation n'a pas pu être envoyé.");
+        }
     }
 
 
@@ -355,30 +394,44 @@ public class AdminService {
 
 
 
-    @Transactional
     @PostConstruct
     public void initAdmin() {
+        Gestion.Clinique.Samake.SecurityConfig.StructureContext.set(1L);
         try {
-            RoleType adminRole = roleRepository.findByNom("ADMIN")
-                    .orElseGet(() -> roleRepository.save(new RoleType("ADMIN")));
+        if (!structures.existsById(1L)) {
+            Structure historique = new Structure();
+            historique.setNom("Clinique Keneyaso");
+            historique.setModules(java.util.EnumSet.allOf(ModuleStructure.class));
+            structures.save(historique);
+        } else if (structureMigration.initializeLegacyModules()) {
+            Structure historique = structures.findById(1L).orElseThrow();
+            historique.setModules(java.util.EnumSet.allOf(ModuleStructure.class));
+            historique.setActive(true);
+            structures.save(historique);
+        }
+        if (adminEmail.isBlank() != adminPassword.isBlank()) {
+            throw new IllegalStateException("KENEYASO_ADMIN_EMAIL et KENEYASO_ADMIN_PASSWORD doivent être renseignées ensemble.");
+        }
 
-            List<Utilisateur> admins = utilisateurRepository.findByRoleType(adminRole);
+        for (String nom : List.of("PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE")) {
+            roleRepository.findByNom(nom).orElseGet(() -> roleRepository.save(new RoleType(nom)));
+        }
+        RoleType adminRole = roleRepository.findByNom("ADMIN")
+                .orElseGet(() -> roleRepository.save(new RoleType("ADMIN")));
+        if (adminEmail.isBlank() || !utilisateurRepository.findByRoleType(adminRole).isEmpty()) {
+            return;
+        }
 
-            if (admins.isEmpty()) {
-                Admin admin = new Admin();
-                admin.setPrenom("Bakary");
-                admin.setNom("SAMAKE");
-                admin.setUsername("samake");
-                admin.setPassword(passwordEncoder.encode("samake"));
-                admin.setRoleType(adminRole);
-                admin.setEmail("email@example.com");
-                Utilisateur savedAdmin = utilisateurRepository.save(admin);
-                System.out.println("Admin créé avec succès. ID: " + savedAdmin.getId());
-            } else {
-                System.out.println("Un administrateur existe déjà.");
-            }
-        } catch (Exception e) {
-            System.err.println("Erreur lors de l'initialisation de l'admin : " + e.getMessage());
+        Admin admin = new Admin();
+        admin.setPrenom("Administration");
+        admin.setNom("Keneyaso");
+        admin.setUsername(adminEmail.trim());
+        admin.setPassword(passwordEncoder.encode(adminPassword));
+        admin.setRoleType(adminRole);
+        admin.setEmail(adminEmail.trim());
+        utilisateurRepository.save(admin);
+        } finally {
+            Gestion.Clinique.Samake.SecurityConfig.StructureContext.clear();
         }
     }
 

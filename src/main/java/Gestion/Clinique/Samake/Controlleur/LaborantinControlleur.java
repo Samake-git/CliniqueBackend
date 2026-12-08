@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.config.ModuleRequis;
+import Gestion.Clinique.Samake.Model.ModuleStructure;
 
 import Gestion.Clinique.Samake.Model.Analyse;
 import Gestion.Clinique.Samake.Model.CategorieAnalyse;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Optional;
 
+@ModuleRequis(ModuleStructure.LABORATOIRE)
 @RestController
 @RequestMapping("/api/laborantin")
 public class LaborantinControlleur {
@@ -32,6 +35,9 @@ public class LaborantinControlleur {
 
     @Autowired
     private ResultatExamenService resultatExamenService;
+
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.ResultatExamenRepository resultatExamenRepository;
 
 
 
@@ -171,6 +177,15 @@ public class LaborantinControlleur {
     public ResponseEntity<List<ResultatExamen>> getAllResultats() {
         List<ResultatExamen> resultats = resultatExamenService.getAllResultats();
         return ResponseEntity.ok(resultats);
+    }
+
+    @GetMapping("/resultats-examens/page")
+    public Gestion.Clinique.Samake.DTO.PageResultat<ResultatExamen> pageResultats(@RequestParam(defaultValue = "") String q,
+                                                                         @RequestParam(defaultValue = "0") int page,
+                                                                         @RequestParam(defaultValue = "25") int taille) {
+        return Gestion.Clinique.Samake.DTO.PageResultat.de(resultatExamenRepository.rechercher(
+                Gestion.Clinique.Samake.DTO.PageResultat.motif(q),
+                Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, org.springframework.data.domain.Sort.by("id").descending())));
     }
 
     // Endpoint pour récupérer un résultat d'examen par ID

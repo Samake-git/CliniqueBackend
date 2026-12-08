@@ -7,7 +7,7 @@ import java.util.Date;
 
 @Data
 @Entity
-public class Paiement {
+public class Paiement extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

@@ -16,6 +16,7 @@ public class CategorieAnalyseService {
 
     // Add a new CategorieAnalyse
     public CategorieAnalyse addCategorieAnalyse(CategorieAnalyse categorieAnalyse) {
+        categorieAnalyse.setId(0);
         return categorieAnalyseRepository.save(categorieAnalyse);
     }
 

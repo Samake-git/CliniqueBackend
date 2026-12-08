@@ -7,4 +7,5 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface CategorieAnalyseRepository extends JpaRepository<CategorieAnalyse, Integer> {
+    java.util.Optional<CategorieAnalyse> findFirstByNomIgnoreCase(String nom);
 }

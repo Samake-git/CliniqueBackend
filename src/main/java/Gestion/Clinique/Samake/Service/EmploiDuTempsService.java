@@ -37,6 +37,7 @@ public class EmploiDuTempsService {
         Utilisateur utilisateur = getUtilisateurConnecte(); // Utiliser la méthode déjà décrite
 
             // Associer l'utilisateur connecté comme créateur de l'emploi du temps
+            emploiDuTemps.setId(null);
             emploiDuTemps.setCreateur(utilisateur);
 
             // Définir le status automatiquement à "Disponible"

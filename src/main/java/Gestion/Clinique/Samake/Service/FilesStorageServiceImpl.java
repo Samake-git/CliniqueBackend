@@ -8,15 +8,23 @@ import org.springframework.util.FileSystemUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 @Service
 public class FilesStorageServiceImpl implements FilesStorageService {
     private final Path root = Paths.get("images_du_projet");
+
+    private Path structureRoot() {
+        long id = Gestion.Clinique.Samake.SecurityConfig.StructureContext.id();
+        return id == 1 ? root : root.resolve("structure-" + id);
+    }
 
     @Override
     public void init() {
@@ -30,22 +38,16 @@ public class FilesStorageServiceImpl implements FilesStorageService {
 
     @Override
     public String save(MultipartFile file) {
+        Path root = structureRoot();
         try {
-            // Chemin complet du fichier
-            Path filePath = this.root.resolve(file.getOriginalFilename());
-
-            // Vérifier si le fichier existe déjà
-            if (Files.exists(filePath)) {
-                // Si le fichier existe, retourner l'URL existante
-                return "http://localhost:8080/images/" + file.getOriginalFilename();
+            Files.createDirectories(root);
+            String filename = UUID.randomUUID().toString();
+            try (InputStream content = file.getInputStream()) {
+                Files.copy(content, root.resolve(filename));
             }
-
-            // Sinon, sauvegarder le fichier
-            Files.copy(file.getInputStream(), filePath);
-            // Retourne l'URL du fichier sauvegardé
-            return "http://localhost:8080/images/" + file.getOriginalFilename();
-        } catch (Exception e) {
-            throw new RuntimeException("Could not store the file. Error: " + e.getMessage());
+            return filename;
+        } catch (IOException e) {
+            throw new IllegalStateException("Impossible d'enregistrer le fichier.", e);
         }
     }
 
@@ -54,30 +56,33 @@ public class FilesStorageServiceImpl implements FilesStorageService {
 
     @Override
     public Resource load(String filename) {
+        Path root = structureRoot();
         try {
-            Path file = root.resolve(filename);
-            Resource resource = new UrlResource(file.toUri());
-            if (resource.exists() || resource.isReadable()) {
-                return resource;
-            } else {
-                throw new RuntimeException("Could not read the file!");
+            Path file = root.toAbsolutePath().normalize().resolve(filename).normalize();
+            if (!root.toAbsolutePath().normalize().equals(file.getParent())
+                    || !filename.equals(file.getFileName().toString())
+                    || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                return null;
             }
+            return new UrlResource(file.toUri());
         } catch (MalformedURLException e) {
-            throw new RuntimeException("Error: " + e.getMessage());
+            return null;
         }
     }
 
     @Override
     public void deleteAll() {
-        FileSystemUtils.deleteRecursively(root.toFile());
+        throw new UnsupportedOperationException("Suppression globale indisponible.");
     }
 
     @Override
     public Stream<Path> loadAll() {
+        Path directory = structureRoot();
         try {
-            return Files.walk(this.root, 1)
-                    .filter(path -> !path.equals(this.root))
-                    .map(this.root::relativize);
+            Files.createDirectories(directory);
+            return Files.walk(directory, 1)
+                    .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .map(directory::relativize);
         } catch (IOException e) {
             throw new RuntimeException("Could not load the files!");
         }

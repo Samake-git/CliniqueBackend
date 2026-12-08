@@ -9,7 +9,7 @@ import java.util.List;
 
 @Data
 @Entity
-public class Prescription {
+public class Prescription extends StructureEntity  {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -19,6 +19,12 @@ public class Prescription {
     private Date datePrescription;
 
     private String commentaire;
+
+    /** Consultation d’où l’ordonnance a été rédigée, quand elle l’a été depuis une consultation. */
+    private Integer consultationId;
+
+    /** Poids du patient (kg) au jour de la prescription : relevé au triage ou saisi par le prescripteur. */
+    private Double poidsPatient;
 
     // Relation Many-to-One avec Patient
     @ManyToOne

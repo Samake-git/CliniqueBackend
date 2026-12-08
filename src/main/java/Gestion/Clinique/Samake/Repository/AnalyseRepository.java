@@ -1,8 +1,14 @@
 package Gestion.Clinique.Samake.Repository;
 
+import org.springframework.data.domain.Page;
 import Gestion.Clinique.Samake.Model.Analyse;
 import Gestion.Clinique.Samake.Model.Patient;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -11,8 +17,43 @@ import java.util.Optional;
 
 @Repository
 public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
+    interface TotalEtape {
+        Analyse.Etape getEtape();
+        long getTotal();
+    }
+
+    @Query("select a.etape as etape, count(a) as total from Analyse a where a.etape is not null group by a.etape")
+    List<TotalEtape> compterParEtape();
     long countByEtat(String enAttente);
     Optional<Analyse> findById(Long analyseId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Analyse> findForUpdateById(Integer id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Analyse a where a.id = (select s.analyseId from SuiviCritique s where s.id = :suiviId)")
+    Optional<Analyse> verrouillerPourSuivi(long suiviId);
     List<Analyse> findByPatient(Patient patient);
+    List<Analyse> findByPatient_IdAndEtapeOrderByIdDesc(Long patientId, Analyse.Etape etape);
+    List<Analyse> findByEtapeIsNull();
     long countByPatient(Patient patient);
+    boolean existsByConsultation_Id(Integer consultationId);
+    Slice<Analyse> findByEtapeIsNotNullOrderByIdDesc(Pageable page);
+    Slice<Analyse> findByEtapeOrderByIdDesc(Analyse.Etape etape, Pageable page);
+    Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
+    List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
+    List<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(Integer consultationId);
+    List<Analyse> findByIdIn(java.util.Collection<Integer> ids);
+    List<Analyse> findByEtapeIn(java.util.Collection<Analyse.Etape> etapes);
+    List<Analyse> findByEtapeAndTermineLeAfter(Analyse.Etape etape, java.time.Instant depuis);
+    Slice<Analyse> findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite priorite, java.util.Collection<Analyse.Etape> etapes, Pageable page);
+
+    /**
+     * Analyses saisies directement (hors circuit laboratoire), une page à la fois,
+     * filtrées par patient, type d'analyse, appareil ou numéro.
+     */
+    @Query("""
+        select a from Analyse a join a.patient p join a.typeAnalyse t where a.etape is null and (:motif = '%%'
+          or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(t.nom, ''), ' ',
+                          coalesce(a.appareilUtilise, ''), ' ', cast(a.id as string))) like :motif escape '\\')
+        """)
+    Page<Analyse> rechercher(String motif, Pageable page);
 }

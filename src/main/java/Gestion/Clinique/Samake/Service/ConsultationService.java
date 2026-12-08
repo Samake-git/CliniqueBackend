@@ -3,13 +3,20 @@ package Gestion.Clinique.Samake.Service;
 
 import Gestion.Clinique.Samake.Model.Consultation;
 import Gestion.Clinique.Samake.Model.Patient;
+import Gestion.Clinique.Samake.Model.Ticket;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.ConsultationRepository;
+import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.PatientRepository;
+import Gestion.Clinique.Samake.Repository.TicketRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
+import Gestion.Clinique.Samake.SecurityConfig.Permission;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Date;
 import java.util.List;
@@ -26,6 +33,12 @@ public class ConsultationService {
     @Autowired
     private PatientRepository patientRepository;
 
+    @Autowired
+    private TicketRepository ticketRepository;
+
+    @Autowired
+    private AnalyseRepository analyses;
+
     private Utilisateur getUtilisateurConnecte() throws Exception {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         Utilisateur utilisateur = utilisateurRepository.findByEmail(username)
@@ -34,24 +47,31 @@ public class ConsultationService {
         return utilisateur;
     }
 
-    public Consultation ajouterConsultation(Long patientId, String description, String note) throws Exception {
-        // Vérifier si le patient existe
-        if (patientId == null || !patientRepository.existsById(patientId)) {
-            throw new Exception("Patient non trouvé avec l'ID : " + patientId);
+    @Transactional
+    public Consultation ajouterConsultation(Long patientId, Long ticketId, String description, String note) throws Exception {
+        Utilisateur utilisateur = getUtilisateurConnecte();
+        Ticket ticket = null;
+        if (ticketId != null) {
+            boolean lectureAccueil = utilisateur.getAuthorities().stream()
+                    .anyMatch(droit -> Permission.ACCUEIL_READ.code().equals(droit.getAuthority()));
+            if (!lectureAccueil) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            ticket = ticketRepository.findForUpdateById(ticketId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket introuvable."));
+            if (consultationRepository.existsByTicket_Id(ticketId) || "Traiter".equals(ticket.getEtat())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ce ticket a déjà été traité.");
+            }
+            if (ticket.getPatient() == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Associez d’abord un patient au ticket.");
+            }
+            Long patientDuTicket = ticket.getPatient().getId();
+            if (patientId != null && !patientId.equals(patientDuTicket)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Le patient doit correspondre au ticket.");
+            }
+            patientId = patientDuTicket;
         }
-
-        // Récupérer le patient
-        Patient patient = patientRepository.findById(patientId)
-                .orElseThrow(() -> new Exception("Patient non trouvé avec l'ID : " + patientId));
-
-        // Récupérer l'utilisateur connecté (médecin)
-        String username = SecurityContextHolder.getContext().getAuthentication().getName();
-        Utilisateur utilisateur = utilisateurRepository.findByEmail(username)
-                .orElseThrow(() -> new Exception("Médecin non trouvé : " + username));
-
-        if ("MEDECIN".equals(utilisateur.getRoleType())) {
-            throw new Exception("Seul un médecin peut ajouter une consultation.");
-        }
+        if (patientId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sélectionnez un patient.");
+        Patient patient = patientRepository.findById(patientId).filter(Patient::isEnabled)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Patient introuvable."));
 
         // Créer la consultation et assigner les valeurs
         Consultation consultation = new Consultation();
@@ -59,8 +79,13 @@ public class ConsultationService {
         consultation.setNote(note);
         consultation.setMedecin(utilisateur);
         consultation.setPatient(patient);
+        consultation.setTicket(ticket);
         consultation.setDateCreation(new Date());
 
+        if (ticket != null) {
+            ticket.setMedecin(utilisateur);
+            ticket.setEtat("Traiter");
+        }
         return consultationRepository.save(consultation);
     }
 
@@ -82,6 +107,9 @@ public class ConsultationService {
     public void supprimerConsultation(int id) throws Exception {
         Consultation consultation = consultationRepository.findById(id)
                 .orElseThrow(() -> new Exception("Consultation non trouvée avec l'ID : " + id));
+        if (analyses.existsByConsultation_Id(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cette consultation contient des demandes d’analyse.");
+        }
         consultationRepository.deleteById(id);
     }
 
@@ -113,10 +141,6 @@ public class ConsultationService {
         // Récupérer les consultations associées au patient
         List<Consultation> consultations = consultationRepository.findByPatient(patient);
         System.out.println("Consultations trouvées pour le patient : " + patient.getUsername());
-
-        if (consultations.isEmpty()) {
-            throw new Exception("Aucune consultation trouvée pour le patient : " + patient.getUsername());
-        }
 
         return consultations;
     }

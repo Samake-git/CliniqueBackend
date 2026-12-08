@@ -1,30 +1,46 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import Gestion.Clinique.Samake.Dossier.DossierPatientService;
+import Gestion.Clinique.Samake.Dossier.IdentiteClinique;
+import org.springframework.data.domain.Sort;
+import Gestion.Clinique.Samake.DTO.PageResultat;
+import Gestion.Clinique.Samake.config.Acces;
 import Gestion.Clinique.Samake.DTO.ResponseDTO;
+import Gestion.Clinique.Samake.DTO.UtilisateurAdminDTO;
 import Gestion.Clinique.Samake.Model.*;
 import Gestion.Clinique.Samake.Repository.DepartementRepository;
 import Gestion.Clinique.Samake.Repository.RoleRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
+import Gestion.Clinique.Samake.SecurityConfig.Permission;
 import Gestion.Clinique.Samake.Service.*;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 
 @RestController
 @RequestMapping("/api/admin")
 
+@Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
 public class AdminControlleur {
 
+    private static final Set<String> ROLES_SYSTEME = Set.of("ADMIN", "PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE");
 
     @Autowired
     private DepartementRepository departementRepository;
@@ -47,6 +63,10 @@ public class AdminControlleur {
     private PasswordEncoder passwordEncoder;
     @Autowired
     private AdminService adminService;
+    @Autowired
+    private DossierPatientService dossiersPatients;
+    @Autowired
+    private ObjectMapper objectMapper;
 
 
 
@@ -131,6 +151,10 @@ public class AdminControlleur {
 
     @PostMapping("/roles/creer")
     public ResponseEntity<RoleType> ajouterRoleType(@RequestBody RoleType roleType) {
+        if (estRoleSysteme(roleType.getNom()) || roleType.getNom() == null || roleType.getNom().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        roleType.setId(null);
         Optional<RoleType> existingRole = roleRepository.findByNom(roleType.getNom());
         if (existingRole.isPresent()) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(existingRole.get());
@@ -142,6 +166,10 @@ public class AdminControlleur {
 
     @PutMapping("/roles/modifier/{id}")
     public ResponseEntity<ResponseDTO> modifierRole(@PathVariable Long id, @RequestBody RoleType roleTypeDetails) {
+        if (estRoleSysteme(roleTypeDetails.getNom()) || roleRepository.findById(id)
+                .map(RoleType::getNom).filter(this::estRoleSysteme).isPresent()) {
+            return ResponseEntity.badRequest().body(new ResponseDTO("Les rôles système ne peuvent pas être renommés."));
+        }
         try {
             String message = adminService.modifierRoleType(id, roleTypeDetails);
             ResponseDTO responseDTO = new ResponseDTO(message);
@@ -154,6 +182,9 @@ public class AdminControlleur {
 
     @DeleteMapping("/roles/supprimer/{id}")
     public ResponseEntity<ResponseDTO> supprimerRole(@PathVariable Long id) {
+        if (roleRepository.findById(id).map(RoleType::getNom).filter(this::estRoleSysteme).isPresent()) {
+            return ResponseEntity.badRequest().body(new ResponseDTO("Les rôles système ne peuvent pas être supprimés."));
+        }
         try {
             String message = adminService.supprimerRoleType(id);
             ResponseDTO responseDTO = new ResponseDTO(message);
@@ -162,6 +193,10 @@ public class AdminControlleur {
             ResponseDTO responseDTO = new ResponseDTO(e.getMessage());
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(responseDTO);
         }
+    }
+
+    private boolean estRoleSysteme(String nom) {
+        return nom != null && ROLES_SYSTEME.stream().anyMatch(role -> role.equalsIgnoreCase(nom.trim()));
     }
 
     @GetMapping("/roles/afficher")
@@ -174,9 +209,21 @@ public class AdminControlleur {
 
     // Endpoint pour ajouter Un Utilisateur
 
+    /** Annuaire du personnel paginé par la base. */
+    @GetMapping("/utilisateurs/page")
+    public PageResultat<UtilisateurAdminDTO> pagePersonnel(@RequestParam(defaultValue = "") String q,
+                                                         @RequestParam(defaultValue = "0") int page,
+                                                         @RequestParam(defaultValue = "25") int taille) {
+        return PageResultat.de(utilisateurRepository.rechercherPersonnel(PageResultat.motif(q),
+            PageResultat.demande(page, taille, Sort.by("nom", "prenom", "id"))).map(UtilisateurAdminDTO::new));
+    }
+
     @GetMapping("/utilisateurs/AfficherTous")
-    public ResponseEntity<List<Utilisateur>> listUtilisateurs() {
-        List<Utilisateur> utilisateurs = utilisateurRepository.findAll();
+    public ResponseEntity<List<UtilisateurAdminDTO>> listUtilisateurs() {
+        List<UtilisateurAdminDTO> utilisateurs = utilisateurRepository.findAll().stream()
+                .filter(utilisateur -> !estComptePatient(utilisateur))
+                .map(UtilisateurAdminDTO::new)
+                .toList();
         return new ResponseEntity<>(utilisateurs, HttpStatus.OK);
     }
 
@@ -192,15 +239,22 @@ public class AdminControlleur {
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
             @RequestParam("specialite") String specialite,
+            @RequestParam(value = "numeroOrdre", required = false) String numeroOrdre,
             @RequestParam("roletypeId") RoleType roleType,
-            @RequestParam("photos") MultipartFile photos,
-            @RequestParam("departementId") Long departementId) {
+            @RequestParam(value = "photos", required = false) MultipartFile photos,
+            @RequestParam("departementId") Long departementId,
+            @RequestParam(value = "permissions", required = false) String permissionsJson) {
+
+        if ("PATIENT".equals(roleType.getNom())) {
+            return ResponseEntity.badRequest().body("Créez les comptes patient depuis le service Patients.");
+        }
 
         // Vérifiez si l'email ou le nom d'utilisateur existe déjà
         if (utilisateurRepository.existsByEmail(email) || utilisateurRepository.existsByUsername(username)) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body("Email ou nom d'utilisateur déjà utilisé.");
         }
         try {
+            Set<String> permissions = permissionsJson == null ? Set.of() : lirePermissions(permissionsJson);
             // Créer un nouvel utilisateur
             Utilisateur nouvelUtilisateur = new Utilisateur();
             nouvelUtilisateur.setNom(nom);
@@ -211,7 +265,11 @@ public class AdminControlleur {
             nouvelUtilisateur.setSexe(sexe);
             nouvelUtilisateur.setAdresse(adresse);
             nouvelUtilisateur.setSpecialite(specialite);
+            nouvelUtilisateur.setNumeroOrdre(numeroOrdre == null || numeroOrdre.isBlank() ? null : numeroOrdre.trim());
             nouvelUtilisateur.setRoleType(roleType);
+            if (acceptePermissions(roleType)) {
+                nouvelUtilisateur.appliquerPermissions(permissions);
+            }
 
             // Gérer le mot de passe
             if (motDePasse == null || motDePasse.isEmpty()) {
@@ -234,9 +292,11 @@ public class AdminControlleur {
             utilisateurRepository.save(nouvelUtilisateur);
 
             // Envoyer un email de confirmation
-            adminService.envoyerEmailConfirmation(nouvelUtilisateur, motDePasse);
+            adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
-            return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
+            return ResponseEntity.status(HttpStatus.CREATED).body(new UtilisateurAdminDTO(nouvelUtilisateur));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
         }
@@ -247,32 +307,44 @@ public class AdminControlleur {
     @PutMapping(path = "/utilisateurs/modifier/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> modifierUtilisateur(
             @PathVariable Long id,
+            @AuthenticationPrincipal Utilisateur administrateur,
             @RequestParam("nom") String nom,
             @RequestParam("prenom") String prenom,
             @RequestParam("username") String username,
-            @RequestParam("motDePasse") String motDePasse,
+            @RequestParam(value = "motDePasse", required = false) String motDePasse,
             @RequestParam("phone") String phone,
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
             @RequestParam("specialite") String specialite,
+            @RequestParam(value = "numeroOrdre", required = false) String numeroOrdre,
             @RequestParam("roletypeId") RoleType roleType,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
-            @RequestParam("departementId") Long departementId) {
+            @RequestParam("departementId") Long departementId,
+            @RequestParam(value = "permissions", required = false) String permissionsJson) {
 
         // Vérifiez si l'utilisateur existe
-        Utilisateur utilisateur = utilisateurRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé avec l'ID : " + id));
+        Utilisateur utilisateur = utilisateurRepository.findById(id).orElse(null);
+        if (utilisateur == null || estComptePatient(utilisateur)) {
+            return ResponseEntity.notFound().build();
+        }
+        if ("PATIENT".equals(roleType.getNom())) {
+            return ResponseEntity.badRequest().body("Le rôle Patient correspond au portail patient.");
+        }
+        if (id.equals(administrateur.getId()) && !"ADMIN".equals(roleType.getNom())) {
+            return ResponseEntity.badRequest().body("Vous ne pouvez pas retirer votre propre rôle administrateur.");
+        }
 
         // Vérifiez si l'email ou le nom d'utilisateur existe déjà (exclure l'utilisateur actuel)
         if (utilisateurRepository.existsByEmail(email) && !utilisateur.getEmail().equals(email)) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body("Email déjà utilisé par un autre utilisateur.");
         }
-        if (utilisateurRepository.existsByUsername(username) && !utilisateur.getUsername().equals(username)) {
+        if (utilisateurRepository.existsByUsernameAndIdNot(username, id)) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body("Nom d'utilisateur déjà utilisé par un autre utilisateur.");
         }
 
         try {
+            Set<String> permissions = permissionsJson == null ? null : lirePermissions(permissionsJson);
             // Mettre à jour les propriétés de l'utilisateur
             utilisateur.setNom(nom);
             utilisateur.setPrenom(prenom);
@@ -282,7 +354,13 @@ public class AdminControlleur {
             utilisateur.setSexe(sexe);
             utilisateur.setAdresse(adresse);
             utilisateur.setSpecialite(specialite);
+            if (numeroOrdre != null) utilisateur.setNumeroOrdre(numeroOrdre.isBlank() ? null : numeroOrdre.trim());
             utilisateur.setRoleType(roleType);
+            if (!acceptePermissions(roleType)) {
+                utilisateur.appliquerPermissions(null);
+            } else if (permissionsJson != null) {
+                utilisateur.appliquerPermissions(permissions);
+            }
 
             // Gestion du mot de passe
             if (motDePasse != null && !motDePasse.isEmpty()) {
@@ -303,7 +381,9 @@ public class AdminControlleur {
             // Sauvegarder les modifications
             utilisateurRepository.save(utilisateur);
 
-            return ResponseEntity.ok(utilisateur);
+            return ResponseEntity.ok(new UtilisateurAdminDTO(utilisateur));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification de l'utilisateur : " + e.getMessage());
         }
@@ -311,19 +391,62 @@ public class AdminControlleur {
     // Endpoint pour afficher un admin par ID
     @GetMapping("/utilisateurs/afficher/{id}")
     public ResponseEntity<?> afficherAdmin(@PathVariable Long id) {
-        Optional<Utilisateur> adminOptional = utilisateurRepository.findById(id);
+        Optional<Utilisateur> adminOptional = utilisateurRepository.findById(id)
+                .filter(utilisateur -> !estComptePatient(utilisateur));
 
         if (adminOptional.isPresent()) {
-            return ResponseEntity.ok(adminOptional.get());
+            return ResponseEntity.ok(new UtilisateurAdminDTO(adminOptional.get()));
         } else {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body("Admin non trouvé avec l'id : " + id);
         }
     }
 
+    private boolean acceptePermissions(RoleType roleType) {
+        return !"ADMIN".equals(roleType.getNom()) && !"PATIENT".equals(roleType.getNom());
+    }
+
+    private boolean estComptePatient(Utilisateur utilisateur) {
+        return utilisateur instanceof Patient
+                || utilisateur.getRoleType() != null && "PATIENT".equals(utilisateur.getRoleType().getNom());
+    }
+
+    private Set<String> lirePermissions(String permissionsJson) {
+        JsonNode contenu;
+        try {
+            contenu = objectMapper.readTree(permissionsJson);
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Le champ permissions doit être un tableau JSON de codes.");
+        }
+        if (contenu != null && contenu.isNull()) {
+            return null;
+        }
+        if (contenu == null || !contenu.isArray()) {
+            throw new IllegalArgumentException("Le champ permissions doit être un tableau JSON de codes.");
+        }
+
+        Set<String> permissions = new HashSet<>();
+        for (JsonNode entree : contenu) {
+            if (!entree.isTextual()) {
+                throw new IllegalArgumentException("Chaque permission doit être un code du catalogue.");
+            }
+            Permission permission = Permission.fromCode(entree.textValue())
+                    .orElseThrow(() -> new IllegalArgumentException("Permission inconnue."));
+            permissions.add(permission.code());
+        }
+        return permissions;
+    }
+
     // Endpoint pour supprimer un admin
     @DeleteMapping("/utilisateurs/supprimer/{id}")
-    public ResponseEntity<String> supprimerAdmin(@PathVariable Long id) {
+    public ResponseEntity<String> supprimerAdmin(@PathVariable Long id,
+                                                @AuthenticationPrincipal Utilisateur administrateur) {
+        if (id.equals(administrateur.getId())) {
+            return ResponseEntity.badRequest().body("Vous ne pouvez pas supprimer votre propre compte.");
+        }
+        if (utilisateurRepository.findById(id).filter(utilisateur -> !estComptePatient(utilisateur)).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
         String message = adminService.supprimerUtilisateur(id);
         return ResponseEntity.ok(message);
     }
@@ -343,9 +466,9 @@ public class AdminControlleur {
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
-            @RequestParam("age") int age,
+            @ModelAttribute IdentiteClinique identite,
             @RequestParam("poids") String poids,
-            @RequestParam("photos") MultipartFile photos,
+            @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
 
         // Vérifiez si l'email ou le nom d'utilisateur existe déjà
@@ -362,7 +485,8 @@ public class AdminControlleur {
             nouvelUtilisateur.setPhone(phone);
             nouvelUtilisateur.setSexe(sexe);
             nouvelUtilisateur.setAdresse(adresse);
-            nouvelUtilisateur.setAge(age);
+            identite.appliquer(nouvelUtilisateur);
+            dossiersPatients.attribuerNumero(nouvelUtilisateur);
             nouvelUtilisateur.setPoids(poids);
             // Gérer le mot de passe
             if (motDePasse == null || motDePasse.isEmpty()) {
@@ -390,9 +514,11 @@ public class AdminControlleur {
             utilisateurRepository.save(nouvelUtilisateur);
 
             // Envoyer un email de confirmation
-            adminService.envoyerEmailConfirmation(nouvelUtilisateur, motDePasse);
+            adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
         }
@@ -410,7 +536,7 @@ public class AdminControlleur {
             @RequestParam("email") String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
-            @RequestParam("age") int age,
+            @ModelAttribute IdentiteClinique identite,
             @RequestParam("poids") String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam("ethenie") String ethenie) {
@@ -424,7 +550,7 @@ public class AdminControlleur {
         patientModifie.setPhone(phone);
         patientModifie.setSexe(sexe);
         patientModifie.setAdresse(adresse);
-        patientModifie.setAge(age);
+        identite.appliquer(patientModifie);
         patientModifie.setPoids(poids);
         patientModifie.setEthenie(ethenie);
 
@@ -442,6 +568,8 @@ public class AdminControlleur {
         try {
             Patient patientResultat = adminService.modifierPatient(id, patientModifie);
             return ResponseEntity.ok(patientResultat);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification du patient : " + e.getMessage());
         }
