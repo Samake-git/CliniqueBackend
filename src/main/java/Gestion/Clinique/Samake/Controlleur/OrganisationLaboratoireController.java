@@ -81,6 +81,9 @@ public class OrganisationLaboratoireController {
         return organisation.recevoir(reception.code(), reception.accepte(), reception.motif(), auteur.getId());
     }
 
+    @GetMapping("/echantillons/{code}")
+    public List<LaboratoireService.Vue> tube(@PathVariable String code) { return organisation.tube(code); }
+
     @GetMapping("/etiquettes")
     public List<Etiquette> etiquettes(@RequestParam List<Integer> ids) { return organisation.etiquettes(ids); }
 

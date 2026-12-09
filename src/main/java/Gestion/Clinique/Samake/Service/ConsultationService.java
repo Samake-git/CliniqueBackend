@@ -51,9 +51,16 @@ public class ConsultationService {
     public Consultation ajouterConsultation(Long patientId, Long ticketId, String description, String note) throws Exception {
         Utilisateur utilisateur = getUtilisateurConnecte();
         Ticket ticket = null;
+        boolean lectureAccueil = utilisateur.getAuthorities().stream()
+                .anyMatch(droit -> Permission.ACCUEIL_READ.code().equals(droit.getAuthority()));
+        if (ticketId == null && patientId != null && lectureAccueil) {
+            // Le patient a une seule visite ouverte du jour (ticket pris à l'accueil) : la consultation s'y rattache,
+            // sinon ses analyses ne pourraient ni être facturées ni être prélevées.
+            List<Long> ouvertes = ticketRepository.visitesOuvertes(patientId,
+                    Date.from(java.time.Instant.now().minus(java.time.Duration.ofHours(24))));
+            if (ouvertes.size() == 1) ticketId = ouvertes.get(0);
+        }
         if (ticketId != null) {
-            boolean lectureAccueil = utilisateur.getAuthorities().stream()
-                    .anyMatch(droit -> Permission.ACCUEIL_READ.code().equals(droit.getAuthority()));
             if (!lectureAccueil) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             ticket = ticketRepository.findForUpdateById(ticketId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket introuvable."));

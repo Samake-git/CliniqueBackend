@@ -25,6 +25,15 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Ticket> findForUpdateById(Long id);
 
+    /** Visites ouvertes d'un patient (pas encore vues en consultation), créées depuis la date donnée. */
+    @Query("""
+            select t.id from Ticket t where t.patient.id = :patient and t.dateCreation >= :depuis
+              and (t.etat is null or t.etat <> 'Traiter')
+              and not exists (select c.id from Consultation c where c.ticket = t)
+            order by t.id desc""")
+    List<Long> visitesOuvertes(@org.springframework.data.repository.query.Param("patient") Long patient,
+                               @org.springframework.data.repository.query.Param("depuis") java.util.Date depuis);
+
     @Query("""
             select t from Ticket t join fetch t.patient p
             where :terme = '' or locate(:terme, lower(concat(coalesce(p.nom, ''), ' ', coalesce(p.prenom, '')))) > 0
