@@ -49,6 +49,9 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     /** Examens d'un même tube, retrouvés par le code-barres scanné. */
     List<Analyse> findByCodeEchantillonIgnoreCaseOrderByIdAsc(String codeEchantillon);
     List<Analyse> findByEtapeAndTermineLeAfter(Analyse.Etape etape, java.time.Instant depuis);
+
+    /** Examens validés sur une période : base de la liste des comptes rendus à imprimer. */
+    List<Analyse> findByEtapeAndTermineLeBetweenOrderByTermineLeAsc(Analyse.Etape etape, java.time.Instant debut, java.time.Instant fin);
     Slice<Analyse> findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite priorite, java.util.Collection<Analyse.Etape> etapes, Pageable page);
 
     /**

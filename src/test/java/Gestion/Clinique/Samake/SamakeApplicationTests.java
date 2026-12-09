@@ -1580,6 +1580,20 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals("70", ligne.get("anteriorite").get("valeur").asText());
         org.junit.jupiter.api.Assertions.assertEquals(100, ligne.get("variation").asInt());
         org.junit.jupiter.api.Assertions.assertTrue(ligne.get("variationImportante").asBoolean());
+
+        // Impression en lot : les deux demandes validées du jour sont listées, puis tracées comme imprimées.
+        var aImprimer = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var ligneLot = trouver(aImprimer, "consultationId", String.valueOf(seconde));
+        org.junit.jupiter.api.Assertions.assertTrue(ligneLot.get("imprimeLe").isNull());
+        org.junit.jupiter.api.Assertions.assertTrue(ligneLot.get("regle").asBoolean());
+        org.junit.jupiter.api.Assertions.assertFalse(trouver(aImprimer, "consultationId", String.valueOf(premiere)).isMissingNode());
+        mvc.perform(post("/api/laboratoire/comptes-rendus/impressions").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("consultationIds", java.util.List.of(premiere, seconde)))))
+                .andExpect(status().isNoContent());
+        aImprimer = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertFalse(trouver(aImprimer, "consultationId", String.valueOf(seconde)).get("imprimeLe").isNull());
     }
 
     @Test

@@ -32,6 +32,19 @@ public class CatalogueLaboratoireController {
         return labo.appliquerCatalogue(id, demande == null ? null : demande.code());
     }
 
+    @GetMapping("/comptes-rendus")
+    public List<LaboratoireService.CompteRenduAImprimer> aImprimer(
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate jour) {
+        return labo.comptesRendusDuJour(jour);
+    }
+
+    @PostMapping("/comptes-rendus/impressions")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void impression(@RequestBody Impression demande,
+                           @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur auteur) {
+        labo.tracerImpression(demande == null ? null : demande.consultationIds(), auteur.getId());
+    }
+
     @GetMapping("/comptes-rendus/{consultationId}")
     public LaboratoireService.CompteRendu compteRendu(@PathVariable int consultationId) {
         return labo.compteRendu(consultationId);
@@ -39,4 +52,5 @@ public class CatalogueLaboratoireController {
 
     public record Import(List<LaboratoireService.ChoixCatalogue> examens) {}
     public record Liaison(String code) {}
+    public record Impression(List<Integer> consultationIds) {}
 }
