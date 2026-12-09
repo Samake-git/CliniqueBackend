@@ -223,6 +223,15 @@ public class OrganisationLaboratoire {
         return tube.stream().map(a -> labo.reception(a.getId(), accepte, motif, auteurId)).toList();
     }
 
+    /** Scan d'un tube : les examens qu'il porte, pour ouvrir la bonne fiche sans recopier de nom ni de numéro. */
+    public List<LaboratoireService.Vue> tube(String code) {
+        if (code == null || code.isBlank()) throw erreur(HttpStatus.BAD_REQUEST, "Indiquez le code de l’échantillon.");
+        List<LaboratoireService.Vue> tube = analyses.findByCodeEchantillonIgnoreCaseOrderByIdAsc(code.strip()).stream()
+                .filter(a -> a.getEtape() != Etape.ANNULEE).map(a -> labo.consulter(a.getId())).toList();
+        if (tube.isEmpty()) throw erreur(HttpStatus.NOT_FOUND, "Aucun échantillon ne porte ce code. Vérifiez l’étiquette.");
+        return tube;
+    }
+
     public List<Etiquette> etiquettes(List<Integer> ids) {
         List<Analyse> lot = chargerLot(ids);
         Map<String, List<Analyse>> tubes = new LinkedHashMap<>();

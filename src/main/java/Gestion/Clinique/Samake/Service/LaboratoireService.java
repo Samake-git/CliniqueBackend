@@ -49,12 +49,17 @@ public class LaboratoireService {
     private final CatalogueLaboratoire catalogueReference;
     private final QualiteLaboratoire qualite;
     private final AideLaboratoire aide;
+    private final ResultatsLaboratoirePatient reglement;
+    private final FacturationService facturation;
 
     public LaboratoireService(AnalyseRepository analyses, ConsultationRepository consultations,
                              TypeAnalyseRepository types, ResultatExamenRepository resultats,
                              UtilisateurRepository utilisateurs, RapportLaboratoireRepository rapports,
                              SuiviCritiqueRepository suivis, GrossesseRepository grossesses,
-                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite, AideLaboratoire aide) {
+                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite, AideLaboratoire aide,
+                             ResultatsLaboratoirePatient reglement, FacturationService facturation) {
+        this.reglement = reglement;
+        this.facturation = facturation;
         this.qualite = qualite;
         this.aide = aide;
         this.grossesses = grossesses;
@@ -86,11 +91,14 @@ public class LaboratoireService {
         } else {
             demandes = analyses.findByEtapeIsNotNullOrderByIdDesc(pagination);
         }
-        return demandes.map(Vue::new);
+        return demandes.map(this::vue);
     }
 
+    /** Vue avec l'état du règlement à la caisse, pour que le laborantin sache s'il peut prélever. */
+    private Vue vue(Analyse analyse) { return new Vue(analyse, reglement.regle(analyse)); }
+
     public Vue consulter(int id) {
-        return analyses.findById(id).filter(a -> a.getEtape() != null).map(Vue::new)
+        return analyses.findById(id).filter(a -> a.getEtape() != null).map(this::vue)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Demande introuvable."));
     }
 
@@ -166,6 +174,14 @@ public class LaboratoireService {
     public Vue prelever(int id, String code, String nature, Long auteurId) {
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.DEMANDEE);
+        // Paiement avant prélèvement : on ne prélève pas une analyse non réglée, sauf urgence (la vie du patient
+        // passe avant la caisse) ; le prélèvement en urgence non réglé est tracé pour la régularisation.
+        boolean regle = reglement.regle(analyse);
+        if (!regle && analyse.getPriorite() != Analyse.Priorite.URGENT) {
+            throw erreur(HttpStatus.CONFLICT, analyse.getTypeAnalyse().getNom()
+                    + " n’est pas encore réglée : faites-la régler à la caisse avant le prélèvement (seules les urgences passent avant).");
+        }
+        if (!regle) historiser(analyse, "PRELEVEMENT_AVANT_PAIEMENT", auteurId, "Urgence : à régulariser à la caisse");
         analyse.setPreleveLe(Instant.now());
         analyse.setPrelevePar(auteurId);
         boolean suivi = code != null || nature != null;
@@ -838,6 +854,7 @@ public class LaboratoireService {
         analyse.setEtape(Etape.ANNULEE);
         analyse.setEtat("Annulée");
         terminer(analyse, auteurId);
+        facturation.retirerAnalyseAnnulee(analyse.getConsultation().getTicket().getId(), analyse.getId());
         return new Vue(analyse);
     }
 
@@ -893,8 +910,11 @@ public class LaboratoireService {
                       Integer versionRapport, List<EvenementLaboratoire> journal, Analyse.Priorite priorite,
                       Instant demandeLe, Integer delaiMinutes, Instant echeance, boolean enRetard, Boolean dansLesDelais,
                       String bilan, String renseignements, String echantillonAttendu, Long appareilId, String appareil,
-                      String categorie) {
-        public Vue(Analyse analyse) {
+                      String categorie, Boolean regle) {
+        public Vue(Analyse analyse) { this(analyse, null); }
+
+        /** regle : l’analyse est réglée à la caisse (null quand l’information n’a pas été calculée). */
+        public Vue(Analyse analyse, Boolean regle) {
             this(analyse.getId(), analyse.getConsultation().getId(), analyse.getConsultation().getTicket().getId(),
                     analyse.getPatient().getPrenom() + " " + analyse.getPatient().getNom(),
                     analyse.getTypeAnalyse().getNom(), analyse.getTypeAnalyse().getId(), analyse.getEtape(), analyse.getTarifVisite(),
@@ -907,7 +927,7 @@ public class LaboratoireService {
                             ? !analyse.getTermineLe().isAfter(analyse.getEcheance()) : null,
                     analyse.getBilan(), analyse.getRenseignements(), analyse.getTypeAnalyse().getEchantillon(),
                     analyse.getAppareilId(), analyse.getAppareilId() == null ? null : analyse.getAppareilUtilise(),
-                    analyse.getCategorieAnalyse() == null ? null : analyse.getCategorieAnalyse().getNom());
+                    analyse.getCategorieAnalyse() == null ? null : analyse.getCategorieAnalyse().getNom(), regle);
         }
     }
 }

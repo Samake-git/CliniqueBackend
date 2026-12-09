@@ -116,7 +116,7 @@ public class Security {
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/dictionnaire");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/categories/usuelles");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions",
-                "/api/laboratoire/etiquettes", "/api/laboratoire/delais");
+                "/api/laboratoire/etiquettes", "/api/laboratoire/delais", "/api/laboratoire/echantillons/{code}");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions/{code}");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/bilans/{id}", "/api/laboratoire/types/{id}/delais");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.DELETE, "/api/laboratoire/bilans/{id}");
