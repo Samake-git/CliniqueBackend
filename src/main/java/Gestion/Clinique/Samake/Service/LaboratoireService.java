@@ -608,6 +608,57 @@ public class LaboratoireService {
         return resultat;
     }
 
+    static final String IMPRESSION = "COMPTE_RENDU_IMPRIME";
+    private static final java.time.ZoneId BAMAKO = java.time.ZoneId.of("Africa/Bamako");
+
+    /**
+     * Comptes rendus validés un jour donné, une ligne par demande (consultation) : le biologiste coche et imprime en lot.
+     * « imprimeLe » n'est rempli que si l'impression est postérieure à la dernière validation (un rectificatif la remet à imprimer).
+     */
+    @Transactional(readOnly = true)
+    public List<CompteRenduAImprimer> comptesRendusDuJour(LocalDate jour) {
+        LocalDate date = jour == null ? LocalDate.now(BAMAKO) : jour;
+        Instant debut = date.atStartOfDay(BAMAKO).toInstant();
+        Instant fin = date.plusDays(1).atStartOfDay(BAMAKO).toInstant();
+        Map<Integer, Consultation> demandes = new LinkedHashMap<>();
+        for (Analyse analyse : analyses.findByEtapeAndTermineLeBetweenOrderByTermineLeAsc(Etape.VALIDEE, debut, fin)) {
+            if (analyse.getConsultation() != null) demandes.putIfAbsent(analyse.getConsultation().getId(), analyse.getConsultation());
+        }
+        List<CompteRenduAImprimer> lignes = new ArrayList<>();
+        for (Consultation consultation : demandes.values()) {
+            List<Analyse> examens = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(consultation.getId(), PageRequest.of(0, 60))
+                    .getContent().stream().filter(a -> a.getEtape() != Etape.ANNULEE).sorted(Comparator.comparingInt(Analyse::getId)).toList();
+            List<Analyse> validees = examens.stream().filter(a -> a.getEtape() == Etape.VALIDEE).toList();
+            Instant derniere = validees.stream().map(Analyse::getTermineLe).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+            Instant imprime = validees.stream().flatMap(a -> a.getJournal().stream())
+                    .filter(e -> IMPRESSION.equals(e.action())).map(EvenementLaboratoire::date).max(Comparator.naturalOrder()).orElse(null);
+            Patient patient = consultation.getPatient();
+            lignes.add(new CompteRenduAImprimer(consultation.getId(),
+                    consultation.getTicket() == null ? null : consultation.getTicket().getId(),
+                    ((patient.getPrenom() == null ? "" : patient.getPrenom()) + " " + (patient.getNom() == null ? "" : patient.getNom())).strip(),
+                    patient.getNumeroDossier(), validees.stream().map(a -> a.getTypeAnalyse().getNom()).toList(),
+                    examens.size() - validees.size(), derniere,
+                    imprime != null && derniere != null && !imprime.isBefore(derniere) ? imprime : null,
+                    validees.stream().allMatch(reglement::regle)));
+        }
+        lignes.sort(Comparator.comparing(CompteRenduAImprimer::derniereValidation, Comparator.nullsLast(Comparator.reverseOrder())));
+        return lignes;
+    }
+
+    /** Trace l'impression des comptes rendus (journal de chaque examen validé) : on sait ce qui a été remis et quand. */
+    @Transactional
+    public void tracerImpression(List<Integer> consultationIds, Long auteurId) {
+        if (consultationIds == null || consultationIds.isEmpty() || consultationIds.size() > 100) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Choisissez de 1 à 100 comptes rendus.");
+        }
+        for (Integer id : new java.util.LinkedHashSet<>(consultationIds)) {
+            if (id == null) continue;
+            for (Analyse analyse : analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(id, PageRequest.of(0, 60)).getContent()) {
+                if (analyse.getEtape() == Etape.VALIDEE) historiser(analyse, IMPRESSION, auteurId, "Compte rendu V" + analyse.getVersionRapport());
+            }
+        }
+    }
+
     public CompteRendu compteRendu(int consultationId) {
         Consultation consultation = consultations.findById(consultationId)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
@@ -745,6 +796,8 @@ public class LaboratoireService {
     public record EnCours(int analyseId, String examen, Etape etape) {}
     public record PatientCompteRendu(Long id, String nom, String numeroDossier, String sexe, Integer age, LocalDate dateNaissance,
                                      Boolean dateNaissanceEstimee, boolean enceinte) {}
+    public record CompteRenduAImprimer(int consultationId, Long ticketId, String patient, String numeroDossier, List<String> examens,
+                                       int enCours, Instant derniereValidation, Instant imprimeLe, boolean regle) {}
     public record CompteRendu(int consultationId, Long ticketId, PatientCompteRendu patient, String prescripteur, Date demandeLe,
                               List<Section> sections, List<EnCours> enCours, Instant derniereValidation, boolean complet) {}
 
