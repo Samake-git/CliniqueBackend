@@ -1673,6 +1673,13 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertTrue(tube.get("urgent").asBoolean());
         org.junit.jupiter.api.Assertions.assertEquals("M", tube.get("sexe").asText());
         envoyer(admin, "/api/laboratoire/demandes/prelever-lot", Map.of("ids", ids), 409);
+        // Parcours de la paillasse : les tubes prélevés attendent la réception, pas encore la saisie.
+        mvc.perform(get("/api/laboratoire/demandes").param("file", "reception").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == " + ids.get(0) + ")]").exists());
+        mvc.perform(get("/api/laboratoire/demandes").param("file", "saisie").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == " + ids.get(0) + ")]").doesNotExist());
+        mvc.perform(get("/api/laboratoire/delais").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.aReceptionner").isNumber());
         // Scan du tube : retrouve ses deux examens sans saisir le nom du patient ; un code inconnu est signalé.
         mvc.perform(get("/api/laboratoire/echantillons/" + tube.get("code").asText().toLowerCase())
                         .header(HttpHeaders.AUTHORIZATION, admin))

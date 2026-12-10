@@ -194,6 +194,7 @@ public class Security {
                 "/api/maternite/grossesses/{id}/surveillances", "/api/maternite/patients/{id}/pf",
                 "/api/maternite/grossesses/{id}/partographe");
         allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme", "/api/maternite/grossesses/{id}/admission");
+        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/laboratoire");
         allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}", "/api/maternite/consultations/{id}",
                 "/api/maternite/examens/{id}", "/api/maternite/accouchements/{id}", "/api/maternite/nouveau-nes/{id}",
                 "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}", "/api/maternite/partographe/{id}");
