@@ -302,8 +302,15 @@ public class OrganisationLaboratoire {
             return new DelaiExamen(type.getId(), e.getKey(), e.getValue().size(), mediane(e.getValue()), pourcentage(e.getValue()),
                     LaboratoireService.delai(type, Priorite.ROUTINE), LaboratoireService.delai(type, Priorite.URGENT));
         }).toList();
+        // Compteurs de la paillasse, dans l'ordre du travail : prélever, réceptionner, saisir, valider, imprimer.
+        long aReceptionner = actives.stream().filter(a -> a.getEtape() == Etape.PRELEVEE && a.getCodeEchantillon() != null
+                && a.getRecuLe() == null).count();
+        long aSaisir = actives.stream().filter(a -> a.getEtape() == Etape.PRELEVEE
+                && (a.getRecuLe() != null || a.getCodeEchantillon() == null)).count();
+        long aValider = actives.stream().filter(a -> a.getEtape() == Etape.A_VALIDER).count();
+        long aImprimer = labo.comptesRendusDuJour(null).stream().filter(c -> c.imprimeLe() == null).count();
         return new TableauDelais(actives.size(), aPrelever, urgentes, retards.size(), retards, validees.size(),
-                pourcentage(validees), mediane(validees), examens);
+                pourcentage(validees), mediane(validees), examens, aReceptionner, aSaisir, aValider, aImprimer);
     }
 
     private static Integer pourcentage(List<Analyse> validees) {
@@ -340,5 +347,5 @@ public class OrganisationLaboratoire {
                               int cibleRoutine, int cibleUrgence) {}
     public record TableauDelais(int enCours, long aPrelever, long urgentes, int enRetard, List<LaboratoireService.Vue> retards,
                                 int valideesSur30Jours, Integer pourcentageDansDelais, Integer medianeMinutes,
-                                List<DelaiExamen> examens) {}
+                                List<DelaiExamen> examens, long aReceptionner, long aSaisir, long aValider, long aImprimer) {}
 }

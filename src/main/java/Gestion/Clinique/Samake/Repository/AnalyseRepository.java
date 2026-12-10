@@ -46,6 +46,16 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     List<Analyse> findByIdIn(java.util.Collection<Integer> ids);
     List<Analyse> findByEtapeIn(java.util.Collection<Analyse.Etape> etapes);
 
+    /** Paillasse « à réceptionner » : tubes prélevés, pas encore acceptés au laboratoire. */
+    @Query("select a from Analyse a where a.etape = Gestion.Clinique.Samake.Model.Analyse.Etape.PRELEVEE"
+            + " and a.codeEchantillon is not null and a.recuLe is null order by a.priorite desc, a.id asc")
+    Slice<Analyse> aReceptionner(Pageable pagination);
+
+    /** Paillasse « à saisir » : échantillons reçus (ou prélevés sans tube identifié), résultats attendus. */
+    @Query("select a from Analyse a where a.etape = Gestion.Clinique.Samake.Model.Analyse.Etape.PRELEVEE"
+            + " and (a.recuLe is not null or a.codeEchantillon is null) order by a.priorite desc, a.id asc")
+    Slice<Analyse> aSaisir(Pageable pagination);
+
     /** Examens d'un même tube, retrouvés par le code-barres scanné. */
     List<Analyse> findByCodeEchantillonIgnoreCaseOrderByIdAsc(String codeEchantillon);
     List<Analyse> findByEtapeAndTermineLeAfter(Analyse.Etape etape, java.time.Instant depuis);

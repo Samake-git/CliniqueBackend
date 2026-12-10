@@ -78,10 +78,19 @@ public class LaboratoireService {
     }
 
     public Slice<Vue> lister(Integer consultation, Etape etape, boolean urgentes, int page) {
+        return lister(consultation, etape, urgentes, null, page);
+    }
+
+    /** {@code file} : « reception » ou « saisie », les deux temps de l'étape PRELEVEE à la paillasse. */
+    public Slice<Vue> lister(Integer consultation, Etape etape, boolean urgentes, String file, int page) {
         if (page < 0 || page > 100_000) throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
         var pagination = PageRequest.of(page, 30);
         Slice<Analyse> demandes;
-        if (urgentes) {
+        if ("reception".equals(file)) {
+            demandes = analyses.aReceptionner(pagination);
+        } else if ("saisie".equals(file)) {
+            demandes = analyses.aSaisir(pagination);
+        } else if (urgentes) {
             demandes = analyses.findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite.URGENT,
                     List.of(Etape.DEMANDEE, Etape.PRELEVEE, Etape.A_VALIDER), pagination);
         } else if (consultation != null) {
