@@ -41,7 +41,7 @@ public class Consultation extends StructureEntity  {
 
     @JsonProperty("patient")
     public PatientAccueil getIdentitePatient() {
-        return patient == null ? null : new PatientAccueil(patient.getId(), patient.getNom(), patient.getPrenom(), null);
+        return PatientAccueil.de(patient, null);
     }
 
     // Constructeur pour définir la date automatiquement à "now"

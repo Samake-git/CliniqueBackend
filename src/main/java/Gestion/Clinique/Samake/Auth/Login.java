@@ -71,6 +71,7 @@ public class Login {
             response.setId(user.getId());
             response.setPhotos(user.getPhotos());
             response.setMessage("Successfully Logged In");
+            response.setChangementMotDePasse(user.doitChangerMotDePasse());
 
 
         } catch (AuthenticationException e) {

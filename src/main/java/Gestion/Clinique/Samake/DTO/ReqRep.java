@@ -33,6 +33,8 @@ public class ReqRep {
     private RoleType roleType;
     private List<String> permissions;
     private List<String> modules;
+    /** Vrai tant que le patient n'a pas remplacé le mot de passe provisoire remis par l'établissement. */
+    private boolean changementMotDePasse;
     private Utilisateur utilisateur;
     private List<Utilisateur> utilisateursList;
     private FileInfo photos;

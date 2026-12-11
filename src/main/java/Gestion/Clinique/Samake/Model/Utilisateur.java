@@ -45,6 +45,11 @@ public class Utilisateur extends StructureEntity implements UserDetails {
     private String password;
     private String sexe;
     private  String adresse;
+    /** Mot de passe remis par l’établissement : à changer à la première connexion. */
+    @JsonIgnore
+    private Boolean motDePasseProvisoire;
+
+    public boolean doitChangerMotDePasse() { return Boolean.TRUE.equals(motDePasseProvisoire); }
     private String specialite;
     /** Numéro d’inscription à l’Ordre (médecins, sages-femmes, pharmaciens), imprimé sur les ordonnances. */
     @Column(length = 40)
