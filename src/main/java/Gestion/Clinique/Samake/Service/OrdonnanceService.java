@@ -301,7 +301,7 @@ public class OrdonnanceService {
             info(fiche, "Patient", contexte.patient(), gras, normal);
             info(fiche, "Dossier", contexte.numeroDossier(), gras, normal);
             info(fiche, "Âge", contexte.age(), gras, normal);
-            info(fiche, "Sexe", contexte.sexe(), gras, normal);
+            info(fiche, "Sexe", libelleSexe(contexte.sexe()), gras, normal);
             Double poids = prescription.getPoidsPatient() != null ? prescription.getPoidsPatient() : contexte.poids();
             info(fiche, "Poids", poids == null ? null : formatPoids(poids) + " kg", gras, normal);
             info(fiche, "Allergies", contexte.allergies().isEmpty() ? "Aucune allergie enregistrée" : String.join(", ", contexte.allergies()),
@@ -332,8 +332,17 @@ public class OrdonnanceService {
                 instructions.setIndentationLeft(14);
                 pdf.add(instructions);
             }
+            String aAcheter = !vide(ligne.getQuantite()) ? ligne.getQuantite()
+                    : Posologie.quantite(Posologie.dose(ligne.getDosage(), ligne.getForme()), Posologie.frequence(ligne.getFrequence()),
+                        Posologie.duree(ligne.getDuree()), null, ligne.getForme());
+            if (!vide(aAcheter)) {
+                Paragraph achat = new Paragraph();
+                achat.setIndentationLeft(14);
+                achat.add(new Chunk("À acheter : ", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, VERT)));
+                achat.add(new Chunk(aAcheter, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10)));
+                pdf.add(achat);
+            }
             List<String> mentions = new ArrayList<>();
-            if (!vide(ligne.getQuantite())) mentions.add("Quantité : " + ligne.getQuantite());
             if (Boolean.TRUE.equals(ligne.getNonSubstituable())) mentions.add("NON SUBSTITUABLE");
             int renouvellements = ligne.getRenouvellements() == null ? 0 : ligne.getRenouvellements();
             mentions.add(renouvellements > 0 ? "À renouveler " + renouvellements + " fois" : "Non renouvelable");
@@ -552,5 +561,13 @@ public class OrdonnanceService {
 
     private static String valeur(String texte) {
         return texte == null ? "" : texte;
+    }
+
+    /** « Femme » / « Homme » en toutes lettres, même pour les anciennes fiches en « F » / « M ». */
+    static String libelleSexe(String sexe) {
+        String s = sexe == null ? "" : sexe.trim().toUpperCase(Locale.FRENCH);
+        if (s.equals("F") || s.equals("FEMME")) return "Femme";
+        if (s.equals("M") || s.equals("H") || s.equals("HOMME")) return "Homme";
+        return null;
     }
 }
