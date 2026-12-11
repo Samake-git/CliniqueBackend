@@ -313,8 +313,13 @@ public class AdminService {
         // Mettre à jour les informations du patient
         patientExistant.setNom(patientModifie.getNom());
         patientExistant.setPrenom(patientModifie.getPrenom());
-        patientExistant.setUsername(patientModifie.getUsername());
-        patientExistant.setEmail(patientModifie.getEmail());
+        // Identifiant et e-mail vides : on garde ceux du compte (l'e-mail technique d'un patient sans e-mail).
+        if (patientModifie.getUsername() != null && !patientModifie.getUsername().isBlank()) {
+            patientExistant.setUsername(patientModifie.getUsername().trim());
+        }
+        if (patientModifie.getEmail() != null && !patientModifie.getEmail().isBlank()) {
+            patientExistant.setEmail(patientModifie.getEmail().trim());
+        }
         patientExistant.setPhone(patientModifie.getPhone());
         patientExistant.setSexe(patientModifie.getSexe());
         patientExistant.setAdresse(patientModifie.getAdresse());

@@ -22,6 +22,8 @@ public class RapportLaboratoire extends StructureEntity  {
     private int analyseId;
     private int revision;
     private Long patientId;
+    /** Numéro de dossier imprimé sur le compte rendu (KY-2026-…), figé avec le reste du rapport. */
+    private String numeroDossier;
     private String patient;
     private String examen;
     private Instant preleveLe;
@@ -50,6 +52,7 @@ public class RapportLaboratoire extends StructureEntity  {
         this.analyseId = analyse.getId();
         this.revision = revision;
         this.patientId = analyse.getPatient().getId();
+        this.numeroDossier = analyse.getPatient().getNumeroDossier();
         this.patient = nomComplet(analyse.getPatient());
         this.examen = examen;
         this.preleveLe = analyse.getPreleveLe();

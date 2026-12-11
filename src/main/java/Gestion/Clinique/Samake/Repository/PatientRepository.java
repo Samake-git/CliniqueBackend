@@ -14,7 +14,8 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
     Optional<Patient> findByEmail(String Email);
 
     @Query("""
-            select new Gestion.Clinique.Samake.DTO.PatientAccueil(p.id, p.nom, p.prenom, p.phone)
+            select new Gestion.Clinique.Samake.DTO.PatientAccueil(p.id, p.nom, p.prenom, p.phone, p.numeroDossier, p.sexe,
+                p.dateNaissance, p.dateNaissanceEstimee, p.age)
             from Patient p
             where (p.status is null or p.status <> Gestion.Clinique.Samake.Model.StatusCompte.DESACTIVE)
               and (locate(:terme, lower(concat(coalesce(p.nom, ''), ' ', coalesce(p.prenom, '')))) > 0

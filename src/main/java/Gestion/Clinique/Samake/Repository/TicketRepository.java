@@ -16,6 +16,15 @@ import java.util.List;
 
 @Repository
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
+    /** Dernière visite d'un patient (fiche d'identification). */
+    java.util.Optional<Ticket> findFirstByPatient_IdOrderByDateCreationDesc(Long patientId);
+
+    @Query("select distinct t.ticket.id from Triage t where t.ticket.id in :ids")
+    java.util.Set<Long> triesParmi(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
+    @Query("select c.ticket.id from Consultation c where c.ticket.id in :ids")
+    java.util.Set<Long> consultesParmi(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
     long countByEtat(String enAttente);
 
     /** Nombre de tickets par jour de création, calculé par la base (pas de chargement des tickets). */

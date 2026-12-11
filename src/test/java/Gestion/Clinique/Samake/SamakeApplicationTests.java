@@ -68,6 +68,81 @@ class SamakeApplicationTests {
     }
 
     @Test
+    void patientSansEmailRecoitUnAccesParTelephoneAChangerALaPremiereConnexion() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String cree = mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Coulibaly").param("prenom", "Kadiatou")
+                .param("phone", "+223 76 55 44 33").param("email", "")
+                .param("sexe", "Femme").param("adresse", "Bamako").param("age", "25")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.accesPortail.identifiant").value("76554433"))
+            .andReturn().getResponse().getContentAsString();
+        String provisoire = json.readTree(cree).at("/accesPortail/motDePasse").asText();
+        long id = json.readTree(cree).get("id").asLong();
+        // Connexion avec le téléphone tel qu'on le tape, mot de passe provisoire : tout est fermé sauf le changement.
+        String reponse = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", "76 55 44 33", "password", provisoire))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.changementMotDePasse").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String portail = "Bearer " + json.readTree(reponse).get("token").asText();
+        mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("MOT_DE_PASSE_PROVISOIRE"));
+        mvc.perform(put("/api/patient/modifierMotDePasse").header(HttpHeaders.AUTHORIZATION, portail)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", provisoire))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/patient/modifierMotDePasse").header(HttpHeaders.AUTHORIZATION, portail)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", "mon-secret-2026"))))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk());
+        // Mot de passe oublié : l'accueil en redonne un provisoire, l'identifiant ne change pas.
+        mvc.perform(post("/api/medecin/patients/" + id + "/acces-portail").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.identifiant").value("76554433"));
+        // Une sœur qui partage le même téléphone reçoit un identifiant distinct.
+        mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Coulibaly").param("prenom", "Awa").param("phone", "76554433")
+                .param("sexe", "Femme").param("adresse", "Bamako").param("age", "8")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.accesPortail.identifiant").value("76554433-2"));
+    }
+
+    @Test
+    void analysePrescriteApresLePaiementDeLaConsultationRouvreLaFacture() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        Patient patient = new Patient();
+        patient.setNom("Diarra");
+        patient.setPrenom("Oumou");
+        patient.setPhone("70009911");
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("oumou-caisse@example.test");
+        patient.setPassword(motsDePasse.encode("oumou-caisse-test"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation (caisse)");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        TypeAnalyse type = new TypeAnalyse();
+        type.setNom("Goutte épaisse (caisse)");
+        type.setPrix(1500);
+        type = typesAnalyses.save(type);
+        long ticketId = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Fièvre",
+                "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201)).get("id").asLong();
+        int consultation = json.readTree(envoyer(admin, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticketId,
+                "description", "Fièvre", "note", "Paludisme ?"), 201)).get("id").asInt();
+        String facture = "/api/caisse/tickets/" + ticketId + "/facture";
+        envoyer(admin, facture, Map.of(), 200);
+        envoyer(admin, facture + "/paiements", Map.of("montant", 2000, "mode", "ESPECES",
+                "reference", java.util.UUID.randomUUID().toString()), 200);
+        // Le médecin prescrit après le paiement : l'analyse entre d'office dans la facture, la visite n'est plus soldée.
+        envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.getId()), 201);
+        mvc.perform(get("/api/caisse/tickets/" + ticketId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facture.reste").value(1500))
+                .andExpect(jsonPath("$.visite.dejaEncaisse").value(false));
+    }
+
+    @Test
     void reprendreLeTicketEnConsultationSansRessaisie() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         Patient patient = new Patient();
@@ -298,9 +373,11 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals(0, resultatsExamen.count());
         mvc.perform(get("/api/patient/Resultat_Analyse/afficher").header(HttpHeaders.AUTHORIZATION, portail))
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
-        // Prescrite, l'analyse est déjà proposée à la caisse (elle peut être réglée avant le résultat).
+        // Prescrite alors que la facture de la visite est ouverte, l'analyse y entre d'office (réglable avant le résultat).
+        mvc.perform(get(caissePath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facture.lignes[?(@.analyseId == " + analyseId + ")]").exists());
         mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].analyseId").value(analyseId));
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
         mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("saisiLe", nouvelleSaisie))))
                 .andExpect(status().isBadRequest());
@@ -382,10 +459,8 @@ class SamakeApplicationTests {
         mvc.perform(get("/api/tableau-de-bord/laboratoire").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.A_VALIDER").value(0))
                 .andExpect(jsonPath("$.VALIDEE").value(1));
-        mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].analyseId").value(analyseId))
-                .andExpect(jsonPath("$[0].resultat").doesNotExist());
-        // La consultation était déjà réglée : l'analyse validée s'ajoute quand même, et le reste dû est l'analyse.
+        // La consultation était déjà réglée : l'analyse est sur la facture depuis sa prescription, le reste dû est l'analyse
+        // (l'ajout manuel ne la double pas).
         mvc.perform(post(facturePath + "/analyses/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(1200));
         mvc.perform(post(facturePath + "/lignes").header(HttpHeaders.AUTHORIZATION, admin)

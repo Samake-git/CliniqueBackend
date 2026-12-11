@@ -74,6 +74,11 @@ public class Security {
         allow(requests, PATIENTS_UPDATE, HttpMethod.PUT, "/api/admin/modifier/Patient/{id}");
         requests.requestMatchers("/api/admin/**").hasRole("ADMIN");
 
+        // Fiche d'identification (« ? » à côté d'un nom) : utile à tout service qui reçoit le patient.
+        requests.requestMatchers(HttpMethod.GET, "/api/medecin/patients/{id}/identification")
+                .hasAnyAuthority("ROLE_ADMIN", PATIENTS_READ.code(), ACCUEIL_READ.code(), CONSULTATIONS_READ.code(), CAISSE_READ.code(),
+                        LABORATOIRE_READ.code(), PHARMACIE_READ.code(), HOSPITALISATION_READ.code(), SOINS_READ.code(),
+                        MATERNITE_READ.code(), TRIAGE_READ.code(), REEDUCATION_READ.code());
         requests.requestMatchers(HttpMethod.GET, "/api/receptionniste/ticket/patients")
                 .hasAnyAuthority("ROLE_ADMIN", ACCUEIL_CREATE.code(), ACCUEIL_UPDATE.code());
         allowCrud(requests, ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,

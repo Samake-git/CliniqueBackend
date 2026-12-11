@@ -150,7 +150,11 @@ public class LaboratoireService {
         analyse.setDelaiMinutes(delai(type, niveau));
         analyse.setBilan(texteFacultatif(bilan, 120));
         analyse.setRenseignements(texteFacultatif(renseignements, 300));
-        return new Vue(analyses.save(analyse));
+        Analyse enregistree = analyses.save(analyse);
+        // La facture de la visite est souvent déjà ouverte (consultation payée) : l'analyse s'y ajoute d'office,
+        // la caisse voit le reste à payer sans rien rechercher.
+        facturation.facturerAnalysePrescrite(consultation.getTicket().getId(), enregistree.getId());
+        return new Vue(enregistree);
     }
 
     /** Délai cible de l’examen ; sans réglage : 24 h en routine, 2 h en urgence. */

@@ -126,6 +126,22 @@ public class FacturationService {
         });
     }
 
+    /**
+     * Analyse prescrite alors que la facture de la visite existe déjà : elle y entre d'office, même après le paiement
+     * de la consultation. Une facture déjà portée sur un bordereau de tiers payant n'est pas touchée (la caisse
+     * l'ajoute alors à la main).
+     */
+    @Transactional
+    public void facturerAnalysePrescrite(Long ticketId, int analyseId) {
+        if (factures.findByTicket_Id(ticketId).isEmpty()) return;
+        try {
+            tiersPayant.verifierModifiable(Source.FACTURE, ticketId);
+        } catch (ResponseStatusException figee) {
+            return;
+        }
+        ajouterAnalyse(ticketId, analyseId);
+    }
+
     @Transactional
     public VueFacture ajouterAnalyse(Long ticketId, int analyseId) {
         Facture facture = facturePourModification(ticketId);

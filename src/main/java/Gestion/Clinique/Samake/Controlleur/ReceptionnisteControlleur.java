@@ -45,7 +45,15 @@ public class ReceptionnisteControlleur {
     public PageResultat<Ticket> pageTicket(@RequestParam(defaultValue = "") String q,
                                              @RequestParam(defaultValue = "0") int page,
                                              @RequestParam(defaultValue = "25") int taille) {
-        return PageResultat.de(ticketRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+        var resultat = ticketRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id")));
+        // Étapes déjà franchies (caisse → triage → consultation) : la file montre l'étape suivante de chaque visite.
+        var ids = resultat.getContent().stream().map(Ticket::getId).toList();
+        if (!ids.isEmpty()) {
+            var tries = ticketRepository.triesParmi(ids);
+            var consultes = ticketRepository.consultesParmi(ids);
+            resultat.getContent().forEach(t -> { t.setTrie(tries.contains(t.getId())); t.setConsulte(consultes.contains(t.getId())); });
+        }
+        return PageResultat.de(resultat);
     }
 
     // Endpoint pour récupérer tous les tickets
