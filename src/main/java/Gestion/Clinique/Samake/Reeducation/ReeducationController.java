@@ -119,6 +119,9 @@ public class ReeducationController {
         return reeducation.rechercher(statut, q, page);
     }
 
+    @GetMapping("/programmes/a-regler")
+    public List<Resume> aRegler() { return reeducation.aRegler(); }
+
     @GetMapping("/programmes/{id}")
     public Dossier dossier(@PathVariable Long id) { return reeducation.dossier(id); }
 

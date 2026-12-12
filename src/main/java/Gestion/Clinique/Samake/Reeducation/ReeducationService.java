@@ -156,6 +156,12 @@ public class ReeducationService {
                 resultat.getTotalPages(), resultat.getTotalElements());
     }
 
+    /** Pour la caisse : tous les patients qui doivent encore de l'argent, programme en cours ou terminé, plus gros montant d'abord. */
+    public List<Resume> aRegler() {
+        return resumes(programmes.parStatuts(List.of(Statut.values())), LocalDateTime.now(ZONE)).stream()
+                .filter(r -> r.reste() > 0).sorted(Comparator.comparingLong(Resume::reste).reversed()).toList();
+    }
+
     public List<Resume> duPatient(Long patientId) {
         return resumes(programmes.findByPatient_IdOrderByIdDesc(patientId), LocalDateTime.now(ZONE));
     }
