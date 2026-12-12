@@ -14,6 +14,9 @@ import java.util.Optional;
 
 public interface ReglementSejourRepository extends JpaRepository<ReglementSejour, Long> {
     List<ReglementSejour> findBySejour_IdOrderByIdAsc(Long sejourId);
+
+    /** Règlement passé par la caisse centrale (référence dérivée du reçu). */
+    java.util.Optional<ReglementSejour> findFirstByReferenceSaisie(String referenceSaisie);
     List<Gestion.Clinique.Samake.Repository.ReglementFactureRepository.Encaissement>
         findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(Instant debut, Instant fin);
 

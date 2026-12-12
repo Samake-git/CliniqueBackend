@@ -9,6 +9,9 @@ import java.util.List;
 
 public interface ReglementPharmacieRepository extends JpaRepository<ReglementPharmacie, Long> {
     List<ReglementPharmacie> findByPrescription_IdOrderByIdAsc(Integer prescriptionId);
+
+    /** Règlement passé par la caisse centrale (référence dérivée du reçu). */
+    java.util.Optional<ReglementPharmacie> findFirstByReferenceSaisie(String referenceSaisie);
     List<ReglementFactureRepository.Encaissement> findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(
             Instant debut, Instant fin);
 

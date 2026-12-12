@@ -107,6 +107,16 @@ public class Security {
         allow(requests, DOSSIER_UPDATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies/{id}/retirer",
                 "/api/dossiers/{patientId}/antecedents/{id}/retirer", "/api/dossiers/{patientId}/diagnostics/{id}/confirmer",
                 "/api/dossiers/{patientId}/diagnostics/{id}/annuler");
+        // Caisse centrale : file unique des impayés de tous les services, reçu unique, journal. Seule la caisse encaisse.
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/file", "/api/caisse/patients/{id}", "/api/caisse/recus",
+                "/api/caisse/recus/{id}", "/api/caisse/tarifs");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/patients/{id}/encaissements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/recus/{id}/annuler");
+        requests.requestMatchers(HttpMethod.PUT, "/api/caisse/tarifs").hasRole("ADMIN");
+        // Les services voient si le patient a payé, sans pouvoir encaisser.
+        requests.requestMatchers(HttpMethod.GET, "/api/caisse/patients/{id}/situation")
+                .hasAnyAuthority("ROLE_ADMIN", CAISSE_READ.code(), CONSULTATIONS_READ.code(), LABORATOIRE_READ.code(), PHARMACIE_READ.code(),
+                        HOSPITALISATION_READ.code(), SOINS_READ.code(), MATERNITE_READ.code(), REEDUCATION_READ.code(), ACCUEIL_READ.code());
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets", "/api/caisse/tickets/{id}");
         allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture",
                 "/api/caisse/tickets/{id}/facture/lignes", "/api/caisse/tickets/{id}/facture/lignes/{position}/retirer");

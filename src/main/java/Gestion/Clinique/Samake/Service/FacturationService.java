@@ -219,6 +219,33 @@ public class FacturationService {
         return vue(facture);
     }
 
+    /**
+     * Ce que le patient doit pour une visite, facture ouverte ou non : sans facture, le tarif du motif et les analyses
+     * prescrites (ce que la caisse facturera d'office à l'ouverture).
+     */
+    public DuVisite du(Ticket ticket) {
+        var facture = factures.findByTicket_Id(ticket.getId());
+        if (facture.isPresent()) {
+            VueFacture vue = vue(facture.get());
+            return new DuVisite(vue.id(), vue.lignes(), vue.total(), vue.partAssureur(), vue.encaisse(), vue.reste());
+        }
+        List<Ligne> lignes = new java.util.ArrayList<>();
+        if (ticket.getMotifConsultation() != null) {
+            lignes.add(new Ligne(ticket.getMotifConsultation().getNom(), 1, Math.round((double) ticket.getMotifConsultation().getPrix()), null));
+        }
+        for (Analyse analyse : analysesDeLaVisite(ticket.getId())) lignes.add(ligneAnalyse(analyse));
+        long total = lignes.stream().mapToLong(Ligne::montant).sum();
+        long part = tiersPayant.part(Source.FACTURE, ticket.getId(), total);
+        return new DuVisite(null, lignes, total, part, 0, total - part);
+    }
+
+    /** Encaissement depuis la caisse centrale : la facture de la visite s'ouvre d'elle-même si besoin. */
+    @Transactional
+    public VueFacture encaisserVisite(Long ticketId, Encaissement demande, Long caissier) {
+        if (factures.findByTicket_Id(ticketId).isEmpty()) ouvrir(ticketId);
+        return encaisser(ticketId, demande, caissier);
+    }
+
     /** Le ticket est « payé » tant que sa facture est soldée : listes, tableau de bord et caisse restent d'accord. */
     private void synchroniserTicket(Long ticketId, Facture facture) {
         reglements.flush();
@@ -316,6 +343,7 @@ public class FacturationService {
         }
     }
 
+    public record DuVisite(Long factureId, List<Ligne> lignes, long total, long partAssureur, long encaisse, long reste) {}
     public record DemandeLigne(String libelle, BigDecimal quantite, BigDecimal prixUnitaire, Integer analyseId) {}
     public record Encaissement(BigDecimal montant, Mode mode, UUID reference, String referenceExterne) {}
     public record Annulation(String motif) {}

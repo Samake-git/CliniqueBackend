@@ -11,6 +11,9 @@ import java.util.List;
 public interface ReglementReeducationRepository extends JpaRepository<ReglementReeducation, Long> {
     List<ReglementReeducation> findByProgramme_IdOrderByIdAsc(Long programmeId);
 
+    /** Règlement passé par la caisse centrale (référence dérivée du reçu). */
+    java.util.Optional<ReglementReeducation> findFirstByReferenceSaisie(String referenceSaisie);
+
     @Query("select r from ReglementReeducation r where r.programme.id in :ids")
     List<ReglementReeducation> desProgrammes(@Param("ids") Collection<Long> ids);
 

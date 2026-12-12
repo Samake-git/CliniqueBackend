@@ -418,7 +418,7 @@ public class AdminService {
             throw new IllegalStateException("KENEYASO_ADMIN_EMAIL et KENEYASO_ADMIN_PASSWORD doivent être renseignées ensemble.");
         }
 
-        for (String nom : List.of("PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE")) {
+        for (String nom : List.of("PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE", "CAISSIER", "PHARMACIEN")) {
             roleRepository.findByNom(nom).orElseGet(() -> roleRepository.save(new RoleType(nom)));
         }
         RoleType adminRole = roleRepository.findByNom("ADMIN")

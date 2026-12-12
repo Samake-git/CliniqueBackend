@@ -59,4 +59,10 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
                           coalesce(t.description, ''), ' ', cast(t.id as string))) like :motif escape '\\'
         """)
     Page<Ticket> rechercher(String motif, Pageable page);
+
+    /** Visites avec patient, pas encore soldées, depuis la date donnée : file des impayés de la caisse. */
+    @Query("""
+            select t from Ticket t join fetch t.patient p left join fetch t.motifConsultation
+            where t.estPaye = false and t.dateCreation >= :depuis order by t.id asc""")
+    List<Ticket> nonSoldeesDepuis(@org.springframework.data.repository.query.Param("depuis") java.util.Date depuis);
 }
