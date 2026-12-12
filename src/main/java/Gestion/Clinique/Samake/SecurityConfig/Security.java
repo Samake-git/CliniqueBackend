@@ -208,7 +208,7 @@ public class Security {
         allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler",
                 "/api/maternite/pf/{id}/annuler");
         allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",
-                "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/{id}",
+                "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/a-regler", "/api/reeducation/programmes/{id}",
                 "/api/reeducation/patients/{id}/programmes", "/api/reeducation/prescriptions", "/api/reeducation/prescriptions/{id}",
                 "/api/reeducation/patients/{id}/prescriptions", "/api/reeducation/pilotage");
         allow(requests, REEDUCATION_CREATE, HttpMethod.POST, "/api/reeducation/programmes", "/api/reeducation/programmes/{id}/bilans",
