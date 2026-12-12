@@ -1,0 +1,106 @@
+package Gestion.Clinique.Samake.Caisse;
+
+import Gestion.Clinique.Samake.Model.Patient;
+import Gestion.Clinique.Samake.Model.ReglementFacture;
+import Gestion.Clinique.Samake.Model.StructureEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Un passage du patient à la caisse : un seul reçu pour tout ce qu'il règle en une fois (consultation, analyses,
+ * médicaments, séjour, séances…). Chaque ligne pointe vers le règlement enregistré dans le service concerné.
+ */
+@Entity
+@Table(name = "recu_caisse", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "reference_saisie"}))
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class RecuCaisse extends StructureEntity {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "patient_id", nullable = false)
+    private Patient patient;
+    @Column(name = "reference_saisie", nullable = false, length = 36)
+    private String referenceSaisie;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private ReglementFacture.Mode mode;
+    @Column(name = "reference_externe", length = 80)
+    private String referenceExterne;
+    private long total;
+    /** Somme remise en espèces (pour la monnaie rendue), facultative. */
+    private Long remis;
+    @Column(nullable = false)
+    private Instant emisLe;
+    private Long caissierId;
+    @Column(length = 120)
+    private String caissierNom;
+    private Instant annuleLe;
+    private Long annulePar;
+    @Column(length = 300)
+    private String motifAnnulation;
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "recu_caisse_ligne", joinColumns = @JoinColumn(name = "recu_id"))
+    @OrderColumn(name = "position")
+    private List<Ligne> lignes = new ArrayList<>();
+
+    public RecuCaisse(Patient patient, String referenceSaisie, ReglementFacture.Mode mode, String referenceExterne, Long remis,
+                      Long caissierId, String caissierNom) {
+        this.patient = patient;
+        this.referenceSaisie = referenceSaisie;
+        this.mode = mode;
+        this.referenceExterne = referenceExterne;
+        this.remis = remis;
+        this.caissierId = caissierId;
+        this.caissierNom = caissierNom;
+        this.emisLe = Instant.now();
+    }
+
+    public void ajouter(Ligne ligne) {
+        lignes.add(ligne);
+        total += ligne.getMontant();
+    }
+
+    public void annuler(Long caissierId, String motif) {
+        this.annuleLe = Instant.now();
+        this.annulePar = caissierId;
+        this.motifAnnulation = motif;
+    }
+
+    public String numero() {
+        return "RC-" + emisLe.atZone(java.time.ZoneId.of("Africa/Bamako")).getYear() + "-" + String.format("%05d", id);
+    }
+
+    @Embeddable
+    @Getter
+    @NoArgsConstructor(access = AccessLevel.PROTECTED)
+    public static class Ligne {
+        @Enumerated(EnumType.STRING)
+        @Column(nullable = false, length = 20)
+        private SourceDu source;
+        @Column(name = "source_id", nullable = false)
+        private Long sourceId;
+        @Column(name = "reglement_id")
+        private Long reglementId;
+        @Column(nullable = false, length = 160)
+        private String libelle;
+        private long montant;
+        private long resteApres;
+
+        public Ligne(SourceDu source, Long sourceId, Long reglementId, String libelle, long montant, long resteApres) {
+            this.source = source;
+            this.sourceId = sourceId;
+            this.reglementId = reglementId;
+            this.libelle = libelle;
+            this.montant = montant;
+            this.resteApres = resteApres;
+        }
+    }
+}

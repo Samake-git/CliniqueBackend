@@ -1,5 +1,7 @@
 package Gestion.Clinique.Samake.Maternite;
 
+import Gestion.Clinique.Samake.Caisse.ActeTarife;
+
 import Gestion.Clinique.Samake.Dossier.DossierPatientService;
 import Gestion.Clinique.Samake.Hospitalisation.Sejour;
 import Gestion.Clinique.Samake.Hospitalisation.SejourRepository;
@@ -73,12 +75,15 @@ public class MaterniteService {
     private final RoleRepository roles;
     private final PasswordEncoder encodeur;
     private final DossierPatientService dossiers;
+    private final Gestion.Clinique.Samake.Caisse.PrestationsCaisse caisse;
 
     public MaterniteService(GrossesseRepository grossesses, ConsultationPrenataleRepository prenatales, AccouchementRepository accouchements,
                             NouveauNeRepository nouveauNes, ConsultationPostnataleRepository postnatales, ExamenPrenatalRepository examens,
                             SuiviPtmeRepository ptmes, SurveillancePostPartumRepository surveillances, ConsultationPfRepository pfs,
                             PatientRepository patients, SejourRepository sejours, RoleRepository roles, PasswordEncoder encodeur,
-                            DossierPatientService dossiers, AdmissionTravailRepository admissions, SuiviTravailRepository partographe) {
+                            DossierPatientService dossiers, AdmissionTravailRepository admissions, SuiviTravailRepository partographe,
+                            Gestion.Clinique.Samake.Caisse.PrestationsCaisse caisse) {
+        this.caisse = caisse;
         this.grossesses = grossesses;
         this.prenatales = prenatales;
         this.accouchements = accouchements;
@@ -314,6 +319,8 @@ public class MaterniteService {
         appliquer(cpn, grossesse, fiche, jour, autres);
         prenatales.saveAndFlush(cpn);
         numeroter(id);
+        // Ce qui est dû part à la caisse : la sage-femme n'encaisse pas.
+        caisse.facturer(grossesse.getPatient(), ActeTarife.CPN, "cpn-" + cpn.getId(), "CPN du " + jour, auteur.getId());
         return vue(grossesse);
     }
 
@@ -426,6 +433,7 @@ public class MaterniteService {
         ConsultationPrenatale cpn = prenatales.findById(cpnId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
         Grossesse grossesse = grossesses.verrouiller(cpn.getGrossesse().getId()).orElseThrow(MaterniteService::introuvable);
         if (!cpn.annulee()) cpn.annuler(texte(motif, 300, "Indiquez le motif de l’annulation."));
+        caisse.annuler("cpn-" + cpn.getId(), "CPN annulée.");
         prenatales.flush();
         numeroter(grossesse.getId());
         return vue(grossesse);
@@ -538,6 +546,7 @@ public class MaterniteService {
         }
         grossesse.accoucher(jour);
         accouchements.flush();
+        caisse.facturer(grossesse.getPatient(), acteAccouchement(mode), "accouchement-" + accouchement.getId(), "le " + jour, auteur.getId());
         return vue(grossesse);
     }
 
@@ -566,6 +575,8 @@ public class MaterniteService {
         }
         if (grossesse.getStatut() == Statut.ACCOUCHEE) grossesse.dater(jour);
         accouchements.flush();
+        // Mode changé (voie basse → césarienne…) : le tarif suit tant que rien n'est payé.
+        caisse.facturer(grossesse.getPatient(), acteAccouchement(mode), "accouchement-" + accouchement.getId(), "le " + jour, null);
         return vue(grossesse);
     }
 
@@ -811,6 +822,14 @@ public class MaterniteService {
                 fiche.teteeEnfant(), optionnel(fiche.etatEnfant(), 300), optionnel(fiche.observations(), 500));
     }
 
+    private static ActeTarife acteAccouchement(Mode mode) {
+        return switch (mode) {
+            case CESARIENNE -> ActeTarife.CESARIENNE;
+            case VENTOUSE, FORCEPS -> ActeTarife.ACCOUCHEMENT_INSTRUMENTAL;
+            default -> ActeTarife.ACCOUCHEMENT;
+        };
+    }
+
     // ---------------------------------------------------------------- Consultations postnatales (CPoN)
 
     @Transactional
@@ -821,6 +840,7 @@ public class MaterniteService {
         ConsultationPostnatale cpon = new ConsultationPostnatale(grossesse, jour, joursApres(grossesse, jour), auteur.getId(), nom(auteur));
         appliquer(cpon, fiche, jour);
         postnatales.saveAndFlush(cpon);
+        caisse.facturer(grossesse.getPatient(), ActeTarife.CPON, "cpon-" + cpon.getId(), "le " + jour, auteur.getId());
         return vue(grossesse);
     }
 
@@ -875,6 +895,7 @@ public class MaterniteService {
         ConsultationPf pf = new ConsultationPf(patient, auteur.getId(), nom(auteur));
         appliquer(pf, patient, fiche);
         pfs.saveAndFlush(pf);
+        caisse.facturer(patient, ActeTarife.PF, "pf-" + pf.getId(), pf.getType() == null ? null : pf.getType().libelle, auteur.getId());
         return planificationDe(patientId);
     }
 
@@ -891,6 +912,7 @@ public class MaterniteService {
     public List<VuePf> annulerPf(Long pfId, String motif) {
         ConsultationPf pf = pfs.findById(pfId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation PF introuvable."));
         if (!pf.annulee()) pf.annuler(texte(motif, 300, "Indiquez le motif de l’annulation."));
+        caisse.annuler("pf-" + pf.getId(), "Consultation PF annulée.");
         pfs.flush();
         return planificationDe(pf.getPatient().getId());
     }

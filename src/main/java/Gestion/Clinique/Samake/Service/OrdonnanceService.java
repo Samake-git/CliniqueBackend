@@ -440,7 +440,7 @@ public class OrdonnanceService {
         return normaliser(nom).replaceAll("\\s+", " ");
     }
 
-    static String age(Patient patient) {
+    public static String age(Patient patient) {
         if (patient.getDateNaissance() != null) {
             Period periode = Period.between(patient.getDateNaissance(), LocalDate.now());
             String texte = periode.getYears() >= 2 ? periode.getYears() + " ans"
@@ -564,7 +564,7 @@ public class OrdonnanceService {
     }
 
     /** « Femme » / « Homme » en toutes lettres, même pour les anciennes fiches en « F » / « M ». */
-    static String libelleSexe(String sexe) {
+    public static String libelleSexe(String sexe) {
         String s = sexe == null ? "" : sexe.trim().toUpperCase(Locale.FRENCH);
         if (s.equals("F") || s.equals("FEMME")) return "Femme";
         if (s.equals("M") || s.equals("H") || s.equals("HOMME")) return "Homme";

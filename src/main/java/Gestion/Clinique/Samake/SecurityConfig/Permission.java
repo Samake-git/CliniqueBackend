@@ -31,12 +31,17 @@ public enum Permission {
         return Arrays.stream(values()).filter(permission -> permission.code().equals(code)).findFirst();
     }
 
+    /** Rôles de soins ou de service : ils créent ce qui est dû, mais tout se paie à la caisse. */
+    public static final Set<String> ROLES_SANS_CAISSE = Set.of("MEDECIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE", "LABORANTIN", "PHARMACIEN");
+
     /**
-     * Droits qu'un rôle ne peut jamais recevoir, même par personnalisation :
-     * le réceptionniste encaisse mais n'annule pas un encaissement (CAISSE.UPDATE).
+     * Droits qu'un rôle ne peut jamais recevoir, même par personnalisation : le réceptionniste encaisse mais n'annule pas
+     * un encaissement (CAISSE.UPDATE) ; les rôles de soins et de service n'encaissent jamais (tout se paie à la caisse).
      */
     public static boolean interditPourRole(Permission permission, String role) {
-        return permission == CAISSE_UPDATE && "RECEPTIONNISTE".equals(role);
+        if (permission == CAISSE_UPDATE && "RECEPTIONNISTE".equals(role)) return true;
+        return ROLES_SANS_CAISSE.contains(role)
+                && (permission == CAISSE_CREATE || permission == CAISSE_UPDATE || permission == CAISSE_FACTURER);
     }
 
     public static Set<Permission> defaultsForRole(String role) {
@@ -83,6 +88,12 @@ public enum Permission {
                     ACCUEIL_READ, PATIENTS_READ, PATIENTS_CREATE,
                     DOSSIER_READ,
                     REEDUCATION_READ, REEDUCATION_CREATE, REEDUCATION_UPDATE);
+            case "CAISSIER" -> EnumSet.of(
+                    PATIENTS_READ, ACCUEIL_READ,
+                    CAISSE_READ, CAISSE_CREATE, CAISSE_FACTURER,
+                    ASSURANCES_READ, ASSURANCES_CREATE);
+            case "PHARMACIEN" -> EnumSet.of(PATIENTS_READ,
+                    PHARMACIE_READ, PHARMACIE_CREATE, PHARMACIE_UPDATE, PHARMACIE_STOCK);
             case "LABORANTIN" -> EnumSet.of(PATIENTS_READ,
                     LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE);
             default -> Set.of();

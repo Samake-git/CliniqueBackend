@@ -16,6 +16,9 @@ public interface ReglementFactureRepository extends JpaRepository<ReglementFactu
             Instant debut, Instant fin);
     List<ReglementFacture> findByFacture_IdOrderByIdAsc(Long factureId);
 
+    /** Règlement passé par la caisse centrale (référence dérivée du reçu). */
+    java.util.Optional<ReglementFacture> findFirstByReferenceSaisie(String referenceSaisie);
+
     @Query("select coalesce(sum(r.montant), 0) from ReglementFacture r where r.annuleLe is null")
     long totalEncaissements();
 }
