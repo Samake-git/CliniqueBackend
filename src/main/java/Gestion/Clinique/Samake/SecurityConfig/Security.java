@@ -107,6 +107,19 @@ public class Security {
         allow(requests, DOSSIER_UPDATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies/{id}/retirer",
                 "/api/dossiers/{patientId}/antecedents/{id}/retirer", "/api/dossiers/{patientId}/diagnostics/{id}/confirmer",
                 "/api/dossiers/{patientId}/diagnostics/{id}/annuler");
+        // Dépenses de la structure : saisie, validation par la direction, paiement tracé, budgets.
+        // Avant la règle PUT /api/depenses/{id}, qui l'engloberait.
+        requests.requestMatchers(HttpMethod.PUT, "/api/depenses/parametres").hasRole("ADMIN");
+        allow(requests, DEPENSES_READ, HttpMethod.GET, "/api/depenses", "/api/depenses/tableau", "/api/depenses/a-valider",
+                "/api/depenses/a-payer", "/api/depenses/services", "/api/depenses/{id}", "/api/depenses/{id}/justificatif",
+                "/api/depenses/categories", "/api/depenses/fournisseurs", "/api/depenses/recurrentes", "/api/depenses/parametres");
+        allow(requests, DEPENSES_CREATE, HttpMethod.POST, "/api/depenses", "/api/depenses/{id}/justificatif", "/api/depenses/fournisseurs",
+                "/api/depenses/recurrentes/{id}/enregistrer");
+        allow(requests, DEPENSES_CREATE, HttpMethod.PUT, "/api/depenses/{id}", "/api/depenses/fournisseurs/{id}");
+        allow(requests, DEPENSES_VALIDER, HttpMethod.POST, "/api/depenses/{id}/valider", "/api/depenses/{id}/rejeter",
+                "/api/depenses/{id}/annuler", "/api/depenses/categories", "/api/depenses/recurrentes");
+        allow(requests, DEPENSES_VALIDER, HttpMethod.PUT, "/api/depenses/categories/{id}", "/api/depenses/recurrentes/{id}");
+        allow(requests, DEPENSES_PAYER, HttpMethod.POST, "/api/depenses/{id}/payer");
         // Caisse centrale : file unique des impayés de tous les services, reçu unique, journal. Seule la caisse encaisse.
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/file", "/api/caisse/patients/{id}", "/api/caisse/recus",
                 "/api/caisse/recus/{id}", "/api/caisse/tarifs");
