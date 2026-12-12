@@ -35,4 +35,10 @@ public interface ProgrammeReeducationRepository extends JpaRepository<ProgrammeR
     Page<ProgrammeReeducation> rechercher(@Param("statut") ProgrammeReeducation.Statut statut, @Param("motif") String motif, Pageable page);
 
     List<ProgrammeReeducation> findByPatient_IdOrderByIdDesc(Long patientId);
+
+    @Query("select p from ProgrammeReeducation p where p.dateFin >= :du and p.dateFin <= :au and p.statut in (Gestion.Clinique.Samake.Reeducation.ProgrammeReeducation.Statut.TERMINE, Gestion.Clinique.Samake.Reeducation.ProgrammeReeducation.Statut.ABANDONNE)")
+    List<ProgrammeReeducation> closEntre(@Param("du") java.time.LocalDate du, @Param("au") java.time.LocalDate au);
+
+    @Query("select p from ProgrammeReeducation p where p.dateDebut >= :du and p.dateDebut <= :au")
+    List<ProgrammeReeducation> ouvertsEntre(@Param("du") java.time.LocalDate du, @Param("au") java.time.LocalDate au);
 }

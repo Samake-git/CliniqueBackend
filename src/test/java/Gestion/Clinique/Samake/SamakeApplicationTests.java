@@ -1543,7 +1543,11 @@ class SamakeApplicationTests {
 
         // Clôture : abandon sans motif refusé ; fin du programme, les séances à venir sont annulées.
         envoyer(kine, base + "/statut", Map.of("statut", "ABANDONNE"), 400);
-        dossier = json.readTree(envoyer(kine, base + "/statut", Map.of("statut", "TERMINE", "conclusion", "Reprise de la marche sans douleur"), 200));
+        envoyer(kine, base + "/statut", Map.of("statut", "TERMINE", "conclusion", "Reprise de la marche sans douleur"), 400);
+        envoyer(kine, base + "/sortie", Map.of("motif", "OBJECTIFS_ATTEINTS", "etat", "GUERI", "conclusion", "Reprise de la marche"), 409);
+        dossier = json.readTree(envoyer(kine, base + "/sortie", Map.of("motif", "ORIENTATION", "etat", "STATIONNAIRE",
+                "orientation", "Chirurgien orthopédiste"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("TERMINE", dossier.get("statut").asText());
         org.junit.jupiter.api.Assertions.assertEquals(0, dossier.get("compteurs").get("planifiees").asInt());
         org.junit.jupiter.api.Assertions.assertEquals(aujourdHui.toString(), dossier.get("dateFin").asText());
         envoyer(kine, base + "/seances", Map.of("debut", aujourdHui.plusDays(9).atTime(10, 0).toString()), 409);
@@ -1556,6 +1560,143 @@ class SamakeApplicationTests {
         dossier = json.readTree(envoyer(admin, "/api/reeducation/programmes", forfait, 201));
         org.junit.jupiter.api.Assertions.assertEquals(50000, dossier.get("facturation").get("du").asLong());
         org.junit.jupiter.api.Assertions.assertEquals(50000, dossier.get("facturation").get("encaissable").asLong());
+    }
+
+    @Test
+    void kinesitherapiePrescriptionBilanCifObjectifsEtSortie() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Patient patient = new Patient();
+        patient.setNom("Diarra");
+        patient.setPrenom("Fatoumata");
+        patient = patients.save(patient);
+
+        // 1. Le médecin prescrit : diagnostic CIM-10 vérifié, indication obligatoire.
+        envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId(), "indication", "AVC"
+                , "diagnosticCode", "ZZZ"), 400);
+        envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId()), 400);
+        var prescription = json.readTree(envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId(),
+                "specialite", "NEUROLOGIQUE", "diagnosticCode", "i63.9", "indication", "Hémiplégie droite après AVC ischémique",
+                "cote", "DROIT", "seances", 20, "seancesParSemaine", 3, "techniques", java.util.List.of("REEDUCATION_MARCHE", "EQUILIBRE"),
+                "precautions", "TA à contrôler avant chaque séance", "priorite", "PRIORITAIRE"), 201));
+        long prescriptionId = prescription.get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals("I63.9", prescription.get("diagnosticCode").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("EN_ATTENTE", prescription.get("statut").asText());
+        mvc.perform(get("/api/reeducation/prescriptions").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.enAttente[0].id").value((int) prescriptionId))
+                .andExpect(jsonPath("$.enAttente[0].priorite").value("PRIORITAIRE"));
+
+        // 2. Le centre l'accueille : le programme s'ouvre pré-rempli ; une seconde fois est refusé.
+        var dossier = json.readTree(envoyer(admin, "/api/reeducation/prescriptions/" + prescriptionId + "/accueillir",
+                Map.of("tarifSeance", 4000), 201));
+        long programme = dossier.get("id").asLong();
+        String base = "/api/reeducation/programmes/" + programme;
+        org.junit.jupiter.api.Assertions.assertEquals("I63.9", dossier.get("diagnosticCode").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(20, dossier.get("compteurs").get("prevues").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("prescriptionRecue").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals(prescriptionId, dossier.get("prescriptionId").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals("TA à contrôler avant chaque séance", dossier.get("precautions").asText());
+        envoyer(admin, "/api/reeducation/prescriptions/" + prescriptionId + "/accueillir", Map.of(), 409);
+        envoyer(admin, "/api/reeducation/prescriptions/" + prescriptionId + "/refuser", Map.of("motif", "x"), 409);
+
+        // 3. Référentiel : CIF (ensemble réadaptation de l'OMS) et échelles.
+        var references = json.readTree(mvc.perform(get("/api/reeducation/references").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        long readaptation = 0;
+        for (var c : references.get("cif")) if (c.get("readaptation").asBoolean()) readaptation++;
+        org.junit.jupiter.api.Assertions.assertEquals(30, readaptation);
+        org.junit.jupiter.api.Assertions.assertEquals(10, references.get("itemsBarthel").size());
+
+        // 4. Bilan initial : valeurs contrôlées, Barthel calculé, cotations CIF.
+        var barthelInitial = new java.util.HashMap<String, Object>(Map.of("BARTHEL.ALIMENTATION", 5, "BARTHEL.BAIN", 0, "BARTHEL.TOILETTE", 0,
+                "BARTHEL.HABILLAGE", 5, "BARTHEL.SELLES", 10, "BARTHEL.URINES", 10, "BARTHEL.WC", 5, "BARTHEL.TRANSFERTS", 5,
+                "BARTHEL.DEPLACEMENTS", 0, "BARTHEL.ESCALIERS", 0));
+        var mesures = new java.util.HashMap<String, Object>(barthelInitial);
+        mesures.putAll(Map.of("EVA", 6, "TUG", 32.5, "MRC.QUADRICEPS.D", 2, "RANKIN", 4));
+        var invalide = new java.util.HashMap<String, Object>(mesures);
+        invalide.put("BARTHEL.BAIN", 3);
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", invalide), 400);
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", Map.of("INCONNUE", 1)), 400);
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "cotations", java.util.List.of(Map.of("code", "d450", "qualificatif", 5))), 400);
+        var cotations = java.util.List.of(Map.of("code", "d450", "qualificatif", 3), Map.of("code", "b730", "qualificatif", 3),
+                Map.of("code", "e120", "qualificatif", 2, "facilitateur", true));
+        dossier = json.readTree(envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", mesures, "cotations", cotations,
+                "synthese", "Hémiparésie droite, marche impossible sans aide", "attentesPatient", "Retourner au marché seule"), 201));
+        var bilan = dossier.get("bilans").get(0);
+        long bilanInitial = bilan.get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals(40, bilan.get("barthel").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(40, bilan.get("autonomie").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(6, bilan.get("douleur").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(3, bilan.get("cotations").size());
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", Map.of("EVA", 5)), 409);
+        // Correction du bilan initial.
+        mesures.put("EVA", 7);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/reeducation/bilans/" + bilanInitial, Map.of("mesures", mesures,
+                "cotations", cotations, "synthese", "Hémiparésie droite"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(7, dossier.get("bilans").get(0).get("douleur").asInt());
+
+        // 5. Objectifs mesurables liés à la CIF, évalués sur l'échelle GAS.
+        envoyer(admin, base + "/objectifs", Map.of("libelle", "Marcher", "codeCif", "d450", "qualificatifInitial", 2,
+                "qualificatifCible", 3), 400);
+        dossier = json.readTree(envoyer(admin, base + "/objectifs", Map.of("libelle", "Marcher 50 m avec une canne sans aide humaine",
+                "codeCif", "d450", "qualificatifInitial", 3, "qualificatifCible", 1, "horizon", "MOYEN_TERME",
+                "echeance", aujourdHui.plusWeeks(6).toString()), 201));
+        dossier = json.readTree(envoyer(admin, base + "/objectifs", Map.of("libelle", "S'habiller seule le haut du corps",
+                "codeCif", "d540", "qualificatifInitial", 3, "qualificatifCible", 1), 201));
+        long objectif1 = dossier.get("objectifsSuivis").get(0).get("id").asLong();
+        long objectif2 = dossier.get("objectifsSuivis").get(1).get("id").asLong();
+
+        // 6. Sortie normale refusée sans bilan final ni objectifs évalués.
+        var sortie = Map.of("motif", "OBJECTIFS_ATTEINTS", "etat", "AMELIORE", "conclusion", "Marche avec canne, autonome pour la toilette",
+                "programmeDomicile", "Marche 20 minutes deux fois par jour", "recommandations", "Contrôle chez le neurologue à 3 mois");
+        org.junit.jupiter.api.Assertions.assertTrue(envoyer(admin, base + "/sortie", sortie, 409).contains("bilan final"));
+
+        var barthelFinal = new java.util.HashMap<String, Object>(barthelInitial);
+        barthelFinal.putAll(Map.of("BARTHEL.BAIN", 5, "BARTHEL.HABILLAGE", 10, "BARTHEL.TRANSFERTS", 15, "BARTHEL.DEPLACEMENTS", 10,
+                "BARTHEL.ESCALIERS", 5, "BARTHEL.TOILETTE", 5));
+        var mesuresFinales = new java.util.HashMap<String, Object>(barthelFinal);
+        mesuresFinales.putAll(Map.of("EVA", 2, "TUG", 14.0, "MRC.QUADRICEPS.D", 4, "RANKIN", 3));
+        dossier = json.readTree(envoyer(admin, base + "/bilans", Map.of("type", "FINAL", "mesures", mesuresFinales, "cotations",
+                java.util.List.of(Map.of("code", "d450", "qualificatif", 1), Map.of("code", "b730", "qualificatif", 2),
+                        Map.of("code", "e120", "qualificatif", 3, "facilitateur", true))), 201));
+        var evolution = dossier.get("evolution");
+        org.junit.jupiter.api.Assertions.assertEquals(40, evolution.get("barthelInitial").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(80, evolution.get("barthelActuel").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(7, evolution.get("douleurInitiale").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(2, evolution.get("douleurActuelle").asInt());
+        var tug = trouver(evolution.get("mesures"), "code", "TUG");
+        org.junit.jupiter.api.Assertions.assertEquals("PROGRES", tug.get("tendance").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(tug.get("aRisque").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals("PROGRES", trouver(evolution.get("cif"), "code", "d450").get("tendance").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("PROGRES", trouver(evolution.get("cif"), "code", "e120").get("tendance").asText());
+
+        org.junit.jupiter.api.Assertions.assertTrue(envoyer(admin, base + "/sortie", sortie, 409).contains("objectif"));
+        envoyer(admin, "/api/reeducation/objectifs/" + objectif1 + "/evaluer", Map.of("gas", 3), 400);
+        envoyer(admin, "/api/reeducation/objectifs/" + objectif1 + "/evaluer", Map.of("gas", 1, "qualificatifAtteint", 1), 200);
+        dossier = json.readTree(envoyer(admin, "/api/reeducation/objectifs/" + objectif2 + "/evaluer", Map.of("gas", -1), 200));
+        var objectifs = dossier.get("evolution").get("objectifs");
+        org.junit.jupiter.api.Assertions.assertEquals(1, objectifs.get("atteints").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, objectifs.get("partiels").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(50, objectifs.get("scoreT").asInt());
+
+        // 7. Sortie : programme terminé, compte rendu complet ; le pilotage compte le programme.
+        dossier = json.readTree(envoyer(admin, base + "/sortie", sortie, 200));
+        org.junit.jupiter.api.Assertions.assertEquals("TERMINE", dossier.get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Amélioré", dossier.get("sortie").get("etatLibelle").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Marche 20 minutes deux fois par jour", dossier.get("sortie").get("programmeDomicile").asText());
+        envoyer(admin, base + "/objectifs", Map.of("libelle", "Courir"), 409);
+        appeler(HttpMethod.PUT, admin, "/api/reeducation/bilans/" + bilanInitial, Map.of("mesures", Map.of("EVA", 1)), 409);
+        mvc.perform(get("/api/reeducation/pilotage").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.programmesClos").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.gainBarthelMoyen").isNumber())
+                .andExpect(jsonPath("$.tauxObjectifsAtteints").isNumber());
+
+        // Refus d'une prescription : motif obligatoire.
+        long autre = json.readTree(envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId(),
+                "indication", "Lombalgie", "diagnosticCode", "M54.5"), 201)).get("id").asLong();
+        envoyer(admin, "/api/reeducation/prescriptions/" + autre + "/refuser", Map.of(), 400);
+        org.junit.jupiter.api.Assertions.assertEquals("REFUSEE", json.readTree(envoyer(admin, "/api/reeducation/prescriptions/" + autre
+                + "/refuser", Map.of("motif", "Pas de place avant un mois"), 200)).get("statut").asText());
     }
 
     @Test

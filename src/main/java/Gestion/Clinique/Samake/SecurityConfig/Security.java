@@ -209,13 +209,17 @@ public class Security {
                 "/api/maternite/pf/{id}/annuler");
         allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",
                 "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/{id}",
-                "/api/reeducation/patients/{id}/programmes");
+                "/api/reeducation/patients/{id}/programmes", "/api/reeducation/prescriptions", "/api/reeducation/prescriptions/{id}",
+                "/api/reeducation/patients/{id}/prescriptions", "/api/reeducation/pilotage");
         allow(requests, REEDUCATION_CREATE, HttpMethod.POST, "/api/reeducation/programmes", "/api/reeducation/programmes/{id}/bilans",
                 "/api/reeducation/programmes/{id}/seances", "/api/reeducation/programmes/{id}/seances/serie",
                 "/api/reeducation/seances/{id}/realiser", "/api/reeducation/seances/{id}/absence", "/api/reeducation/seances/{id}/annuler",
-                "/api/reeducation/seances/{id}/deplacer");
+                "/api/reeducation/seances/{id}/deplacer", "/api/reeducation/prescriptions", "/api/reeducation/prescriptions/{id}/accueillir",
+                "/api/reeducation/prescriptions/{id}/annuler", "/api/reeducation/programmes/{id}/objectifs", "/api/reeducation/objectifs/{id}/evaluer");
+        allow(requests, REEDUCATION_CREATE, HttpMethod.PUT, "/api/reeducation/objectifs/{id}", "/api/reeducation/bilans/{id}");
         allow(requests, REEDUCATION_UPDATE, HttpMethod.PUT, "/api/reeducation/programmes/{id}");
-        allow(requests, REEDUCATION_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/statut");
+        allow(requests, REEDUCATION_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/statut", "/api/reeducation/programmes/{id}/sortie",
+                "/api/reeducation/prescriptions/{id}/refuser");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements/{reglement}/annuler");
         requests.anyRequest().denyAll();

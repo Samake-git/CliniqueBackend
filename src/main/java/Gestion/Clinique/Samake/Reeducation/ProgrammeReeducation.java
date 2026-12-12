@@ -34,6 +34,39 @@ public class ProgrammeReeducation extends StructureEntity {
 
     public enum Statut { EN_COURS, SUSPENDU, TERMINE, ABANDONNE }
 
+    public enum Cote {
+        DROIT("Droit"), GAUCHE("Gauche"), BILATERAL("Bilatéral"), SANS_OBJET("Sans objet");
+
+        public final String libelle;
+
+        Cote(String libelle) { this.libelle = libelle; }
+    }
+
+    /** Pourquoi la prise en charge s'arrête. */
+    public enum MotifSortie {
+        OBJECTIFS_ATTEINTS("Objectifs atteints", true), GUERISON("Guérison", true), PLATEAU("Plateau : plus de progrès attendu", true),
+        ORIENTATION("Orientation vers un autre professionnel", false), TRANSFERT("Transfert vers une autre structure", false),
+        ABANDON("Abandon par le patient", false), DECES("Décès", false), AUTRE("Autre", false);
+
+        public final String libelle;
+        /** Sortie « normale » : bilan final et évaluation des objectifs exigés. */
+        public final boolean bilanFinalExige;
+
+        MotifSortie(String libelle, boolean bilanFinalExige) {
+            this.libelle = libelle;
+            this.bilanFinalExige = bilanFinalExige;
+        }
+    }
+
+    /** État du patient à la sortie, comparé à l'entrée. */
+    public enum EtatSortie {
+        GUERI("Guéri"), AMELIORE("Amélioré"), STATIONNAIRE("Stationnaire"), AGGRAVE("Aggravé");
+
+        public final String libelle;
+
+        EtatSortie(String libelle) { this.libelle = libelle; }
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -49,6 +82,17 @@ public class ProgrammeReeducation extends StructureEntity {
     private String zone;
     @Column(length = 120)
     private String prescripteur;
+    @Column(name = "diagnostic_code", length = 10)
+    private String diagnosticCode;
+    @Column(name = "diagnostic_libelle", length = 255)
+    private String diagnosticLibelle;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private Cote cote;
+    @Column(length = 500)
+    private String precautions;
+    /** Prescription interne d'où vient le programme, si le médecin l'a faite dans Keneyaso. */
+    private Long prescriptionId;
     private Boolean prescriptionRecue;
     private LocalDate datePrescription;
     private Long therapeuteId;
@@ -73,6 +117,19 @@ public class ProgrammeReeducation extends StructureEntity {
     private String motifStatut;
     @Column(length = 1000)
     private String conclusion;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
+    private MotifSortie motifSortie;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private EtatSortie etatSortie;
+    @Column(length = 1000)
+    private String recommandations;
+    /** Exercices à poursuivre à la maison après la sortie (auto-rééducation). */
+    @Column(length = 1500)
+    private String programmeDomicile;
+    @Column(length = 300)
+    private String orientation;
     private Instant creeLe;
     private Long creePar;
     @Version
@@ -105,6 +162,29 @@ public class ProgrammeReeducation extends StructureEntity {
         this.facturation = facturation;
         this.montantForfait = facturation == Facturation.FORFAIT ? montantForfait : null;
         this.dateDebut = dateDebut;
+    }
+
+    void preciser(String diagnosticCode, String diagnosticLibelle, Cote cote, String precautions) {
+        this.diagnosticCode = diagnosticCode;
+        this.diagnosticLibelle = diagnosticLibelle;
+        this.cote = cote;
+        this.precautions = precautions;
+    }
+
+    void lier(Long prescriptionId) { this.prescriptionId = prescriptionId; }
+
+    /** Fin de la prise en charge : terminée (ou abandonnée si le patient a abandonné), avec l'état de sortie et les consignes. */
+    void sortir(MotifSortie motif, EtatSortie etat, String conclusion, String recommandations, String programmeDomicile, String orientation,
+                LocalDate jour) {
+        this.statut = motif == MotifSortie.ABANDON ? Statut.ABANDONNE : Statut.TERMINE;
+        this.motifSortie = motif;
+        this.etatSortie = etat;
+        this.motifStatut = motif.libelle;
+        this.conclusion = conclusion;
+        this.recommandations = recommandations;
+        this.programmeDomicile = programmeDomicile;
+        this.orientation = orientation;
+        this.dateFin = jour;
     }
 
     void changerStatut(Statut statut, String motif, String conclusion, LocalDate jour) {
