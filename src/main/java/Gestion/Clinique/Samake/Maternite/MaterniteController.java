@@ -19,8 +19,16 @@ import java.util.List;
 @RequestMapping("/api/maternite")
 public class MaterniteController {
     private final MaterniteService maternite;
+    private final BilanLaboratoireMaternite bilanLabo;
 
-    public MaterniteController(MaterniteService maternite) { this.maternite = maternite; }
+    public MaterniteController(MaterniteService maternite, BilanLaboratoireMaternite bilanLabo) {
+        this.maternite = maternite;
+        this.bilanLabo = bilanLabo;
+    }
+
+    /** Consultation de la visite du jour où rattacher un bilan de laboratoire prescrit depuis la grossesse. */
+    @PostMapping("/grossesses/{id}/laboratoire")
+    public BilanLaboratoireMaternite.Liaison laboratoire(@PathVariable Long id) { return bilanLabo.consultationDuJour(id); }
 
     @GetMapping("/tableau")
     public Tableau tableau() { return maternite.tableau(); }

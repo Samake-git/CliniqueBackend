@@ -31,7 +31,7 @@ public class Ticket extends StructureEntity  {
     private Patient patient;
 
     public PatientAccueil getPatientAccueil() {
-        return patient == null ? null : new PatientAccueil(patient.getId(), patient.getNom(), patient.getPrenom(), tel);
+        return PatientAccueil.de(patient, tel);
     }
 
     @ManyToOne
@@ -47,6 +47,12 @@ public class Ticket extends StructureEntity  {
     @JoinColumn(name = "prisencharge_user_id")
     private Utilisateur medecin; // Pris en charge par le médecin
 
+
+    /** Avancement de la visite pour la file d'accueil : triage saisi, consultation ouverte (non stockés). */
+    @Transient
+    private Boolean trie;
+    @Transient
+    private Boolean consulte;
 
     // Constructeur pour définir la date automatiquement à "now"
     public Ticket() {

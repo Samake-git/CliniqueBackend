@@ -74,6 +74,11 @@ public class Security {
         allow(requests, PATIENTS_UPDATE, HttpMethod.PUT, "/api/admin/modifier/Patient/{id}");
         requests.requestMatchers("/api/admin/**").hasRole("ADMIN");
 
+        // Fiche d'identification (« ? » à côté d'un nom) : utile à tout service qui reçoit le patient.
+        requests.requestMatchers(HttpMethod.GET, "/api/medecin/patients/{id}/identification")
+                .hasAnyAuthority("ROLE_ADMIN", PATIENTS_READ.code(), ACCUEIL_READ.code(), CONSULTATIONS_READ.code(), CAISSE_READ.code(),
+                        LABORATOIRE_READ.code(), PHARMACIE_READ.code(), HOSPITALISATION_READ.code(), SOINS_READ.code(),
+                        MATERNITE_READ.code(), TRIAGE_READ.code(), REEDUCATION_READ.code());
         requests.requestMatchers(HttpMethod.GET, "/api/receptionniste/ticket/patients")
                 .hasAnyAuthority("ROLE_ADMIN", ACCUEIL_CREATE.code(), ACCUEIL_UPDATE.code());
         allowCrud(requests, ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
@@ -102,6 +107,29 @@ public class Security {
         allow(requests, DOSSIER_UPDATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies/{id}/retirer",
                 "/api/dossiers/{patientId}/antecedents/{id}/retirer", "/api/dossiers/{patientId}/diagnostics/{id}/confirmer",
                 "/api/dossiers/{patientId}/diagnostics/{id}/annuler");
+        // Dépenses de la structure : saisie, validation par la direction, paiement tracé, budgets.
+        // Avant la règle PUT /api/depenses/{id}, qui l'engloberait.
+        requests.requestMatchers(HttpMethod.PUT, "/api/depenses/parametres").hasRole("ADMIN");
+        allow(requests, DEPENSES_READ, HttpMethod.GET, "/api/depenses", "/api/depenses/tableau", "/api/depenses/a-valider",
+                "/api/depenses/a-payer", "/api/depenses/services", "/api/depenses/{id}", "/api/depenses/{id}/justificatif",
+                "/api/depenses/categories", "/api/depenses/fournisseurs", "/api/depenses/recurrentes", "/api/depenses/parametres");
+        allow(requests, DEPENSES_CREATE, HttpMethod.POST, "/api/depenses", "/api/depenses/{id}/justificatif", "/api/depenses/fournisseurs",
+                "/api/depenses/recurrentes/{id}/enregistrer");
+        allow(requests, DEPENSES_CREATE, HttpMethod.PUT, "/api/depenses/{id}", "/api/depenses/fournisseurs/{id}");
+        allow(requests, DEPENSES_VALIDER, HttpMethod.POST, "/api/depenses/{id}/valider", "/api/depenses/{id}/rejeter",
+                "/api/depenses/{id}/annuler", "/api/depenses/categories", "/api/depenses/recurrentes");
+        allow(requests, DEPENSES_VALIDER, HttpMethod.PUT, "/api/depenses/categories/{id}", "/api/depenses/recurrentes/{id}");
+        allow(requests, DEPENSES_PAYER, HttpMethod.POST, "/api/depenses/{id}/payer");
+        // Caisse centrale : file unique des impayés de tous les services, reçu unique, journal. Seule la caisse encaisse.
+        allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/file", "/api/caisse/patients/{id}", "/api/caisse/recus",
+                "/api/caisse/recus/{id}", "/api/caisse/tarifs");
+        allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/patients/{id}/encaissements");
+        allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/recus/{id}/annuler");
+        requests.requestMatchers(HttpMethod.PUT, "/api/caisse/tarifs").hasRole("ADMIN");
+        // Les services voient si le patient a payé, sans pouvoir encaisser.
+        requests.requestMatchers(HttpMethod.GET, "/api/caisse/patients/{id}/situation")
+                .hasAnyAuthority("ROLE_ADMIN", CAISSE_READ.code(), CONSULTATIONS_READ.code(), LABORATOIRE_READ.code(), PHARMACIE_READ.code(),
+                        HOSPITALISATION_READ.code(), SOINS_READ.code(), MATERNITE_READ.code(), REEDUCATION_READ.code(), ACCUEIL_READ.code());
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/tickets", "/api/caisse/tickets/{id}");
         allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture",
                 "/api/caisse/tickets/{id}/facture/lignes", "/api/caisse/tickets/{id}/facture/lignes/{position}/retirer");
@@ -109,14 +137,15 @@ public class Security {
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements/{idPaiement}/annuler");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/demandes", "/api/laboratoire/demandes/{id}",
                 "/api/laboratoire/demandes/{id}/rapports/{revision}", "/api/laboratoire/demandes/{id}/contexte",
-                "/api/laboratoire/comptes-rendus/{consultationId}", "/api/laboratoire/catalogue");
+                "/api/laboratoire/comptes-rendus/{consultationId}", "/api/laboratoire/catalogue", "/api/laboratoire/comptes-rendus");
+        allow(requests, LABORATOIRE_READ, HttpMethod.POST, "/api/laboratoire/comptes-rendus/impressions");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/catalogue/importer");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/catalogue");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes", "/api/laboratoire/demandes/lot");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/dictionnaire");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/categories/usuelles");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions",
-                "/api/laboratoire/etiquettes", "/api/laboratoire/delais");
+                "/api/laboratoire/etiquettes", "/api/laboratoire/delais", "/api/laboratoire/echantillons/{code}");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions/{code}");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/bilans/{id}", "/api/laboratoire/types/{id}/delais");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.DELETE, "/api/laboratoire/bilans/{id}");
@@ -193,6 +222,7 @@ public class Security {
                 "/api/maternite/grossesses/{id}/surveillances", "/api/maternite/patients/{id}/pf",
                 "/api/maternite/grossesses/{id}/partographe");
         allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme", "/api/maternite/grossesses/{id}/admission");
+        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/laboratoire");
         allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}", "/api/maternite/consultations/{id}",
                 "/api/maternite/examens/{id}", "/api/maternite/accouchements/{id}", "/api/maternite/nouveau-nes/{id}",
                 "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}", "/api/maternite/partographe/{id}");
@@ -201,14 +231,18 @@ public class Security {
         allow(requests, MATERNITE_UPDATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/interruption", "/api/maternite/consultations/{id}/annuler",
                 "/api/maternite/pf/{id}/annuler");
         allow(requests, REEDUCATION_READ, HttpMethod.GET, "/api/reeducation/tableau", "/api/reeducation/references", "/api/reeducation/therapeutes",
-                "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/{id}",
-                "/api/reeducation/patients/{id}/programmes");
+                "/api/reeducation/planning", "/api/reeducation/programmes", "/api/reeducation/programmes/a-regler", "/api/reeducation/programmes/{id}",
+                "/api/reeducation/patients/{id}/programmes", "/api/reeducation/prescriptions", "/api/reeducation/prescriptions/{id}",
+                "/api/reeducation/patients/{id}/prescriptions", "/api/reeducation/pilotage");
         allow(requests, REEDUCATION_CREATE, HttpMethod.POST, "/api/reeducation/programmes", "/api/reeducation/programmes/{id}/bilans",
                 "/api/reeducation/programmes/{id}/seances", "/api/reeducation/programmes/{id}/seances/serie",
                 "/api/reeducation/seances/{id}/realiser", "/api/reeducation/seances/{id}/absence", "/api/reeducation/seances/{id}/annuler",
-                "/api/reeducation/seances/{id}/deplacer");
+                "/api/reeducation/seances/{id}/deplacer", "/api/reeducation/prescriptions", "/api/reeducation/prescriptions/{id}/accueillir",
+                "/api/reeducation/prescriptions/{id}/annuler", "/api/reeducation/programmes/{id}/objectifs", "/api/reeducation/objectifs/{id}/evaluer");
+        allow(requests, REEDUCATION_CREATE, HttpMethod.PUT, "/api/reeducation/objectifs/{id}", "/api/reeducation/bilans/{id}");
         allow(requests, REEDUCATION_UPDATE, HttpMethod.PUT, "/api/reeducation/programmes/{id}");
-        allow(requests, REEDUCATION_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/statut");
+        allow(requests, REEDUCATION_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/statut", "/api/reeducation/programmes/{id}/sortie",
+                "/api/reeducation/prescriptions/{id}/refuser");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements/{reglement}/annuler");
         requests.anyRequest().denyAll();

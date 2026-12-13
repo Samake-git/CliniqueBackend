@@ -41,7 +41,7 @@ public final class Posologie {
         ligne.setDuree(duree(ligne.getDuree()));
         ligne.setInstructions(consigne(ligne.getInstructions()));
         if (ligne.getQuantite() == null || ligne.getQuantite().isBlank()) {
-            String calcul = quantite(ligne.getDosage(), ligne.getFrequence(), ligne.getDuree(), presentation);
+            String calcul = quantite(ligne.getDosage(), ligne.getFrequence(), ligne.getDuree(), presentation, ligne.getForme());
             if (!calcul.isEmpty()) ligne.setQuantite(calcul);
         }
     }
@@ -117,25 +117,74 @@ public final class Posologie {
 
     /** « 1 gélule », « 3 fois par jour », « 7 jours », « Boîte de 12 » → « 21 gélules, soit 2 boîtes de 12 ». */
     public static String quantite(String dose, String frequence, String duree, String presentation) {
-        if (vide(dose)) return "";
-        Matcher m = NOMBRE.matcher(dose.trim());
-        if (!m.matches()) return "";
-        double parPrise = valeur(m.group(1).replace('.', ','));
-        String unite = singulier(m.group(2).trim());
-        if (unite.isEmpty()) return "";
+        return quantite(dose, frequence, duree, presentation, null);
+    }
+
+    /**
+     * Ce que le patient achète, toujours en conditionnements : boîtes, plaquettes, flacons, tubes. Le conditionnement
+     * vendu (stock de la pharmacie) est utilisé quand il est connu ; sinon un conditionnement courant (plaquette de 10,
+     * flacon de 100 ml, tube…). Sans durée ni fréquence calculable (« si besoin »), un seul conditionnement.
+     */
+    public static String quantite(String dose, String frequence, String duree, String presentation, String forme) {
+        String unite = null;
+        double parPrise = 0;
+        if (!vide(dose)) {
+            Matcher m = NOMBRE.matcher(dose.trim());
+            if (m.matches()) {
+                parPrise = valeur(m.group(1).replace('.', ','));
+                unite = uniteDose(m.group(2).trim());
+            }
+        }
+        if (unite == null) unite = uniteDeFormeOuNull(forme);
+        if (unite == null) return "";
+        if (unite.startsWith("cuillère")) {
+            parPrise *= unite.equals("cuillère à soupe") ? 15 : 5;
+            unite = "ml";
+        }
         Double prises = prisesParJour(frequence);
         Integer jours = jours(duree);
-        double total;
-        if (prises != null && prises == 0) total = parPrise;
-        else if (prises == null || jours == null) return "";
-        else total = parPrise * prises * jours;
+        Double total = null;
+        if (parPrise > 0 && prises != null && prises == 0) total = parPrise;
+        else if (parPrise > 0 && prises != null && jours != null) total = parPrise * prises * jours;
+        switch (unite) {
+            case "goutte" -> { return compter(total == null ? 1 : Math.ceil(total / 200), "flacon"); }
+            case "bouffée" -> { return compter(total == null ? 1 : Math.ceil(total / 200), "flacon"); }
+            case "application" -> { return compter(jours == null ? 1 : Math.ceil(jours / 14.0), "tube"); }
+            default -> { }
+        }
+        if (total == null) {
+            String un = conditionnement(1, unite, presentation, forme);
+            return un.isEmpty() ? "" : un;
+        }
         long arrondi = (long) Math.ceil(total);
         String quantite = arrondi + " " + pluriel(unite, arrondi);
-        String conditionnement = conditionnement(arrondi, unite, presentation);
+        String conditionnement = conditionnement(arrondi, unite, presentation, forme);
         return conditionnement.isEmpty() ? quantite : quantite + ", soit " + conditionnement;
     }
 
+    /** Conditionnement courant quand la pharmacie n'a pas indiqué le sien. */
+    static String presentationParDefaut(String unite, String forme) {
+        String f = OrdonnanceService.normaliser(forme);
+        return switch (unite) {
+            case "comprimé", "gélule", "capsule" -> "Plaquette de 10";
+            case "sachet", "suppositoire" -> "Boîte de 10";
+            case "ovule" -> "Boîte de 6";
+            case "ml" -> f.contains("perfusion") ? "" : "Flacon de 100 ml";
+            default -> "";
+        };
+    }
+
+    private static String compter(double nombre, String contenant) {
+        long n = Math.max(1, (long) nombre);
+        return n + " " + contenant + (n > 1 ? "s" : "");
+    }
+
     /** « Boîte de 20 » / « Flacon de 100 ml » : nombre de boîtes ou flacons à acheter. */
+    static String conditionnement(long total, String unite, String presentation, String forme) {
+        String vendu = conditionnement(total, unite, presentation);
+        return vendu.isEmpty() ? conditionnement(total, unite, presentationParDefaut(unite, forme)) : vendu;
+    }
+
     static String conditionnement(long total, String unite, String presentation) {
         if (vide(presentation)) return "";
         Matcher p = Pattern.compile("(?i)^\\s*([\\p{L}]+)\\D*?(\\d+)\\s*(ml)?").matcher(presentation.trim());
@@ -167,6 +216,21 @@ public final class Posologie {
         if (!m.find()) return null;
         int n = Integer.parseInt(m.group(1));
         return switch (m.group(2)) { case "semaine" -> n * 7; case "mois" -> n * 30; default -> n; };
+    }
+
+    /** Unité d'une dose écrite en toutes lettres (« 2 comprimés », « 1 cuillère-mesure », « 2 bouffées »). */
+    private static String uniteDose(String texte) {
+        String u = texte.toLowerCase(Locale.FRENCH);
+        for (String connue : java.util.List.of("comprimé", "gélule", "sachet", "capsule", "suppositoire", "ampoule", "ovule", "ml",
+                "cuillère-mesure", "cuillère à café", "cuillère à soupe", "cuillère", "goutte", "bouffée", "application")) {
+            if (u.startsWith(connue)) return connue.equals("cuillère") ? "cuillère-mesure" : connue;
+        }
+        return null;
+    }
+
+    /** Unité tirée de la seule forme (dose non chiffrée : « selon le poids »…) ; null si la forme est inconnue. */
+    private static String uniteDeFormeOuNull(String forme) {
+        return vide(forme) ? null : uniteDeForme(forme);
     }
 
     private static String singulier(String unite) {

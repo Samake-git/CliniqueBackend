@@ -75,6 +75,8 @@ public class FacturationService {
                 throw erreur(HttpStatus.BAD_REQUEST, "Le tarif du motif doit être un montant entier en FCFA.");
             }
             Facture facture = new Facture(ticket, ticket.getMotifConsultation().getNom(), montant);
+            // Les analyses déjà prescrites pour la visite s'ajoutent d'elles-mêmes : rien à ressaisir à la caisse.
+            for (Analyse analyse : analysesDeLaVisite(ticketId)) facture.getLignes().add(ligneAnalyse(analyse));
             return vue(factures.save(facture));
         });
     }
@@ -96,15 +98,55 @@ public class FacturationService {
     public List<Ligne> analysesFacturables(Long ticketId) {
         Ticket ticket = tickets.findById(ticketId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Ticket introuvable."));
         verifierPatient(ticket);
-        return analyses.findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(ticketId, Analyse.Etape.VALIDEE)
-                .stream().map(this::ligneAnalyse).toList();
+        java.util.Set<Integer> facturees = factures.findByTicket_Id(ticketId).map(Facture::getLignes).orElse(List.of()).stream()
+                .map(Ligne::analyseId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        return analysesDeLaVisite(ticketId).stream().filter(a -> !facturees.contains(a.getId())).map(this::ligneAnalyse).toList();
+    }
+
+    /**
+     * Analyses de la visite à facturer : toutes celles qui ne sont pas annulées, dès leur prescription. Le laboratoire
+     * ne prélève (hors urgence) qu'une analyse réglée : la caisse doit donc pouvoir l'encaisser avant le prélèvement.
+     */
+    private List<Analyse> analysesDeLaVisite(Long ticketId) {
+        return analyses.findByConsultation_Ticket_IdAndEtapeInOrderByIdAsc(ticketId, List.of(Analyse.Etape.DEMANDEE,
+                Analyse.Etape.PRELEVEE, Analyse.Etape.A_VALIDER, Analyse.Etape.VALIDEE));
+    }
+
+    /**
+     * Une analyse annulée sort de la facture tant que rien n'a été encaissé ; après un encaissement la ligne reste
+     * (le remboursement se décide à la caisse) et la facture n'est pas modifiée en silence.
+     */
+    @Transactional
+    public void retirerAnalyseAnnulee(Long ticketId, int analyseId) {
+        factures.findByTicket_Id(ticketId).ifPresent(facture -> {
+            if (!reglements.findByFacture_IdOrderByIdAsc(facture.getId()).isEmpty()) return;
+            if (facture.getLignes().removeIf(ligne -> Integer.valueOf(analyseId).equals(ligne.analyseId()))) {
+                synchroniserTicket(ticketId, facture);
+            }
+        });
+    }
+
+    /**
+     * Analyse prescrite alors que la facture de la visite existe déjà : elle y entre d'office, même après le paiement
+     * de la consultation. Une facture déjà portée sur un bordereau de tiers payant n'est pas touchée (la caisse
+     * l'ajoute alors à la main).
+     */
+    @Transactional
+    public void facturerAnalysePrescrite(Long ticketId, int analyseId) {
+        if (factures.findByTicket_Id(ticketId).isEmpty()) return;
+        try {
+            tiersPayant.verifierModifiable(Source.FACTURE, ticketId);
+        } catch (ResponseStatusException figee) {
+            return;
+        }
+        ajouterAnalyse(ticketId, analyseId);
     }
 
     @Transactional
     public VueFacture ajouterAnalyse(Long ticketId, int analyseId) {
         Facture facture = facturePourModification(ticketId);
-        // Contrairement aux autres actes, une analyse validée s'ajoute même après un premier encaissement : le patient
-        // règle souvent la consultation d'abord, et son résultat ne lui est remis qu'une fois l'analyse payée.
+        // Contrairement aux autres actes, une analyse prescrite s'ajoute même après un premier encaissement : le patient
+        // règle souvent la consultation d'abord, puis revient payer ses analyses avant le prélèvement.
         // Seule une facture déjà portée sur un bordereau de tiers payant reste figée.
         tiersPayant.verifierModifiable(Source.FACTURE, facture.getTicket().getId());
         if (facture.getLignes().stream().anyMatch(ligne -> Integer.valueOf(analyseId).equals(ligne.analyseId()))) {
@@ -112,9 +154,9 @@ public class FacturationService {
         }
         if (facture.getLignes().size() >= 100) throw erreur(HttpStatus.BAD_REQUEST, "Cette facture contient déjà 100 lignes.");
         Analyse analyse = analyses.findForUpdateById(analyseId)
-                .filter(a -> a.getEtape() == Analyse.Etape.VALIDEE)
+                .filter(a -> a.getEtape() != null && a.getEtape() != Analyse.Etape.ANNULEE)
                 .filter(a -> ticketId.equals(a.getConsultation().getTicket().getId()))
-                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Analyse validée introuvable sur cette visite."));
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Analyse introuvable sur cette visite."));
         facture.getLignes().add(ligneAnalyse(analyse));
         synchroniserTicket(ticketId, facture);
         return vue(facture);
@@ -175,6 +217,33 @@ public class FacturationService {
         if (reglement.getAnnuleLe() == null) reglement.annuler(caissier, demande.motif().strip());
         synchroniserTicket(ticketId, facture);
         return vue(facture);
+    }
+
+    /**
+     * Ce que le patient doit pour une visite, facture ouverte ou non : sans facture, le tarif du motif et les analyses
+     * prescrites (ce que la caisse facturera d'office à l'ouverture).
+     */
+    public DuVisite du(Ticket ticket) {
+        var facture = factures.findByTicket_Id(ticket.getId());
+        if (facture.isPresent()) {
+            VueFacture vue = vue(facture.get());
+            return new DuVisite(vue.id(), vue.lignes(), vue.total(), vue.partAssureur(), vue.encaisse(), vue.reste());
+        }
+        List<Ligne> lignes = new java.util.ArrayList<>();
+        if (ticket.getMotifConsultation() != null) {
+            lignes.add(new Ligne(ticket.getMotifConsultation().getNom(), 1, Math.round((double) ticket.getMotifConsultation().getPrix()), null));
+        }
+        for (Analyse analyse : analysesDeLaVisite(ticket.getId())) lignes.add(ligneAnalyse(analyse));
+        long total = lignes.stream().mapToLong(Ligne::montant).sum();
+        long part = tiersPayant.part(Source.FACTURE, ticket.getId(), total);
+        return new DuVisite(null, lignes, total, part, 0, total - part);
+    }
+
+    /** Encaissement depuis la caisse centrale : la facture de la visite s'ouvre d'elle-même si besoin. */
+    @Transactional
+    public VueFacture encaisserVisite(Long ticketId, Encaissement demande, Long caissier) {
+        if (factures.findByTicket_Id(ticketId).isEmpty()) ouvrir(ticketId);
+        return encaisser(ticketId, demande, caissier);
     }
 
     /** Le ticket est « payé » tant que sa facture est soldée : listes, tableau de bord et caisse restent d'accord. */
@@ -274,6 +343,7 @@ public class FacturationService {
         }
     }
 
+    public record DuVisite(Long factureId, List<Ligne> lignes, long total, long partAssureur, long encaisse, long reste) {}
     public record DemandeLigne(String libelle, BigDecimal quantite, BigDecimal prixUnitaire, Integer analyseId) {}
     public record Encaissement(BigDecimal montant, Mode mode, UUID reference, String referenceExterne) {}
     public record Annulation(String motif) {}

@@ -22,8 +22,81 @@ import java.util.List;
 @RequestMapping("/api/reeducation")
 public class ReeducationController {
     private final ReeducationService reeducation;
+    private final ParcoursReeducationService parcours;
 
-    public ReeducationController(ReeducationService reeducation) { this.reeducation = reeducation; }
+    public ReeducationController(ReeducationService reeducation, ParcoursReeducationService parcours) {
+        this.reeducation = reeducation;
+        this.parcours = parcours;
+    }
+
+    // ---- Prescriptions du médecin, file d'accueil du centre
+
+    @GetMapping("/prescriptions")
+    public ParcoursReeducationService.FilePrescriptions prescriptions() { return parcours.file(); }
+
+    @GetMapping("/prescriptions/{id}")
+    public ParcoursReeducationService.VuePrescription prescription(@PathVariable Long id) { return parcours.prescription(id); }
+
+    @GetMapping("/patients/{id}/prescriptions")
+    public List<ParcoursReeducationService.VuePrescription> prescriptionsDuPatient(@PathVariable Long id) { return parcours.duPatient(id); }
+
+    @PostMapping("/prescriptions")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ParcoursReeducationService.VuePrescription prescrire(@RequestBody ParcoursReeducationService.FichePrescription fiche,
+                                                                @AuthenticationPrincipal Utilisateur auteur) {
+        return parcours.prescrire(fiche, auteur);
+    }
+
+    @PostMapping("/prescriptions/{id}/accueillir")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Dossier accueillir(@PathVariable Long id, @RequestBody(required = false) FicheProgramme fiche, @AuthenticationPrincipal Utilisateur auteur) {
+        return parcours.accueillir(id, fiche, auteur);
+    }
+
+    @PostMapping("/prescriptions/{id}/refuser")
+    public ParcoursReeducationService.VuePrescription refuser(@PathVariable Long id, @RequestBody(required = false) Motif demande,
+                                                              @AuthenticationPrincipal Utilisateur auteur) {
+        return parcours.refuser(id, demande, false, auteur);
+    }
+
+    @PostMapping("/prescriptions/{id}/annuler")
+    public ParcoursReeducationService.VuePrescription annulerPrescription(@PathVariable Long id, @RequestBody(required = false) Motif demande,
+                                                                          @AuthenticationPrincipal Utilisateur auteur) {
+        return parcours.refuser(id, demande, true, auteur);
+    }
+
+    // ---- Objectifs, bilans, sortie, pilotage
+
+    @PostMapping("/programmes/{id}/objectifs")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Dossier objectif(@PathVariable Long id, @RequestBody ParcoursReeducationService.FicheObjectif fiche,
+                            @AuthenticationPrincipal Utilisateur auteur) {
+        return parcours.ajouterObjectif(id, fiche, auteur);
+    }
+
+    @PutMapping("/objectifs/{id}")
+    public Dossier modifierObjectif(@PathVariable Long id, @RequestBody ParcoursReeducationService.FicheObjectif fiche) {
+        return parcours.modifierObjectif(id, fiche);
+    }
+
+    @PostMapping("/objectifs/{id}/evaluer")
+    public Dossier evaluerObjectif(@PathVariable Long id, @RequestBody ParcoursReeducationService.FicheEvaluation fiche) {
+        return parcours.evaluerObjectif(id, fiche);
+    }
+
+    @PutMapping("/bilans/{id}")
+    public Dossier modifierBilan(@PathVariable Long id, @RequestBody FicheBilan fiche) { return reeducation.modifierBilan(id, fiche); }
+
+    @PostMapping("/programmes/{id}/sortie")
+    public Dossier sortie(@PathVariable Long id, @RequestBody ParcoursReeducationService.FicheSortie fiche, @AuthenticationPrincipal Utilisateur auteur) {
+        return parcours.sortir(id, fiche, auteur);
+    }
+
+    @GetMapping("/pilotage")
+    public ParcoursReeducationService.Pilotage pilotage(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate du,
+                                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate au) {
+        return parcours.pilotage(du, au);
+    }
 
     @GetMapping("/tableau")
     public Tableau tableau() { return reeducation.tableau(); }
@@ -45,6 +118,9 @@ public class ReeducationController {
                                       @RequestParam(required = false) String q, @RequestParam(defaultValue = "0") int page) {
         return reeducation.rechercher(statut, q, page);
     }
+
+    @GetMapping("/programmes/a-regler")
+    public List<Resume> aRegler() { return reeducation.aRegler(); }
 
     @GetMapping("/programmes/{id}")
     public Dossier dossier(@PathVariable Long id) { return reeducation.dossier(id); }

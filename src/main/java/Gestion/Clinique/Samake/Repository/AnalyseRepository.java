@@ -40,10 +40,28 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     Slice<Analyse> findByEtapeOrderByIdDesc(Analyse.Etape etape, Pageable page);
     Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
     List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
+
+    List<Analyse> findByConsultation_Ticket_IdAndEtapeInOrderByIdAsc(Long ticketId, java.util.Collection<Analyse.Etape> etapes);
     List<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(Integer consultationId);
     List<Analyse> findByIdIn(java.util.Collection<Integer> ids);
     List<Analyse> findByEtapeIn(java.util.Collection<Analyse.Etape> etapes);
+
+    /** Paillasse « à réceptionner » : tubes prélevés, pas encore acceptés au laboratoire. */
+    @Query("select a from Analyse a where a.etape = Gestion.Clinique.Samake.Model.Analyse.Etape.PRELEVEE"
+            + " and a.codeEchantillon is not null and a.recuLe is null order by a.priorite desc, a.id asc")
+    Slice<Analyse> aReceptionner(Pageable pagination);
+
+    /** Paillasse « à saisir » : échantillons reçus (ou prélevés sans tube identifié), résultats attendus. */
+    @Query("select a from Analyse a where a.etape = Gestion.Clinique.Samake.Model.Analyse.Etape.PRELEVEE"
+            + " and (a.recuLe is not null or a.codeEchantillon is null) order by a.priorite desc, a.id asc")
+    Slice<Analyse> aSaisir(Pageable pagination);
+
+    /** Examens d'un même tube, retrouvés par le code-barres scanné. */
+    List<Analyse> findByCodeEchantillonIgnoreCaseOrderByIdAsc(String codeEchantillon);
     List<Analyse> findByEtapeAndTermineLeAfter(Analyse.Etape etape, java.time.Instant depuis);
+
+    /** Examens validés sur une période : base de la liste des comptes rendus à imprimer. */
+    List<Analyse> findByEtapeAndTermineLeBetweenOrderByTermineLeAsc(Analyse.Etape etape, java.time.Instant debut, java.time.Instant fin);
     Slice<Analyse> findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite priorite, java.util.Collection<Analyse.Etape> etapes, Pageable page);
 
     /**

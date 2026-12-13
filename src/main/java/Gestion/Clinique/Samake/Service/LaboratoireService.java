@@ -49,12 +49,17 @@ public class LaboratoireService {
     private final CatalogueLaboratoire catalogueReference;
     private final QualiteLaboratoire qualite;
     private final AideLaboratoire aide;
+    private final ResultatsLaboratoirePatient reglement;
+    private final FacturationService facturation;
 
     public LaboratoireService(AnalyseRepository analyses, ConsultationRepository consultations,
                              TypeAnalyseRepository types, ResultatExamenRepository resultats,
                              UtilisateurRepository utilisateurs, RapportLaboratoireRepository rapports,
                              SuiviCritiqueRepository suivis, GrossesseRepository grossesses,
-                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite, AideLaboratoire aide) {
+                             CatalogueLaboratoire catalogueReference, QualiteLaboratoire qualite, AideLaboratoire aide,
+                             ResultatsLaboratoirePatient reglement, FacturationService facturation) {
+        this.reglement = reglement;
+        this.facturation = facturation;
         this.qualite = qualite;
         this.aide = aide;
         this.grossesses = grossesses;
@@ -73,10 +78,19 @@ public class LaboratoireService {
     }
 
     public Slice<Vue> lister(Integer consultation, Etape etape, boolean urgentes, int page) {
+        return lister(consultation, etape, urgentes, null, page);
+    }
+
+    /** {@code file} : « reception » ou « saisie », les deux temps de l'étape PRELEVEE à la paillasse. */
+    public Slice<Vue> lister(Integer consultation, Etape etape, boolean urgentes, String file, int page) {
         if (page < 0 || page > 100_000) throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
         var pagination = PageRequest.of(page, 30);
         Slice<Analyse> demandes;
-        if (urgentes) {
+        if ("reception".equals(file)) {
+            demandes = analyses.aReceptionner(pagination);
+        } else if ("saisie".equals(file)) {
+            demandes = analyses.aSaisir(pagination);
+        } else if (urgentes) {
             demandes = analyses.findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite.URGENT,
                     List.of(Etape.DEMANDEE, Etape.PRELEVEE, Etape.A_VALIDER), pagination);
         } else if (consultation != null) {
@@ -86,11 +100,14 @@ public class LaboratoireService {
         } else {
             demandes = analyses.findByEtapeIsNotNullOrderByIdDesc(pagination);
         }
-        return demandes.map(Vue::new);
+        return demandes.map(this::vue);
     }
 
+    /** Vue avec l'état du règlement à la caisse, pour que le laborantin sache s'il peut prélever. */
+    private Vue vue(Analyse analyse) { return new Vue(analyse, reglement.regle(analyse)); }
+
     public Vue consulter(int id) {
-        return analyses.findById(id).filter(a -> a.getEtape() != null).map(Vue::new)
+        return analyses.findById(id).filter(a -> a.getEtape() != null).map(this::vue)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Demande introuvable."));
     }
 
@@ -133,7 +150,11 @@ public class LaboratoireService {
         analyse.setDelaiMinutes(delai(type, niveau));
         analyse.setBilan(texteFacultatif(bilan, 120));
         analyse.setRenseignements(texteFacultatif(renseignements, 300));
-        return new Vue(analyses.save(analyse));
+        Analyse enregistree = analyses.save(analyse);
+        // La facture de la visite est souvent déjà ouverte (consultation payée) : l'analyse s'y ajoute d'office,
+        // la caisse voit le reste à payer sans rien rechercher.
+        facturation.facturerAnalysePrescrite(consultation.getTicket().getId(), enregistree.getId());
+        return new Vue(enregistree);
     }
 
     /** Délai cible de l’examen ; sans réglage : 24 h en routine, 2 h en urgence. */
@@ -166,6 +187,14 @@ public class LaboratoireService {
     public Vue prelever(int id, String code, String nature, Long auteurId) {
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.DEMANDEE);
+        // Paiement avant prélèvement : on ne prélève pas une analyse non réglée, sauf urgence (la vie du patient
+        // passe avant la caisse) ; le prélèvement en urgence non réglé est tracé pour la régularisation.
+        boolean regle = reglement.regle(analyse);
+        if (!regle && analyse.getPriorite() != Analyse.Priorite.URGENT) {
+            throw erreur(HttpStatus.CONFLICT, analyse.getTypeAnalyse().getNom()
+                    + " n’est pas encore réglée : faites-la régler à la caisse avant le prélèvement (seules les urgences passent avant).");
+        }
+        if (!regle) historiser(analyse, "PRELEVEMENT_AVANT_PAIEMENT", auteurId, "Urgence : à régulariser à la caisse");
         analyse.setPreleveLe(Instant.now());
         analyse.setPrelevePar(auteurId);
         boolean suivi = code != null || nature != null;
@@ -592,6 +621,57 @@ public class LaboratoireService {
         return resultat;
     }
 
+    static final String IMPRESSION = "COMPTE_RENDU_IMPRIME";
+    private static final java.time.ZoneId BAMAKO = java.time.ZoneId.of("Africa/Bamako");
+
+    /**
+     * Comptes rendus validés un jour donné, une ligne par demande (consultation) : le biologiste coche et imprime en lot.
+     * « imprimeLe » n'est rempli que si l'impression est postérieure à la dernière validation (un rectificatif la remet à imprimer).
+     */
+    @Transactional(readOnly = true)
+    public List<CompteRenduAImprimer> comptesRendusDuJour(LocalDate jour) {
+        LocalDate date = jour == null ? LocalDate.now(BAMAKO) : jour;
+        Instant debut = date.atStartOfDay(BAMAKO).toInstant();
+        Instant fin = date.plusDays(1).atStartOfDay(BAMAKO).toInstant();
+        Map<Integer, Consultation> demandes = new LinkedHashMap<>();
+        for (Analyse analyse : analyses.findByEtapeAndTermineLeBetweenOrderByTermineLeAsc(Etape.VALIDEE, debut, fin)) {
+            if (analyse.getConsultation() != null) demandes.putIfAbsent(analyse.getConsultation().getId(), analyse.getConsultation());
+        }
+        List<CompteRenduAImprimer> lignes = new ArrayList<>();
+        for (Consultation consultation : demandes.values()) {
+            List<Analyse> examens = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(consultation.getId(), PageRequest.of(0, 60))
+                    .getContent().stream().filter(a -> a.getEtape() != Etape.ANNULEE).sorted(Comparator.comparingInt(Analyse::getId)).toList();
+            List<Analyse> validees = examens.stream().filter(a -> a.getEtape() == Etape.VALIDEE).toList();
+            Instant derniere = validees.stream().map(Analyse::getTermineLe).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+            Instant imprime = validees.stream().flatMap(a -> a.getJournal().stream())
+                    .filter(e -> IMPRESSION.equals(e.action())).map(EvenementLaboratoire::date).max(Comparator.naturalOrder()).orElse(null);
+            Patient patient = consultation.getPatient();
+            lignes.add(new CompteRenduAImprimer(consultation.getId(),
+                    consultation.getTicket() == null ? null : consultation.getTicket().getId(),
+                    ((patient.getPrenom() == null ? "" : patient.getPrenom()) + " " + (patient.getNom() == null ? "" : patient.getNom())).strip(),
+                    patient.getNumeroDossier(), validees.stream().map(a -> a.getTypeAnalyse().getNom()).toList(),
+                    examens.size() - validees.size(), derniere,
+                    imprime != null && derniere != null && !imprime.isBefore(derniere) ? imprime : null,
+                    validees.stream().allMatch(reglement::regle)));
+        }
+        lignes.sort(Comparator.comparing(CompteRenduAImprimer::derniereValidation, Comparator.nullsLast(Comparator.reverseOrder())));
+        return lignes;
+    }
+
+    /** Trace l'impression des comptes rendus (journal de chaque examen validé) : on sait ce qui a été remis et quand. */
+    @Transactional
+    public void tracerImpression(List<Integer> consultationIds, Long auteurId) {
+        if (consultationIds == null || consultationIds.isEmpty() || consultationIds.size() > 100) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Choisissez de 1 à 100 comptes rendus.");
+        }
+        for (Integer id : new java.util.LinkedHashSet<>(consultationIds)) {
+            if (id == null) continue;
+            for (Analyse analyse : analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(id, PageRequest.of(0, 60)).getContent()) {
+                if (analyse.getEtape() == Etape.VALIDEE) historiser(analyse, IMPRESSION, auteurId, "Compte rendu V" + analyse.getVersionRapport());
+            }
+        }
+    }
+
     public CompteRendu compteRendu(int consultationId) {
         Consultation consultation = consultations.findById(consultationId)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
@@ -729,6 +809,8 @@ public class LaboratoireService {
     public record EnCours(int analyseId, String examen, Etape etape) {}
     public record PatientCompteRendu(Long id, String nom, String numeroDossier, String sexe, Integer age, LocalDate dateNaissance,
                                      Boolean dateNaissanceEstimee, boolean enceinte) {}
+    public record CompteRenduAImprimer(int consultationId, Long ticketId, String patient, String numeroDossier, List<String> examens,
+                                       int enCours, Instant derniereValidation, Instant imprimeLe, boolean regle) {}
     public record CompteRendu(int consultationId, Long ticketId, PatientCompteRendu patient, String prescripteur, Date demandeLe,
                               List<Section> sections, List<EnCours> enCours, Instant derniereValidation, boolean complet) {}
 
@@ -838,6 +920,7 @@ public class LaboratoireService {
         analyse.setEtape(Etape.ANNULEE);
         analyse.setEtat("Annulée");
         terminer(analyse, auteurId);
+        facturation.retirerAnalyseAnnulee(analyse.getConsultation().getTicket().getId(), analyse.getId());
         return new Vue(analyse);
     }
 
@@ -893,8 +976,11 @@ public class LaboratoireService {
                       Integer versionRapport, List<EvenementLaboratoire> journal, Analyse.Priorite priorite,
                       Instant demandeLe, Integer delaiMinutes, Instant echeance, boolean enRetard, Boolean dansLesDelais,
                       String bilan, String renseignements, String echantillonAttendu, Long appareilId, String appareil,
-                      String categorie) {
-        public Vue(Analyse analyse) {
+                      String categorie, Boolean regle) {
+        public Vue(Analyse analyse) { this(analyse, null); }
+
+        /** regle : l’analyse est réglée à la caisse (null quand l’information n’a pas été calculée). */
+        public Vue(Analyse analyse, Boolean regle) {
             this(analyse.getId(), analyse.getConsultation().getId(), analyse.getConsultation().getTicket().getId(),
                     analyse.getPatient().getPrenom() + " " + analyse.getPatient().getNom(),
                     analyse.getTypeAnalyse().getNom(), analyse.getTypeAnalyse().getId(), analyse.getEtape(), analyse.getTarifVisite(),
@@ -907,7 +993,7 @@ public class LaboratoireService {
                             ? !analyse.getTermineLe().isAfter(analyse.getEcheance()) : null,
                     analyse.getBilan(), analyse.getRenseignements(), analyse.getTypeAnalyse().getEchantillon(),
                     analyse.getAppareilId(), analyse.getAppareilId() == null ? null : analyse.getAppareilUtilise(),
-                    analyse.getCategorieAnalyse() == null ? null : analyse.getCategorieAnalyse().getNom());
+                    analyse.getCategorieAnalyse() == null ? null : analyse.getCategorieAnalyse().getNom(), regle);
         }
     }
 }
