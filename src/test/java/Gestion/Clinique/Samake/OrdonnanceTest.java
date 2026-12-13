@@ -113,7 +113,7 @@ class OrdonnanceTest {
                 .andExpect(jsonPath("$[0].frequence").value("3 fois par jour"))
                 .andExpect(jsonPath("$[0].duree").value("7 jours"))
                 .andExpect(jsonPath("$[0].instructions").value("Après le repas"))
-                .andExpect(jsonPath("$[0].quantite").value("21 gélules"));
+                .andExpect(jsonPath("$[0].quantite").value("21 gélules, soit 3 plaquettes de 10"));
 
         // Cachet personnel du médecin, distinct de celui de la clinique.
         mvc.perform(get("/api/medecin/prescriptions/mon-cachet").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isNotFound());
@@ -184,8 +184,21 @@ class OrdonnanceTest {
                 Gestion.Clinique.Samake.Service.Posologie.quantite("1 gélule", "3 fois par jour", "7 jours", "Boîte de 12"));
         Assertions.assertEquals("113 ml, soit 2 flacons de 100 ml",
                 Gestion.Clinique.Samake.Service.Posologie.quantite("7,5 ml", "3 fois par jour", "5 jours", "Flacon de 100 ml"));
-        Assertions.assertEquals("2 comprimés",
+        Assertions.assertEquals("2 comprimés, soit 1 plaquette de 10",
                 Gestion.Clinique.Samake.Service.Posologie.quantite("2 comprimés", "Dose unique", "", null));
+        // Sans conditionnement connu : plaquettes de 10, flacons de 100 ml, tubes, flacons de gouttes.
+        Assertions.assertEquals("30 comprimés, soit 3 plaquettes de 10",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("1 comprimé", "3 fois par jour", "10 jours", null, "Comprimé"));
+        Assertions.assertEquals("150 ml, soit 2 flacons de 100 ml",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("2 cuillères-mesure", "3 fois par jour", "5 jours", null, "Sirop"));
+        Assertions.assertEquals("1 tube",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("1 application", "2 fois par jour", "7 jours", null, "Crème"));
+        Assertions.assertEquals("1 flacon",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("1 goutte", "4 fois par jour", "7 jours", null, "Collyre"));
+        Assertions.assertEquals("1 plaquette de 10",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("1 comprimé", "Si douleur ou fièvre", "", null, "Comprimé"));
+        Assertions.assertEquals("6 ampoules",
+                Gestion.Clinique.Samake.Service.Posologie.quantite("1 ampoule", "2 fois par jour", "3 jours", null, "Injectable"));
     }
 
     private JsonNode creerPatient(String jeton, String identifiant, Map<String, String> identite) throws Exception {

@@ -41,11 +41,25 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 && current.getPrincipal() instanceof Gestion.Clinique.Samake.Model.Utilisateur user
                 && user.getTenantId() != null && user.getTenantId() > 0) {
             StructureContext.set(user.getTenantId());
+            if (user.doitChangerMotDePasse() && !autoriseAvantChangement(request)) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType("application/problem+json;charset=UTF-8");
+                response.getWriter().write("{\"status\":403,\"code\":\"MOT_DE_PASSE_PROVISOIRE\",\"detail\":"
+                        + "\"Changez d’abord votre mot de passe provisoire.\"}");
+                return;
+            }
         }
             filterChain.doFilter(request, response);
         } finally {
             StructureContext.clear();
         }
+    }
+
+    /** Ce qu'un compte au mot de passe provisoire peut appeler : changer son mot de passe et lire l'établissement. */
+    private static boolean autoriseAvantChangement(HttpServletRequest request) {
+        String chemin = request.getRequestURI();
+        return chemin.equals("/api/patient/modifierMotDePasse") || chemin.startsWith("/api/patient/session")
+                || chemin.startsWith("/api/auth/") || chemin.startsWith("/api/structure/logo");
     }
 
     private void authenticate(String jwtToken, HttpServletRequest request) {

@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Reeducation;
 
+import Gestion.Clinique.Samake.Dossier.Cim10Repository;
 import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.Model.ReglementFacture.Mode;
 import Gestion.Clinique.Samake.Model.Utilisateur;
@@ -47,10 +48,14 @@ public class ReeducationService {
     private final PatientRepository patients;
     private final UtilisateurRepository utilisateurs;
     private final RoleRepository roles;
+    private final ObjectifReeducationRepository objectifs;
+    private final Cim10Repository cim10;
 
     public ReeducationService(ProgrammeReeducationRepository programmes, SeanceReeducationRepository seances, BilanReeducationRepository bilans,
                               ReglementReeducationRepository reglements, PatientRepository patients, UtilisateurRepository utilisateurs,
-                              RoleRepository roles) {
+                              RoleRepository roles, ObjectifReeducationRepository objectifs, Cim10Repository cim10) {
+        this.objectifs = objectifs;
+        this.cim10 = cim10;
         this.programmes = programmes;
         this.seances = seances;
         this.bilans = bilans;
@@ -65,7 +70,14 @@ public class ReeducationService {
     public References references() {
         return new References(
                 Arrays.stream(Specialite.values()).map(s -> new Libelle(s.name(), s.libelle)).toList(),
-                Arrays.stream(Technique.values()).map(t -> new Libelle(t.name(), t.libelle)).toList());
+                Arrays.stream(Technique.values()).map(t -> new Libelle(t.name(), t.libelle)).toList(),
+                Arrays.stream(ProgrammeReeducation.Cote.values()).map(c -> new Libelle(c.name(), c.libelle)).toList(),
+                ReferentielReeducation.CIF, ReferentielReeducation.QUALIFICATIFS,
+                Arrays.stream(ReferentielReeducation.Groupe.values()).map(g -> new Libelle(g.name(), g.libelle)).toList(),
+                ReferentielReeducation.MESURES, ReferentielReeducation.ITEMS_BARTHEL, ReferentielReeducation.GAS,
+                Arrays.stream(ProgrammeReeducation.MotifSortie.values()).map(m -> new MotifSortieVue(m.name(), m.libelle, m.bilanFinalExige)).toList(),
+                Arrays.stream(ProgrammeReeducation.EtatSortie.values()).map(e -> new Libelle(e.name(), e.libelle)).toList(),
+                Arrays.stream(ObjectifReeducation.Statut.values()).map(e -> new Libelle(e.name(), e.libelle)).toList());
     }
 
     /** Kinésithérapeutes, médecins et administrateurs de la structure qui peuvent recevoir des séances. */
@@ -144,6 +156,12 @@ public class ReeducationService {
                 resultat.getTotalPages(), resultat.getTotalElements());
     }
 
+    /** Pour la caisse : tous les patients qui doivent encore de l'argent, programme en cours ou terminé, plus gros montant d'abord. */
+    public List<Resume> aRegler() {
+        return resumes(programmes.parStatuts(List.of(Statut.values())), LocalDateTime.now(ZONE)).stream()
+                .filter(r -> r.reste() > 0).sorted(Comparator.comparingLong(Resume::reste).reversed()).toList();
+    }
+
     public List<Resume> duPatient(Long patientId) {
         return resumes(programmes.findByPatient_IdOrderByIdDesc(patientId), LocalDateTime.now(ZONE));
     }
@@ -198,6 +216,15 @@ public class ReeducationService {
             throw erreur(HttpStatus.BAD_REQUEST, "La date de prescription ne peut pas être dans le futur.");
         }
         Utilisateur therapeute = therapeute(fiche.therapeuteId());
+        String code = optionnel(fiche.diagnosticCode(), 10);
+        String libelleDiagnostic = null;
+        if (code != null) {
+            var diagnostic = cim10.findById(code.toUpperCase(Locale.ROOT))
+                    .orElseThrow(() -> erreur(HttpStatus.BAD_REQUEST, "Code CIM-10 inconnu : " + fiche.diagnosticCode() + "."));
+            code = diagnostic.getCode();
+            libelleDiagnostic = diagnostic.getLibelle();
+        }
+        programme.preciser(code, libelleDiagnostic, fiche.cote(), optionnel(fiche.precautions(), 500));
         programme.renseigner(specialite, indication, optionnel(fiche.zone(), 80), optionnel(fiche.prescripteur(), 120),
                 Boolean.TRUE.equals(fiche.prescriptionRecue()), fiche.datePrescription(), therapeute == null ? null : therapeute.getId(),
                 nom(therapeute), optionnel(fiche.objectifs(), 1000), prevues, parSemaine == null ? 3 : parSemaine,
@@ -211,6 +238,9 @@ public class ReeducationService {
         if (programme.clos()) throw erreur(HttpStatus.CONFLICT, "Ce programme est déjà clôturé.");
         Statut cible = demande.statut();
         if (cible == programme.getStatut()) return vue(programme);
+        if (cible == Statut.TERMINE) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Pour terminer la prise en charge, remplissez la fiche de sortie (motif, état du patient, consignes).");
+        }
         String motif = optionnel(demande.motif(), 300);
         if ((cible == Statut.SUSPENDU || cible == Statut.ABANDONNE) && motif == null) {
             throw erreur(HttpStatus.BAD_REQUEST, cible == Statut.SUSPENDU ? "Indiquez pourquoi le programme est suspendu."
@@ -370,21 +400,86 @@ public class ReeducationService {
         if (fiche == null || fiche.type() == null) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez le type de bilan (initial, intermédiaire ou final).");
         List<BilanReeducation> existants = bilans.findByProgramme_IdOrderByFaitLeAscIdAsc(id);
         if (fiche.type() == Type.INITIAL && existants.stream().anyMatch(b -> b.getType() == Type.INITIAL)) {
-            throw erreur(HttpStatus.CONFLICT, "Le bilan initial est déjà fait : choisissez un bilan intermédiaire.");
+            throw erreur(HttpStatus.CONFLICT, "Le bilan initial est déjà fait : choisissez un bilan intermédiaire, ou corrigez le bilan initial.");
+        }
+        if (fiche.type() == Type.FINAL && existants.stream().anyMatch(b -> b.getType() == Type.FINAL)) {
+            throw erreur(HttpStatus.CONFLICT, "Le bilan final est déjà fait : corrigez-le plutôt que d’en faire un second.");
+        }
+        BilanReeducation bilan = new BilanReeducation(programme, fiche.type(), auteur == null ? null : auteur.getId(), nom(auteur));
+        remplir(bilan, fiche, false);
+        bilans.saveAndFlush(bilan);
+        return vue(programme);
+    }
+
+    /** Corrige un bilan déjà enregistré (mesures, cotations, synthèse) tant que le programme n'est pas clôturé. */
+    @Transactional
+    public Dossier modifierBilan(Long bilanId, FicheBilan fiche) {
+        BilanReeducation bilan = bilans.findById(bilanId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Bilan introuvable."));
+        ProgrammeReeducation programme = verrouiller(bilan.getProgramme().getId());
+        if (programme.clos()) throw erreur(HttpStatus.CONFLICT, "Ce programme est clôturé : ses bilans ne peuvent plus être corrigés.");
+        if (fiche == null) throw erreur(HttpStatus.BAD_REQUEST, "Vérifiez les valeurs saisies.");
+        remplir(bilan, fiche, true);
+        bilans.flush();
+        return vue(programme);
+    }
+
+    /** Valide les mesures (référentiel commun) et les cotations CIF, puis remplit le bilan. */
+    private void remplir(BilanReeducation bilan, FicheBilan fiche, boolean modification) {
+        Map<String, Double> mesures = new LinkedHashMap<>();
+        if (fiche.mesures() != null) {
+            for (Map.Entry<String, BigDecimal> e : fiche.mesures().entrySet()) {
+                if (e.getValue() == null) continue;
+                ReferentielReeducation.Mesure mesure = ReferentielReeducation.mesure(e.getKey())
+                        .orElseThrow(() -> erreur(HttpStatus.BAD_REQUEST, "Mesure inconnue : " + e.getKey() + "."));
+                double valeur = e.getValue().doubleValue();
+                if (!mesure.valide(valeur)) {
+                    throw erreur(HttpStatus.BAD_REQUEST, mesure.libelle() + " : valeur hors limites (" + valeurLisible(mesure.min()) + " à "
+                            + valeurLisible(mesure.max()) + (mesure.unite().isBlank() ? "" : " " + mesure.unite()) + ").");
+                }
+                mesures.put(mesure.code(), valeur);
+            }
         }
         Integer douleur = entier(fiche.douleur(), 0, 10, "La douleur se note de 0 (aucune) à 10 (maximale).");
+        if (douleur != null && !mesures.containsKey("EVA")) mesures.put("EVA", douleur.doubleValue());
+        if (mesures.containsKey("EVA")) douleur = mesures.get("EVA").intValue();
+        Integer marche = entier(fiche.perimetreMarche(), 0, 100_000, "Le périmètre de marche se note en mètres.");
+        if (marche != null && !mesures.containsKey("PERIMETRE")) mesures.put("PERIMETRE", marche.doubleValue());
+        if (mesures.containsKey("PERIMETRE")) marche = mesures.get("PERIMETRE").intValue();
+        Integer autonomie = entier(fiche.autonomie(), 0, 100, "Le score d’autonomie va de 0 à 100.");
+        Integer barthel = ReferentielReeducation.barthel(mesures);
+        if (barthel != null) autonomie = barthel;
         Integer amplitude = entier(fiche.amplitude(), 0, 360, "L’amplitude se mesure en degrés, de 0 à 360.");
         Integer force = entier(fiche.force(), 0, 5, "La force se cote de 0 à 5 (échelle MRC).");
-        Integer autonomie = entier(fiche.autonomie(), 0, 100, "Le score d’autonomie va de 0 à 100.");
-        Integer marche = entier(fiche.perimetreMarche(), 0, 100_000, "Le périmètre de marche se note en mètres.");
+
+        List<BilanReeducation.CotationCif> cotations = new ArrayList<>();
+        Set<String> vus = new HashSet<>();
+        if (fiche.cotations() != null) {
+            for (FicheCotation c : fiche.cotations()) {
+                if (c == null || c.code() == null || c.qualificatif() == null) continue;
+                ReferentielReeducation.CategorieCif categorie = ReferentielReeducation.cif(c.code())
+                        .orElseThrow(() -> erreur(HttpStatus.BAD_REQUEST, "Catégorie CIF inconnue : " + c.code() + "."));
+                if (!vus.add(categorie.code())) throw erreur(HttpStatus.BAD_REQUEST, "La catégorie " + categorie.code() + " est cotée deux fois.");
+                int q = c.qualificatif();
+                if (!(q >= 0 && q <= 4) && q != 8 && q != 9) {
+                    throw erreur(HttpStatus.BAD_REQUEST, "Qualificatif CIF invalide pour " + categorie.code() + " : 0 à 4, 8 (non précisé) ou 9 (sans objet).");
+                }
+                Boolean facilitateur = categorie.composante() == ReferentielReeducation.Composante.e ? Boolean.TRUE.equals(c.facilitateur()) : null;
+                cotations.add(new BilanReeducation.CotationCif(categorie.code(), q, facilitateur, optionnel(c.note(), 200)));
+            }
+        }
         String test = optionnel(fiche.testFonctionnel(), 200);
         String commentaire = optionnel(fiche.commentaire(), 1000);
-        if (Stream.of(douleur, amplitude, force, autonomie, marche).allMatch(Objects::isNull) && test == null && commentaire == null) {
-            throw erreur(HttpStatus.BAD_REQUEST, "Renseignez au moins une mesure ou un commentaire.");
+        String synthese = optionnel(fiche.synthese(), 2000);
+        String attentes = optionnel(fiche.attentesPatient(), 500);
+        if (mesures.isEmpty() && cotations.isEmpty() && Stream.of(amplitude, force, autonomie).allMatch(Objects::isNull)
+                && test == null && commentaire == null && synthese == null) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Renseignez au moins une mesure, une cotation CIF ou la synthèse du bilan.");
         }
-        bilans.saveAndFlush(new BilanReeducation(programme, fiche.type(), auteur == null ? null : auteur.getId(), nom(auteur), douleur,
-                amplitude, force, autonomie, marche, test, commentaire));
-        return vue(programme);
+        bilan.renseigner(mesures, cotations, douleur, amplitude, force, autonomie, marche, test, commentaire, synthese, attentes, modification);
+    }
+
+    private static String valeurLisible(double v) {
+        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v).replace('.', ',');
     }
 
     // ---------------------------------------------------------------- Caisse
@@ -491,7 +586,17 @@ public class ReeducationService {
                 s.getTherapeuteId(), s.getTherapeuteNom(), s.getStatut(), techniques(s.getTechniques()), s.getDouleurAvant(), s.getDouleurApres(),
                 s.getObservations(), s.getExercicesDomicile(), s.montant(), s.getMotifAnnulation(), s.getRealiseeLe())).toList();
         List<VueBilan> vuesBilans = faits.stream().map(b -> new VueBilan(b.getId(), b.getType(), b.getFaitLe(), b.getAuteurNom(), b.getDouleur(),
-                b.getAmplitude(), b.getForce(), b.getAutonomie(), b.getPerimetreMarche(), b.getTestFonctionnel(), b.getCommentaire())).toList();
+                b.getAmplitude(), b.getForce(), b.getAutonomie(), b.getPerimetreMarche(), b.getTestFonctionnel(), b.getCommentaire(),
+                new LinkedHashMap<>(b.getMesures()), List.copyOf(b.getCotations()), b.getSynthese(), b.getAttentesPatient(), b.getModifieLe(),
+                ReferentielReeducation.barthel(b.getMesures()))).toList();
+        List<ObjectifReeducation> buts = objectifs.findByProgramme_IdOrderByIdAsc(programme.getId());
+        List<VueObjectif> vuesObjectifs = buts.stream().map(o -> new VueObjectif(o.getId(), o.getLibelle(), o.getCodeCif(),
+                o.getCodeCif() == null ? null : ReferentielReeducation.cif(o.getCodeCif()).map(ReferentielReeducation.CategorieCif::libelle).orElse(null),
+                o.getQualificatifInitial(), o.getQualificatifCible(), o.getHorizon(), o.getEcheance(), o.getStatut(), o.getStatut().libelle,
+                o.getGas(), o.getQualificatifAtteint(), o.getEvalueLe(), o.getCommentaire(),
+                o.getStatut() == ObjectifReeducation.Statut.EN_COURS && o.getEcheance() != null && o.getEcheance().isBefore(maintenant.toLocalDate())))
+                .toList();
+        EvolutionReeducation.Evolution evolution = EvolutionReeducation.calculer(faits, buts);
         Patient patient = programme.getPatient();
         return new Dossier(programme.getId(), patient(patient), programme.getSpecialite(), programme.getSpecialite().libelle,
                 programme.getIndication(), programme.getZone(), programme.getPrescripteur(), Boolean.TRUE.equals(programme.getPrescriptionRecue()),
@@ -500,7 +605,13 @@ public class ReeducationService {
                 programme.getMotifStatut(), programme.getConclusion(), compteurs,
                 new VueFacturation(programme.facturationEffective(), programme.tarif(), programme.getMontantForfait(), caisse.prevu(), caisse.du(),
                         caisse.encaisse(), caisse.reste(), caisse.avance(), caisse.encaissable(), paiements.stream().map(Recu::new).toList()),
-                vues, vuesBilans, alertes(programme, liste, faits, caisse, maintenant), prochaine(liste, maintenant), programme.getCreeLe());
+                vues, vuesBilans, alertes(programme, liste, faits, caisse, maintenant, buts), prochaine(liste, maintenant), programme.getCreeLe(),
+                programme.getDiagnosticCode(), programme.getDiagnosticLibelle(), programme.getCote(),
+                programme.getCote() == null ? null : programme.getCote().libelle, programme.getPrecautions(), programme.getPrescriptionId(),
+                programme.getMotifSortie() == null ? null : new VueSortie(programme.getMotifSortie(), programme.getMotifSortie().libelle,
+                        programme.getEtatSortie(), programme.getEtatSortie() == null ? null : programme.getEtatSortie().libelle,
+                        programme.getRecommandations(), programme.getProgrammeDomicile(), programme.getOrientation()),
+                vuesObjectifs, evolution, assiduite(liste));
     }
 
     private List<Resume> resumes(List<ProgrammeReeducation> liste, LocalDateTime maintenant) {
@@ -510,6 +621,8 @@ public class ReeducationService {
         Map<Long, List<BilanReeducation>> parBilan = bilans.findByProgramme_IdIn(ids).stream().collect(Collectors.groupingBy(b -> b.getProgramme().getId()));
         Map<Long, List<ReglementReeducation>> parReglement = reglements.desProgrammes(ids).stream()
                 .collect(Collectors.groupingBy(r -> r.getProgramme().getId()));
+        Map<Long, List<ObjectifReeducation>> parObjectif = objectifs.findByProgramme_IdIn(ids).stream()
+                .collect(Collectors.groupingBy(o -> o.getProgramme().getId()));
         return liste.stream().map(p -> {
             List<SeanceReeducation> s = parSeance.getOrDefault(p.getId(), List.of());
             Caisse caisse = caisse(p, s, parReglement.getOrDefault(p.getId(), List.of()));
@@ -519,7 +632,8 @@ public class ReeducationService {
             for (SeanceReeducation x : faites) if (x.getDouleurApres() != null) actuelle = x.getDouleurApres();
             return new Resume(p.getId(), patient(p.getPatient()), p.getSpecialite(), p.getIndication(), p.getTherapeuteNom(), p.getStatut(),
                     p.getDateDebut(), compteurs(p, s), caisse.reste(), prochaine(s, maintenant), initiale, actuelle,
-                    alertes(p, s, parBilan.getOrDefault(p.getId(), List.of()), caisse, maintenant));
+                    alertes(p, s, parBilan.getOrDefault(p.getId(), List.of()), caisse, maintenant,
+                            parObjectif.getOrDefault(p.getId(), List.of())));
         }).toList();
     }
 
@@ -553,7 +667,7 @@ public class ReeducationService {
     }
 
     static List<Alerte> alertes(ProgrammeReeducation programme, List<SeanceReeducation> liste, List<BilanReeducation> faits, Caisse caisse,
-                                LocalDateTime maintenant) {
+                                LocalDateTime maintenant, List<ObjectifReeducation> buts) {
         List<Alerte> alertes = new ArrayList<>();
         List<SeanceReeducation> ordre = liste.stream().sorted(Comparator.comparing(SeanceReeducation::getDebut)).toList();
         List<SeanceReeducation> faites = ordre.stream().filter(s -> s.getStatut() == SeanceReeducation.Statut.REALISEE).toList();
@@ -598,7 +712,18 @@ public class ReeducationService {
             boolean planifiee = ordre.stream().anyMatch(s -> s.getStatut() == SeanceReeducation.Statut.PLANIFIEE && s.getDebut().isAfter(maintenant));
             if (restantes > 0 && !planifiee) alertes.add(new Alerte(Niveau.INFO, "Aucune séance à venir n’est planifiée."));
             if (faits.stream().noneMatch(b -> b.getType() == Type.INITIAL)) {
-                alertes.add(new Alerte(Niveau.INFO, "Bilan initial à faire : il sert de référence pour mesurer les progrès."));
+                alertes.add(new Alerte(faites.size() >= 2 ? Niveau.ATTENTION : Niveau.INFO,
+                        "Bilan initial à faire : il sert de référence pour mesurer les progrès."));
+            } else if (buts.isEmpty()) {
+                alertes.add(new Alerte(Niveau.INFO, "Aucun objectif fixé : définissez avec le patient 2 ou 3 objectifs mesurables."));
+            }
+            long echus = buts.stream().filter(o -> o.getStatut() == ObjectifReeducation.Statut.EN_COURS && o.getEcheance() != null
+                    && o.getEcheance().isBefore(maintenant.toLocalDate())).count();
+            if (echus > 0) alertes.add(new Alerte(Niveau.ATTENTION, echus + " objectif(s) arrivé(s) à échéance : évaluez-les (échelle GAS)."));
+            // Bilan intermédiaire conseillé à mi-parcours d'un programme d'au moins 10 séances.
+            if (programme.prevues() >= 10 && faites.size() >= programme.prevues() / 2
+                    && faits.stream().noneMatch(b -> b.getType() != Type.INITIAL)) {
+                alertes.add(new Alerte(Niveau.INFO, "Mi-parcours atteint : un bilan intermédiaire permet d’ajuster le programme."));
             }
             if (!Boolean.TRUE.equals(programme.getPrescriptionRecue())) {
                 alertes.add(new Alerte(Niveau.INFO, "Prescription médicale non reçue : demandez-la au patient (exigée par les assurances)."));
@@ -610,6 +735,18 @@ public class ReeducationService {
         if (caisse.reste() > 0) alertes.add(new Alerte(Niveau.ATTENTION, "Reste à payer : " + format(caisse.reste()) + " FCFA."));
         return alertes;
     }
+
+    /** Assiduité : séances faites sur séances faites ou manquées, en pourcentage. */
+    private static Integer assiduite(List<SeanceReeducation> liste) {
+        long faites = liste.stream().filter(s -> s.getStatut() == SeanceReeducation.Statut.REALISEE).count();
+        long absents = liste.stream().filter(s -> s.getStatut() == SeanceReeducation.Statut.ABSENT).count();
+        return faites + absents == 0 ? null : Math.round(100f * faites / (faites + absents));
+    }
+
+    /** Programme verrouillé pour les services voisins (prescriptions, objectifs, sortie). */
+    ProgrammeReeducation programmeVerrouille(Long id) { return verrouiller(id); }
+
+    Dossier vuePour(ProgrammeReeducation programme) { return vue(programme); }
 
     // ---------------------------------------------------------------- Outils
 
@@ -722,13 +859,19 @@ public class ReeducationService {
     public enum Niveau { INFO, ATTENTION, DANGER }
 
     public record Libelle(String code, String libelle) {}
-    public record References(List<Libelle> specialites, List<Libelle> techniques) {}
+    public record MotifSortieVue(String code, String libelle, boolean bilanFinalExige) {}
+    public record References(List<Libelle> specialites, List<Libelle> techniques, List<Libelle> cotes,
+                             List<ReferentielReeducation.CategorieCif> cif, List<ReferentielReeducation.Qualificatif> qualificatifs,
+                             List<Libelle> groupes, List<ReferentielReeducation.Mesure> mesures, List<String> itemsBarthel,
+                             List<ReferentielReeducation.Choix> gas, List<MotifSortieVue> motifsSortie, List<Libelle> etatsSortie,
+                             List<Libelle> statutsObjectif) {}
     public record Therapeute(Long id, String nom, String role) {}
 
     public record FicheProgramme(Long patientId, Specialite specialite, String indication, String zone, String prescripteur,
                                  Boolean prescriptionRecue, LocalDate datePrescription, Long therapeuteId, String objectifs,
                                  BigDecimal seancesPrevues, BigDecimal seancesParSemaine, BigDecimal dureeSeanceMinutes,
-                                 BigDecimal tarifSeance, Facturation facturation, BigDecimal montantForfait, LocalDate dateDebut) {}
+                                 BigDecimal tarifSeance, Facturation facturation, BigDecimal montantForfait, LocalDate dateDebut,
+                                 String diagnosticCode, ProgrammeReeducation.Cote cote, String precautions) {}
     public record ChangementStatut(Statut statut, String motif, String conclusion) {}
     public record FicheSeance(LocalDateTime debut, BigDecimal dureeMinutes, Long therapeuteId) {}
     public record Planification(LocalDate aPartirDu, List<DayOfWeek> jours, LocalTime heure, BigDecimal nombre, BigDecimal dureeMinutes,
@@ -737,7 +880,9 @@ public class ReeducationService {
                               String exercicesDomicile) {}
     public record Motif(String motif) {}
     public record FicheBilan(Type type, BigDecimal douleur, BigDecimal amplitude, BigDecimal force, BigDecimal autonomie,
-                             BigDecimal perimetreMarche, String testFonctionnel, String commentaire) {}
+                             BigDecimal perimetreMarche, String testFonctionnel, String commentaire, Map<String, BigDecimal> mesures,
+                             List<FicheCotation> cotations, String synthese, String attentesPatient) {}
+    public record FicheCotation(String code, Integer qualificatif, Boolean facilitateur, String note) {}
 
     record Caisse(long prevu, long du, long encaisse, long reste, long avance, long encaissable) {}
 
@@ -748,7 +893,14 @@ public class ReeducationService {
                             SeanceReeducation.Statut statut, List<Technique> techniques, Integer douleurAvant, Integer douleurApres,
                             String observations, String exercicesDomicile, long montant, String motif, Instant realiseeLe) {}
     public record VueBilan(Long id, Type type, Instant faitLe, String auteur, Integer douleur, Integer amplitude, Integer force,
-                           Integer autonomie, Integer perimetreMarche, String testFonctionnel, String commentaire) {}
+                           Integer autonomie, Integer perimetreMarche, String testFonctionnel, String commentaire, Map<String, Double> mesures,
+                           List<BilanReeducation.CotationCif> cotations, String synthese, String attentesPatient, Instant modifieLe,
+                           Integer barthel) {}
+    public record VueObjectif(Long id, String libelle, String codeCif, String libelleCif, Integer qualificatifInitial, Integer qualificatifCible,
+                              ObjectifReeducation.Horizon horizon, LocalDate echeance, ObjectifReeducation.Statut statut, String statutLibelle,
+                              Integer gas, Integer qualificatifAtteint, LocalDate evalueLe, String commentaire, boolean echu) {}
+    public record VueSortie(ProgrammeReeducation.MotifSortie motif, String motifLibelle, ProgrammeReeducation.EtatSortie etat, String etatLibelle,
+                            String recommandations, String programmeDomicile, String orientation) {}
     public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, String referenceExterne,
                        Instant annuleLe, Long annulePar, String motifAnnulation) {
         Recu(ReglementReeducation r) {
@@ -762,7 +914,10 @@ public class ReeducationService {
                           String prescripteur, boolean prescriptionRecue, LocalDate datePrescription, Long therapeuteId, String therapeuteNom,
                           String objectifs, Integer seancesParSemaine, int dureeSeanceMinutes, Statut statut, LocalDate dateDebut,
                           LocalDate dateFin, String motifStatut, String conclusion, Compteurs compteurs, VueFacturation facturation,
-                          List<VueSeance> seances, List<VueBilan> bilans, List<Alerte> alertes, LocalDateTime prochaineSeance, Instant creeLe) {}
+                          List<VueSeance> seances, List<VueBilan> bilans, List<Alerte> alertes, LocalDateTime prochaineSeance, Instant creeLe,
+                          String diagnosticCode, String diagnosticLibelle, ProgrammeReeducation.Cote cote, String coteLibelle, String precautions,
+                          Long prescriptionId, VueSortie sortie, List<VueObjectif> objectifsSuivis, EvolutionReeducation.Evolution evolution,
+                          Integer assiduite) {}
     public record Resume(Long id, VuePatient patient, Specialite specialite, String indication, String therapeuteNom, Statut statut,
                          LocalDate dateDebut, Compteurs compteurs, long reste, LocalDateTime prochaineSeance, Integer douleurInitiale,
                          Integer douleurActuelle, List<Alerte> alertes) {}

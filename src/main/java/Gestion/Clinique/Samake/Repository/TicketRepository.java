@@ -16,6 +16,15 @@ import java.util.List;
 
 @Repository
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
+    /** Dernière visite d'un patient (fiche d'identification). */
+    java.util.Optional<Ticket> findFirstByPatient_IdOrderByDateCreationDesc(Long patientId);
+
+    @Query("select distinct t.ticket.id from Triage t where t.ticket.id in :ids")
+    java.util.Set<Long> triesParmi(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
+    @Query("select c.ticket.id from Consultation c where c.ticket.id in :ids")
+    java.util.Set<Long> consultesParmi(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
     long countByEtat(String enAttente);
 
     /** Nombre de tickets par jour de création, calculé par la base (pas de chargement des tickets). */
@@ -24,6 +33,15 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Ticket> findForUpdateById(Long id);
+
+    /** Visites ouvertes d'un patient (pas encore vues en consultation), créées depuis la date donnée. */
+    @Query("""
+            select t.id from Ticket t where t.patient.id = :patient and t.dateCreation >= :depuis
+              and (t.etat is null or t.etat <> 'Traiter')
+              and not exists (select c.id from Consultation c where c.ticket = t)
+            order by t.id desc""")
+    List<Long> visitesOuvertes(@org.springframework.data.repository.query.Param("patient") Long patient,
+                               @org.springframework.data.repository.query.Param("depuis") java.util.Date depuis);
 
     @Query("""
             select t from Ticket t join fetch t.patient p
@@ -41,4 +59,10 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
                           coalesce(t.description, ''), ' ', cast(t.id as string))) like :motif escape '\\'
         """)
     Page<Ticket> rechercher(String motif, Pageable page);
+
+    /** Visites avec patient, pas encore soldées, depuis la date donnée : file des impayés de la caisse. */
+    @Query("""
+            select t from Ticket t join fetch t.patient p left join fetch t.motifConsultation
+            where t.estPaye = false and t.dateCreation >= :depuis order by t.id asc""")
+    List<Ticket> nonSoldeesDepuis(@org.springframework.data.repository.query.Param("depuis") java.util.Date depuis);
 }

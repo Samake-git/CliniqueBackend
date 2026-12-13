@@ -313,8 +313,13 @@ public class AdminService {
         // Mettre à jour les informations du patient
         patientExistant.setNom(patientModifie.getNom());
         patientExistant.setPrenom(patientModifie.getPrenom());
-        patientExistant.setUsername(patientModifie.getUsername());
-        patientExistant.setEmail(patientModifie.getEmail());
+        // Identifiant et e-mail vides : on garde ceux du compte (l'e-mail technique d'un patient sans e-mail).
+        if (patientModifie.getUsername() != null && !patientModifie.getUsername().isBlank()) {
+            patientExistant.setUsername(patientModifie.getUsername().trim());
+        }
+        if (patientModifie.getEmail() != null && !patientModifie.getEmail().isBlank()) {
+            patientExistant.setEmail(patientModifie.getEmail().trim());
+        }
         patientExistant.setPhone(patientModifie.getPhone());
         patientExistant.setSexe(patientModifie.getSexe());
         patientExistant.setAdresse(patientModifie.getAdresse());
@@ -413,7 +418,7 @@ public class AdminService {
             throw new IllegalStateException("KENEYASO_ADMIN_EMAIL et KENEYASO_ADMIN_PASSWORD doivent être renseignées ensemble.");
         }
 
-        for (String nom : List.of("PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE")) {
+        for (String nom : List.of("PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE", "CAISSIER", "PHARMACIEN", "COMPTABLE")) {
             roleRepository.findByNom(nom).orElseGet(() -> roleRepository.save(new RoleType(nom)));
         }
         RoleType adminRole = roleRepository.findByNom("ADMIN")

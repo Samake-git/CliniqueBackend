@@ -31,8 +31,9 @@ public class DemandesLaboratoireController {
 
     @GetMapping
     public ResponseEntity<List<Vue>> liste(@RequestParam(required = false) Integer consultation, @RequestParam(required = false) Etape etape,
-                           @RequestParam(defaultValue = "false") boolean urgentes, @RequestParam(defaultValue = "0") int page) {
-        var resultat = labo.lister(consultation, etape, urgentes, page);
+                           @RequestParam(defaultValue = "false") boolean urgentes, @RequestParam(required = false) String file,
+                           @RequestParam(defaultValue = "0") int page) {
+        var resultat = labo.lister(consultation, etape, urgentes, file, page);
         return ResponseEntity.ok().header("X-Has-Next-Page", Boolean.toString(resultat.hasNext())).body(resultat.getContent());
     }
 

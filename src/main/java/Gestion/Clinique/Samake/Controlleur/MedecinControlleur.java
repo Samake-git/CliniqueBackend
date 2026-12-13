@@ -30,6 +30,11 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/medecin")
 public class MedecinControlleur {
+    @Autowired
+    private AccesPortailPatient accesPortail;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.TicketRepository ticketsIdentification;
+
 
 
     @Autowired
@@ -552,20 +557,24 @@ public class MedecinControlleur {
     public ResponseEntity<?> AjouterPatient(
             @RequestParam("nom") String nom,
             @RequestParam("prenom") String prenom,
-            @RequestParam("username") String username,
-            @RequestParam("motDePasse") String motDePasse,
+            @RequestParam(value = "username", required = false) String username,
+            @RequestParam(value = "motDePasse", required = false) String motDePasse,
             @RequestParam("phone") String phone,
-            @RequestParam("email") String email,
+            @RequestParam(value = "email", required = false) String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
             @ModelAttribute IdentiteClinique identite,
-            @RequestParam("poids") String poids,
+            @RequestParam(value = "poids", required = false) String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
-            @RequestParam("ethenie") String ethenie) {
-
-        // Vérifiez si l'email ou le nom d'utilisateur existe déjà
-        if (utilisateurRepository.existsByEmail(email) || utilisateurRepository.existsByUsername(username)) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body("Email ou nom d'utilisateur déjà utilisé.");
+            @RequestParam(value = "ethenie", required = false) String ethenie) {
+        // L'e-mail est facultatif (beaucoup de patients n'en ont pas) ; l'identifiant par défaut est le téléphone.
+        email = email == null || email.isBlank() ? null : email.trim();
+        username = username == null || username.isBlank() ? null : username.trim();
+        if (email != null && utilisateurRepository.existsByEmail(email)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body("Cet e-mail est déjà utilisé par un autre compte.");
+        }
+        if (username != null && utilisateurRepository.existsByUsername(username)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body("Cet identifiant est déjà utilisé.");
         }
         try {
             // Créer un nouvel utilisateur
@@ -580,11 +589,13 @@ public class MedecinControlleur {
             identite.appliquer(nouvelUtilisateur);
             dossiersPatients.attribuerNumero(nouvelUtilisateur);
             nouvelUtilisateur.setPoids(poids);
-            // Gérer le mot de passe
-            if (motDePasse == null || motDePasse.isEmpty()) {
-                return ResponseEntity.badRequest().body("Le mot de passe ne peut pas être vide.");
+            // Identifiant (téléphone) et mot de passe provisoire générés, imprimés sur la fiche d'accès du patient.
+            var acces = accesPortail.ouvrir(nouvelUtilisateur);
+            if (motDePasse != null && !motDePasse.isBlank()) {
+                if (motDePasse.length() < 7) return ResponseEntity.badRequest().body("Le mot de passe doit faire au moins 7 caractères.");
+                nouvelUtilisateur.setPassword(passwordEncoder.encode(motDePasse));
+                acces = new AccesPortailPatient.Acces(acces.identifiant(), motDePasse);
             }
-            nouvelUtilisateur.setPassword(passwordEncoder.encode(motDePasse));
 
             // Gestion de l'image
             if (photos != null && !photos.isEmpty()) {
@@ -605,9 +616,10 @@ public class MedecinControlleur {
             // Sauvegarder l'utilisateur
             utilisateurRepository.save(nouvelUtilisateur);
 
-            // Envoyer un email de confirmation
-            adminService.envoyerEmailConfirmation(nouvelUtilisateur);
+            // Envoyer un email de confirmation (seulement à une vraie adresse)
+            if (!AccesPortailPatient.emailTechnique(nouvelUtilisateur.getEmail())) adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
+            nouvelUtilisateur.setAccesPortail(acces);
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
         } catch (org.springframework.web.server.ResponseStatusException e) {
             throw e;
@@ -623,16 +635,16 @@ public class MedecinControlleur {
             @PathVariable Long id,
             @RequestParam("nom") String nom,
             @RequestParam("prenom") String prenom,
-            @RequestParam("username") String username,
+            @RequestParam(value = "username", required = false) String username,
             @RequestParam(value = "motDePasse", required = false) String motDePasse,
             @RequestParam("phone") String phone,
-            @RequestParam("email") String email,
+            @RequestParam(value = "email", required = false) String email,
             @RequestParam("sexe") String sexe,
             @RequestParam("adresse") String adresse,
             @ModelAttribute IdentiteClinique identite,
-            @RequestParam("poids") String poids,
+            @RequestParam(value = "poids", required = false) String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
-            @RequestParam("ethenie") String ethenie) {
+            @RequestParam(value = "ethenie", required = false) String ethenie) {
 
         // Créer un objet Patient pour mettre à jour
         Patient patientModifie = new Patient();
@@ -669,6 +681,35 @@ public class MedecinControlleur {
     }
 
 
+
+    /** Fiche d'identification (icône « ? ») : lue par l'accueil, la caisse, les soignants, sans ouvrir le dossier médical. */
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
+    @GetMapping("/patients/{id}/identification")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ResponseEntity<?> identification(@PathVariable Long id) {
+        var utilisateur = utilisateurRepository.findById(id).orElse(null);
+        if (!(utilisateur instanceof Patient p)) return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Patient introuvable.");
+        var resume = Gestion.Clinique.Samake.DTO.PatientAccueil.de(p, p.getPhone());
+        var visite = ticketsIdentification.findFirstByPatient_IdOrderByDateCreationDesc(id).orElse(null);
+        return ResponseEntity.ok(new Gestion.Clinique.Samake.DTO.IdentificationPatient(p.getId(), p.getNumeroDossier(), p.getNom(),
+                p.getPrenom(), p.getSexe(), resume.age(), resume.ageEstime(), resume.dateNaissance(), p.getPhone(), p.getAdresse(),
+                p.getProfession(), p.getContactUrgenceNom(), p.getContactUrgenceTelephone(), p.getContactUrgenceLien(),
+                p.getGroupeSanguin(), visite == null ? null : visite.getDateCreation(),
+                visite == null || visite.getMotifConsultation() == null ? null : visite.getMotifConsultation().getNom(),
+                p.getPhotos() != null));
+    }
+
+    /** Nouveau mot de passe provisoire (patient qui l'a oublié, ou fiche d'accès perdue), à changer à la connexion. */
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
+    @PostMapping("/patients/{id}/acces-portail")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<?> accesPortail(@PathVariable Long id) {
+        var utilisateur = utilisateurRepository.findById(id).orElse(null);
+        if (!(utilisateur instanceof Patient patient)) return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Patient introuvable.");
+        var acces = accesPortail.ouvrir(patient);
+        utilisateurRepository.save(patient);
+        return ResponseEntity.ok(acces);
+    }
 
     @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @DeleteMapping("/patients/supprimer/{id}")

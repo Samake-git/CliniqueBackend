@@ -23,6 +23,14 @@ public class UtilisateurService implements UserDetailsService {
         // L'adresse e-mail ne tient pas compte des majuscules (PostgreSQL compare les textes à l'identique).
         String saisie = username == null ? "" : username.trim();
         var comptes = jdbc.queryForList("select email, tenant_id from utilisateur where lower(email) = lower(?)", saisie);
+        if (comptes.isEmpty()) {
+            // Patients sans e-mail : identifiant du portail (leur téléphone), même tapé avec espaces ou indicatif.
+            comptes = jdbc.queryForList("select email, tenant_id from utilisateur where lower(username) = lower(?)", saisie);
+            String chiffres = AccesPortailPatient.chiffres(saisie);
+            if (comptes.isEmpty() && chiffres.length() >= 6 && !chiffres.equals(saisie)) {
+                comptes = jdbc.queryForList("select email, tenant_id from utilisateur where username = ?", chiffres);
+            }
+        }
         if (comptes.size() != 1 || comptes.get(0).get("tenant_id") == null) {
             throw new UsernameNotFoundException("Identifiants incorrects");
         }

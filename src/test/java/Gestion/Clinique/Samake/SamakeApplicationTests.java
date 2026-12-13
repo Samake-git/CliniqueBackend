@@ -68,6 +68,81 @@ class SamakeApplicationTests {
     }
 
     @Test
+    void patientSansEmailRecoitUnAccesParTelephoneAChangerALaPremiereConnexion() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String cree = mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Coulibaly").param("prenom", "Kadiatou")
+                .param("phone", "+223 76 55 44 33").param("email", "")
+                .param("sexe", "Femme").param("adresse", "Bamako").param("age", "25")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.accesPortail.identifiant").value("76554433"))
+            .andReturn().getResponse().getContentAsString();
+        String provisoire = json.readTree(cree).at("/accesPortail/motDePasse").asText();
+        long id = json.readTree(cree).get("id").asLong();
+        // Connexion avec le téléphone tel qu'on le tape, mot de passe provisoire : tout est fermé sauf le changement.
+        String reponse = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", "76 55 44 33", "password", provisoire))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.changementMotDePasse").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String portail = "Bearer " + json.readTree(reponse).get("token").asText();
+        mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("MOT_DE_PASSE_PROVISOIRE"));
+        mvc.perform(put("/api/patient/modifierMotDePasse").header(HttpHeaders.AUTHORIZATION, portail)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", provisoire))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/patient/modifierMotDePasse").header(HttpHeaders.AUTHORIZATION, portail)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", "mon-secret-2026"))))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk());
+        // Mot de passe oublié : l'accueil en redonne un provisoire, l'identifiant ne change pas.
+        mvc.perform(post("/api/medecin/patients/" + id + "/acces-portail").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.identifiant").value("76554433"));
+        // Une sœur qui partage le même téléphone reçoit un identifiant distinct.
+        mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Coulibaly").param("prenom", "Awa").param("phone", "76554433")
+                .param("sexe", "Femme").param("adresse", "Bamako").param("age", "8")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.accesPortail.identifiant").value("76554433-2"));
+    }
+
+    @Test
+    void analysePrescriteApresLePaiementDeLaConsultationRouvreLaFacture() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        Patient patient = new Patient();
+        patient.setNom("Diarra");
+        patient.setPrenom("Oumou");
+        patient.setPhone("70009911");
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("oumou-caisse@example.test");
+        patient.setPassword(motsDePasse.encode("oumou-caisse-test"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation (caisse)");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        TypeAnalyse type = new TypeAnalyse();
+        type.setNom("Goutte épaisse (caisse)");
+        type.setPrix(1500);
+        type = typesAnalyses.save(type);
+        long ticketId = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Fièvre",
+                "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201)).get("id").asLong();
+        int consultation = json.readTree(envoyer(admin, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticketId,
+                "description", "Fièvre", "note", "Paludisme ?"), 201)).get("id").asInt();
+        String facture = "/api/caisse/tickets/" + ticketId + "/facture";
+        envoyer(admin, facture, Map.of(), 200);
+        envoyer(admin, facture + "/paiements", Map.of("montant", 2000, "mode", "ESPECES",
+                "reference", java.util.UUID.randomUUID().toString()), 200);
+        // Le médecin prescrit après le paiement : l'analyse entre d'office dans la facture, la visite n'est plus soldée.
+        envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.getId()), 201);
+        mvc.perform(get("/api/caisse/tickets/" + ticketId).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facture.reste").value(1500))
+                .andExpect(jsonPath("$.visite.dejaEncaisse").value(false));
+    }
+
+    @Test
     void reprendreLeTicketEnConsultationSansRessaisie() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         Patient patient = new Patient();
@@ -117,8 +192,10 @@ class SamakeApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("ticketId", ticketId, "patient", Map.of("id", patient.getId() + 1)))))
                 .andExpect(status().isConflict());
+        // Le médecin choisit seulement le patient : la consultation se rattache d'elle-même à sa visite ouverte du jour.
         String creee = mvc.perform(post("/api/medecin/Consultation/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
-                        .contentType(MediaType.APPLICATION_JSON).content(consultation))
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "patient", Map.of("id", patient.getId()), "description", "Visite", "note", "Suivi"))))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.patient.id").value(patient.getId().intValue()))
                 .andExpect(jsonPath("$.ticketId").value((int) ticketId))
                 .andReturn().getResponse().getContentAsString();
@@ -231,13 +308,22 @@ class SamakeApplicationTests {
         String demande = demandes + "/" + analyseId;
         mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isConflict());
+        // Paiement avant prélèvement : une analyse de routine non réglée n'est pas prélevée…
+        mvc.perform(post(demande + "/prelever").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"F-0\",\"nature\":\"Spécimen de démonstration\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(get(demande).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.regle").value(false));
+        // …sauf en urgence : le prélèvement est fait et tracé pour régularisation à la caisse.
+        envoyerPut(admin, "/api/laboratoire/demandes/" + analyseId + "/priorite", Map.of("priorite", "URGENT"));
         mvc.perform(post(demande + "/prelever").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"F-1\",\"nature\":\"Spécimen de démonstration\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("PRELEVEE"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("PRELEVEE"))
+                .andExpect(jsonPath("$.journal[?(@.action == 'PRELEVEMENT_AVANT_PAIEMENT')]").isNotEmpty());
         mvc.perform(post(demande + "/reception").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"accepte\":false,\"motif\":\"Étiquette illisible\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("DEMANDEE"))
-                .andExpect(jsonPath("$.journal[1].action").value("REFUS_ECHANTILLON"));
+                .andExpect(jsonPath("$.journal[?(@.action == 'REFUS_ECHANTILLON')]").isNotEmpty());
         mvc.perform(post(demande + "/prelever").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"F-2\",\"nature\":\"Spécimen de démonstration\"}"))
                 .andExpect(status().isOk());
@@ -287,6 +373,9 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals(0, resultatsExamen.count());
         mvc.perform(get("/api/patient/Resultat_Analyse/afficher").header(HttpHeaders.AUTHORIZATION, portail))
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        // Prescrite alors que la facture de la visite est ouverte, l'analyse y entre d'office (réglable avant le résultat).
+        mvc.perform(get(caissePath).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.facture.lignes[?(@.analyseId == " + analyseId + ")]").exists());
         mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
         mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
@@ -370,10 +459,8 @@ class SamakeApplicationTests {
         mvc.perform(get("/api/tableau-de-bord/laboratoire").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.A_VALIDER").value(0))
                 .andExpect(jsonPath("$.VALIDEE").value(1));
-        mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].analyseId").value(analyseId))
-                .andExpect(jsonPath("$[0].resultat").doesNotExist());
-        // La consultation était déjà réglée : l'analyse validée s'ajoute quand même, et le reste dû est l'analyse.
+        // La consultation était déjà réglée : l'analyse est sur la facture depuis sa prescription, le reste dû est l'analyse
+        // (l'ajout manuel ne la double pas).
         mvc.perform(post(facturePath + "/analyses/" + analyseId).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reste").value(1200));
         mvc.perform(post(facturePath + "/lignes").header(HttpHeaders.AUTHORIZATION, admin)
@@ -980,7 +1067,8 @@ class SamakeApplicationTests {
                 .andExpect(jsonPath("$.hospitalisations[0].enCours").value(true));
         // Feuille de température remplie automatiquement depuis les relevés.
         mvc.perform(get(base + "/temperature").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.constantes[0].temperature").value(39.2)).andExpect(jsonPath("$.constantes[0].pouls").value(104));
+                .andExpect(jsonPath("$.constantes[0].temperature").value(39.2)).andExpect(jsonPath("$.constantes[0].pouls").value(104))
+                .andExpect(jsonPath("$.nom").isNotEmpty()).andExpect(jsonPath("$.allergies").exists());
         fiche = json.readTree(envoyer(admin, base + "/transmissions", Map.of("categorie", "CONSIGNE", "texte", "Surveiller la fièvre toutes les 4 h"), 201));
         org.junit.jupiter.api.Assertions.assertEquals("CONSIGNE", fiche.get("transmissions").get(0).get("categorie").asText());
         String tableau = mvc.perform(get("/api/soins/tableau").param("jour", jour).header(HttpHeaders.AUTHORIZATION, admin))
@@ -1455,7 +1543,11 @@ class SamakeApplicationTests {
 
         // Clôture : abandon sans motif refusé ; fin du programme, les séances à venir sont annulées.
         envoyer(kine, base + "/statut", Map.of("statut", "ABANDONNE"), 400);
-        dossier = json.readTree(envoyer(kine, base + "/statut", Map.of("statut", "TERMINE", "conclusion", "Reprise de la marche sans douleur"), 200));
+        envoyer(kine, base + "/statut", Map.of("statut", "TERMINE", "conclusion", "Reprise de la marche sans douleur"), 400);
+        envoyer(kine, base + "/sortie", Map.of("motif", "OBJECTIFS_ATTEINTS", "etat", "GUERI", "conclusion", "Reprise de la marche"), 409);
+        dossier = json.readTree(envoyer(kine, base + "/sortie", Map.of("motif", "ORIENTATION", "etat", "STATIONNAIRE",
+                "orientation", "Chirurgien orthopédiste"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals("TERMINE", dossier.get("statut").asText());
         org.junit.jupiter.api.Assertions.assertEquals(0, dossier.get("compteurs").get("planifiees").asInt());
         org.junit.jupiter.api.Assertions.assertEquals(aujourdHui.toString(), dossier.get("dateFin").asText());
         envoyer(kine, base + "/seances", Map.of("debut", aujourdHui.plusDays(9).atTime(10, 0).toString()), 409);
@@ -1468,6 +1560,143 @@ class SamakeApplicationTests {
         dossier = json.readTree(envoyer(admin, "/api/reeducation/programmes", forfait, 201));
         org.junit.jupiter.api.Assertions.assertEquals(50000, dossier.get("facturation").get("du").asLong());
         org.junit.jupiter.api.Assertions.assertEquals(50000, dossier.get("facturation").get("encaissable").asLong());
+    }
+
+    @Test
+    void kinesitherapiePrescriptionBilanCifObjectifsEtSortie() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        var aujourdHui = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Bamako"));
+        Patient patient = new Patient();
+        patient.setNom("Diarra");
+        patient.setPrenom("Fatoumata");
+        patient = patients.save(patient);
+
+        // 1. Le médecin prescrit : diagnostic CIM-10 vérifié, indication obligatoire.
+        envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId(), "indication", "AVC"
+                , "diagnosticCode", "ZZZ"), 400);
+        envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId()), 400);
+        var prescription = json.readTree(envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId(),
+                "specialite", "NEUROLOGIQUE", "diagnosticCode", "i63.9", "indication", "Hémiplégie droite après AVC ischémique",
+                "cote", "DROIT", "seances", 20, "seancesParSemaine", 3, "techniques", java.util.List.of("REEDUCATION_MARCHE", "EQUILIBRE"),
+                "precautions", "TA à contrôler avant chaque séance", "priorite", "PRIORITAIRE"), 201));
+        long prescriptionId = prescription.get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals("I63.9", prescription.get("diagnosticCode").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("EN_ATTENTE", prescription.get("statut").asText());
+        mvc.perform(get("/api/reeducation/prescriptions").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.enAttente[0].id").value((int) prescriptionId))
+                .andExpect(jsonPath("$.enAttente[0].priorite").value("PRIORITAIRE"));
+
+        // 2. Le centre l'accueille : le programme s'ouvre pré-rempli ; une seconde fois est refusé.
+        var dossier = json.readTree(envoyer(admin, "/api/reeducation/prescriptions/" + prescriptionId + "/accueillir",
+                Map.of("tarifSeance", 4000), 201));
+        long programme = dossier.get("id").asLong();
+        String base = "/api/reeducation/programmes/" + programme;
+        org.junit.jupiter.api.Assertions.assertEquals("I63.9", dossier.get("diagnosticCode").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(20, dossier.get("compteurs").get("prevues").asInt());
+        org.junit.jupiter.api.Assertions.assertTrue(dossier.get("prescriptionRecue").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals(prescriptionId, dossier.get("prescriptionId").asLong());
+        org.junit.jupiter.api.Assertions.assertEquals("TA à contrôler avant chaque séance", dossier.get("precautions").asText());
+        envoyer(admin, "/api/reeducation/prescriptions/" + prescriptionId + "/accueillir", Map.of(), 409);
+        envoyer(admin, "/api/reeducation/prescriptions/" + prescriptionId + "/refuser", Map.of("motif", "x"), 409);
+
+        // 3. Référentiel : CIF (ensemble réadaptation de l'OMS) et échelles.
+        var references = json.readTree(mvc.perform(get("/api/reeducation/references").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        long readaptation = 0;
+        for (var c : references.get("cif")) if (c.get("readaptation").asBoolean()) readaptation++;
+        org.junit.jupiter.api.Assertions.assertEquals(30, readaptation);
+        org.junit.jupiter.api.Assertions.assertEquals(10, references.get("itemsBarthel").size());
+
+        // 4. Bilan initial : valeurs contrôlées, Barthel calculé, cotations CIF.
+        var barthelInitial = new java.util.HashMap<String, Object>(Map.of("BARTHEL.ALIMENTATION", 5, "BARTHEL.BAIN", 0, "BARTHEL.TOILETTE", 0,
+                "BARTHEL.HABILLAGE", 5, "BARTHEL.SELLES", 10, "BARTHEL.URINES", 10, "BARTHEL.WC", 5, "BARTHEL.TRANSFERTS", 5,
+                "BARTHEL.DEPLACEMENTS", 0, "BARTHEL.ESCALIERS", 0));
+        var mesures = new java.util.HashMap<String, Object>(barthelInitial);
+        mesures.putAll(Map.of("EVA", 6, "TUG", 32.5, "MRC.QUADRICEPS.D", 2, "RANKIN", 4));
+        var invalide = new java.util.HashMap<String, Object>(mesures);
+        invalide.put("BARTHEL.BAIN", 3);
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", invalide), 400);
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", Map.of("INCONNUE", 1)), 400);
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "cotations", java.util.List.of(Map.of("code", "d450", "qualificatif", 5))), 400);
+        var cotations = java.util.List.of(Map.of("code", "d450", "qualificatif", 3), Map.of("code", "b730", "qualificatif", 3),
+                Map.of("code", "e120", "qualificatif", 2, "facilitateur", true));
+        dossier = json.readTree(envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", mesures, "cotations", cotations,
+                "synthese", "Hémiparésie droite, marche impossible sans aide", "attentesPatient", "Retourner au marché seule"), 201));
+        var bilan = dossier.get("bilans").get(0);
+        long bilanInitial = bilan.get("id").asLong();
+        org.junit.jupiter.api.Assertions.assertEquals(40, bilan.get("barthel").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(40, bilan.get("autonomie").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(6, bilan.get("douleur").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(3, bilan.get("cotations").size());
+        envoyer(admin, base + "/bilans", Map.of("type", "INITIAL", "mesures", Map.of("EVA", 5)), 409);
+        // Correction du bilan initial.
+        mesures.put("EVA", 7);
+        dossier = json.readTree(appeler(HttpMethod.PUT, admin, "/api/reeducation/bilans/" + bilanInitial, Map.of("mesures", mesures,
+                "cotations", cotations, "synthese", "Hémiparésie droite"), 200));
+        org.junit.jupiter.api.Assertions.assertEquals(7, dossier.get("bilans").get(0).get("douleur").asInt());
+
+        // 5. Objectifs mesurables liés à la CIF, évalués sur l'échelle GAS.
+        envoyer(admin, base + "/objectifs", Map.of("libelle", "Marcher", "codeCif", "d450", "qualificatifInitial", 2,
+                "qualificatifCible", 3), 400);
+        dossier = json.readTree(envoyer(admin, base + "/objectifs", Map.of("libelle", "Marcher 50 m avec une canne sans aide humaine",
+                "codeCif", "d450", "qualificatifInitial", 3, "qualificatifCible", 1, "horizon", "MOYEN_TERME",
+                "echeance", aujourdHui.plusWeeks(6).toString()), 201));
+        dossier = json.readTree(envoyer(admin, base + "/objectifs", Map.of("libelle", "S'habiller seule le haut du corps",
+                "codeCif", "d540", "qualificatifInitial", 3, "qualificatifCible", 1), 201));
+        long objectif1 = dossier.get("objectifsSuivis").get(0).get("id").asLong();
+        long objectif2 = dossier.get("objectifsSuivis").get(1).get("id").asLong();
+
+        // 6. Sortie normale refusée sans bilan final ni objectifs évalués.
+        var sortie = Map.of("motif", "OBJECTIFS_ATTEINTS", "etat", "AMELIORE", "conclusion", "Marche avec canne, autonome pour la toilette",
+                "programmeDomicile", "Marche 20 minutes deux fois par jour", "recommandations", "Contrôle chez le neurologue à 3 mois");
+        org.junit.jupiter.api.Assertions.assertTrue(envoyer(admin, base + "/sortie", sortie, 409).contains("bilan final"));
+
+        var barthelFinal = new java.util.HashMap<String, Object>(barthelInitial);
+        barthelFinal.putAll(Map.of("BARTHEL.BAIN", 5, "BARTHEL.HABILLAGE", 10, "BARTHEL.TRANSFERTS", 15, "BARTHEL.DEPLACEMENTS", 10,
+                "BARTHEL.ESCALIERS", 5, "BARTHEL.TOILETTE", 5));
+        var mesuresFinales = new java.util.HashMap<String, Object>(barthelFinal);
+        mesuresFinales.putAll(Map.of("EVA", 2, "TUG", 14.0, "MRC.QUADRICEPS.D", 4, "RANKIN", 3));
+        dossier = json.readTree(envoyer(admin, base + "/bilans", Map.of("type", "FINAL", "mesures", mesuresFinales, "cotations",
+                java.util.List.of(Map.of("code", "d450", "qualificatif", 1), Map.of("code", "b730", "qualificatif", 2),
+                        Map.of("code", "e120", "qualificatif", 3, "facilitateur", true))), 201));
+        var evolution = dossier.get("evolution");
+        org.junit.jupiter.api.Assertions.assertEquals(40, evolution.get("barthelInitial").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(80, evolution.get("barthelActuel").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(7, evolution.get("douleurInitiale").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(2, evolution.get("douleurActuelle").asInt());
+        var tug = trouver(evolution.get("mesures"), "code", "TUG");
+        org.junit.jupiter.api.Assertions.assertEquals("PROGRES", tug.get("tendance").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(tug.get("aRisque").asBoolean());
+        org.junit.jupiter.api.Assertions.assertEquals("PROGRES", trouver(evolution.get("cif"), "code", "d450").get("tendance").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("PROGRES", trouver(evolution.get("cif"), "code", "e120").get("tendance").asText());
+
+        org.junit.jupiter.api.Assertions.assertTrue(envoyer(admin, base + "/sortie", sortie, 409).contains("objectif"));
+        envoyer(admin, "/api/reeducation/objectifs/" + objectif1 + "/evaluer", Map.of("gas", 3), 400);
+        envoyer(admin, "/api/reeducation/objectifs/" + objectif1 + "/evaluer", Map.of("gas", 1, "qualificatifAtteint", 1), 200);
+        dossier = json.readTree(envoyer(admin, "/api/reeducation/objectifs/" + objectif2 + "/evaluer", Map.of("gas", -1), 200));
+        var objectifs = dossier.get("evolution").get("objectifs");
+        org.junit.jupiter.api.Assertions.assertEquals(1, objectifs.get("atteints").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, objectifs.get("partiels").asInt());
+        org.junit.jupiter.api.Assertions.assertEquals(50, objectifs.get("scoreT").asInt());
+
+        // 7. Sortie : programme terminé, compte rendu complet ; le pilotage compte le programme.
+        dossier = json.readTree(envoyer(admin, base + "/sortie", sortie, 200));
+        org.junit.jupiter.api.Assertions.assertEquals("TERMINE", dossier.get("statut").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Amélioré", dossier.get("sortie").get("etatLibelle").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("Marche 20 minutes deux fois par jour", dossier.get("sortie").get("programmeDomicile").asText());
+        envoyer(admin, base + "/objectifs", Map.of("libelle", "Courir"), 409);
+        appeler(HttpMethod.PUT, admin, "/api/reeducation/bilans/" + bilanInitial, Map.of("mesures", Map.of("EVA", 1)), 409);
+        mvc.perform(get("/api/reeducation/pilotage").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.programmesClos").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.gainBarthelMoyen").isNumber())
+                .andExpect(jsonPath("$.tauxObjectifsAtteints").isNumber());
+
+        // Refus d'une prescription : motif obligatoire.
+        long autre = json.readTree(envoyer(admin, "/api/reeducation/prescriptions", Map.of("patientId", patient.getId(),
+                "indication", "Lombalgie", "diagnosticCode", "M54.5"), 201)).get("id").asLong();
+        envoyer(admin, "/api/reeducation/prescriptions/" + autre + "/refuser", Map.of(), 400);
+        org.junit.jupiter.api.Assertions.assertEquals("REFUSEE", json.readTree(envoyer(admin, "/api/reeducation/prescriptions/" + autre
+                + "/refuser", Map.of("motif", "Pas de place avant un mois"), 200)).get("statut").asText());
     }
 
     @Test
@@ -1567,6 +1796,20 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals("70", ligne.get("anteriorite").get("valeur").asText());
         org.junit.jupiter.api.Assertions.assertEquals(100, ligne.get("variation").asInt());
         org.junit.jupiter.api.Assertions.assertTrue(ligne.get("variationImportante").asBoolean());
+
+        // Impression en lot : les deux demandes validées du jour sont listées, puis tracées comme imprimées.
+        var aImprimer = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        var ligneLot = trouver(aImprimer, "consultationId", String.valueOf(seconde));
+        org.junit.jupiter.api.Assertions.assertTrue(ligneLot.get("imprimeLe").isNull());
+        org.junit.jupiter.api.Assertions.assertTrue(ligneLot.get("regle").asBoolean());
+        org.junit.jupiter.api.Assertions.assertFalse(trouver(aImprimer, "consultationId", String.valueOf(premiere)).isMissingNode());
+        mvc.perform(post("/api/laboratoire/comptes-rendus/impressions").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("consultationIds", java.util.List.of(premiere, seconde)))))
+                .andExpect(status().isNoContent());
+        aImprimer = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus").header(HttpHeaders.AUTHORIZATION, admin))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertFalse(trouver(aImprimer, "consultationId", String.valueOf(seconde)).get("imprimeLe").isNull());
     }
 
     @Test
@@ -1646,6 +1889,19 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertTrue(tube.get("urgent").asBoolean());
         org.junit.jupiter.api.Assertions.assertEquals("M", tube.get("sexe").asText());
         envoyer(admin, "/api/laboratoire/demandes/prelever-lot", Map.of("ids", ids), 409);
+        // Parcours de la paillasse : les tubes prélevés attendent la réception, pas encore la saisie.
+        mvc.perform(get("/api/laboratoire/demandes").param("file", "reception").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == " + ids.get(0) + ")]").exists());
+        mvc.perform(get("/api/laboratoire/demandes").param("file", "saisie").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == " + ids.get(0) + ")]").doesNotExist());
+        mvc.perform(get("/api/laboratoire/delais").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.aReceptionner").isNumber());
+        // Scan du tube : retrouve ses deux examens sans saisir le nom du patient ; un code inconnu est signalé.
+        mvc.perform(get("/api/laboratoire/echantillons/" + tube.get("code").asText().toLowerCase())
+                        .header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/laboratoire/echantillons/L000000-00000").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isNotFound());
         var recus = json.readTree(envoyer(admin, "/api/laboratoire/echantillons/reception",
                 Map.of("code", tube.get("code").asText(), "accepte", true), 200));
         org.junit.jupiter.api.Assertions.assertEquals(2, recus.size());
@@ -1886,9 +2142,26 @@ class SamakeApplicationTests {
     private String demandeLabo(String admin, int consultation, int type) throws Exception {
         var demande = json.readTree(envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type), 201));
         String chemin = "/api/laboratoire/demandes/" + demande.get("id").asInt();
+        reglerAnalyse(admin, demande.get("ticketId").asLong(), demande.get("id").asInt());
         envoyer(admin, chemin + "/prelever", Map.of("code", "E-" + demande.get("id").asInt(), "nature", "Sang"), 200);
         envoyer(admin, chemin + "/reception", Map.of("accepte", true), 200);
         return chemin;
+    }
+
+    /** Règle l'analyse à la caisse (la facture de la visite est ouverte si besoin) : le laboratoire ne prélève qu'après. */
+    private void reglerAnalyse(String admin, long ticketId, int analyseId) throws Exception {
+        String facture = "/api/caisse/tickets/" + ticketId + "/facture";
+        envoyer(admin, facture, Map.of(), 200);
+        long reste = json.readTree(envoyer(admin, facture + "/analyses/" + analyseId, Map.of(), 200)).get("reste").asLong();
+        if (reste > 0) {
+            envoyer(admin, facture + "/paiements", Map.of("montant", reste, "mode", "ESPECES",
+                    "reference", java.util.UUID.randomUUID().toString()), 200);
+        }
+    }
+
+    private void envoyerPut(String jeton, String chemin, Map<String, ?> corps) throws Exception {
+        mvc.perform(put(chemin).header(HttpHeaders.AUTHORIZATION, jeton)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps))).andExpect(status().isOk());
     }
 
     private java.util.List<Map<String, Object>> mesuresLabo(com.fasterxml.jackson.databind.JsonNode contexte, Map<String, String> valeurs) {

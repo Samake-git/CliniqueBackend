@@ -43,7 +43,9 @@ public class PermissionsController {
         }
         if (droits != null && droits.stream().map(Permission::fromCode)
                 .anyMatch(p -> p.isPresent() && Permission.interditPourRole(p.get(), role))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un réceptionniste ne peut pas annuler un encaissement.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "RECEPTIONNISTE".equals(role)
+                    ? "Un réceptionniste ne peut pas annuler un encaissement."
+                    : "Ce rôle n’encaisse ni ne décaisse : tous les paiements passent par la caisse.");
         }
         compte.appliquerPermissions(droits);
         return new DroitsCompte(compte.permissionsEffectives(), compte.hasPermissionsPersonnalisees());

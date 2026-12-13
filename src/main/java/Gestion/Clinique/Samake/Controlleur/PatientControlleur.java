@@ -143,8 +143,15 @@ public class PatientControlleur {
             if (!passwordEncoder.matches(ancienMotDePasse, utilisateur.getPassword())) {
                 return ResponseEntity.badRequest().body("L'ancien mot de passe est incorrect.");
             }
+            if (nouveauMotDePasse.length() < 7) {
+                return ResponseEntity.badRequest().body("Le nouveau mot de passe doit faire au moins 7 caractères.");
+            }
+            if (nouveauMotDePasse.equals(ancienMotDePasse)) {
+                return ResponseEntity.badRequest().body("Choisissez un mot de passe différent du mot de passe provisoire.");
+            }
 
             utilisateur.setPassword(passwordEncoder.encode(nouveauMotDePasse));
+            utilisateur.setMotDePasseProvisoire(false);
             utilisateurRepository.save(utilisateur);
 
             return ResponseEntity.ok("Mot de passe mis à jour avec succès pour l'utilisateur: " + username);

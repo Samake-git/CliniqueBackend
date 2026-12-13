@@ -35,6 +35,10 @@ public class Patient extends Utilisateur{
     private String poids;
     private String ethenie;
 
+    /** Identifiant et mot de passe provisoire, renvoyés une seule fois (création ou réinitialisation) pour la fiche d’accès. */
+    @Transient
+    private Gestion.Clinique.Samake.Service.AccesPortailPatient.Acces accesPortail;
+
     @Enumerated(EnumType.STRING)
     private StatusCompte status;
 

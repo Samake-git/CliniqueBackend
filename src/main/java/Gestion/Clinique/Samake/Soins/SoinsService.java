@@ -4,12 +4,15 @@ import Gestion.Clinique.Samake.Hospitalisation.ActeSejour;
 import Gestion.Clinique.Samake.Hospitalisation.HospitalisationService;
 import Gestion.Clinique.Samake.Hospitalisation.Sejour;
 import Gestion.Clinique.Samake.Hospitalisation.SejourRepository;
+import Gestion.Clinique.Samake.Dossier.Allergie;
+import Gestion.Clinique.Samake.Dossier.AllergieRepository;
 import Gestion.Clinique.Samake.Model.LotPharmacie;
 import Gestion.Clinique.Samake.Model.Medicament;
 import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.LotPharmacieRepository;
 import Gestion.Clinique.Samake.Repository.MedicamentRepository;
+import Gestion.Clinique.Samake.Repository.TriageRepository;
 import Gestion.Clinique.Samake.Service.FacturationService.Annulation;
 import Gestion.Clinique.Samake.Soins.Administration.Statut;
 import Gestion.Clinique.Samake.Soins.LigneTraitement.Provenance;
@@ -50,10 +53,15 @@ public class SoinsService {
     private final MedicamentRepository medicaments;
     private final LotPharmacieRepository lots;
     private final HospitalisationService hospitalisation;
+    private final TriageRepository triages;
+    private final AllergieRepository allergies;
 
     public SoinsService(SejourRepository sejours, LigneTraitementRepository lignes, AdministrationRepository administrations,
                         SortieStockSoinRepository sorties, ConstanteSoinRepository constantes, TransmissionRepository transmissions,
-                        MedicamentRepository medicaments, LotPharmacieRepository lots, HospitalisationService hospitalisation) {
+                        MedicamentRepository medicaments, LotPharmacieRepository lots, HospitalisationService hospitalisation,
+                        TriageRepository triages, AllergieRepository allergies) {
+        this.triages = triages;
+        this.allergies = allergies;
         this.sejours = sejours;
         this.lignes = lignes;
         this.administrations = administrations;
@@ -105,7 +113,19 @@ public class SoinsService {
                 sejour.getLit().getChambre().getUnite().getNom(), sejour.getLit().getChambre().getNumero(), sejour.getLit().getNumero(),
                 sejour.getMotif(), sejour.getMedecinReferent(), sejour.getEntreeLe(), sejour.getSortieLe(),
                 constantes.findBySejour_IdOrderByPriseLeAscIdAsc(sejour.getId()).stream().map(VueConstante::new).toList(),
-                lignes.duSejour(sejour.getId()).stream().map(l -> new VueLigne(l, null)).toList());
+                lignes.duSejour(sejour.getId()).stream().map(l -> new VueLigne(l, null)).toList(),
+                patient.getNom(), patient.getPrenom(), patient.getAgeActuel(), patient.getAdresse(), patient.getProfession(), patient.getEthenie(),
+                poids(patient), triages.findFirstByTicket_Patient_IdAndTailleIsNotNullOrderByDateSaisieDescIdDesc(patient.getId())
+                        .map(t -> t.getTaille()).orElse(null),
+                patient.getGroupeSanguin(), allergies.findByPatient_IdOrderByActiveDescIdDesc(patient.getId()).stream()
+                        .filter(Allergie::isActive).map(Allergie::getAgent).collect(Collectors.joining(", ")));
+    }
+
+    /** Poids du dossier, sinon le dernier poids pesé au triage (en kg). */
+    private String poids(Patient patient) {
+        if (patient.getPoids() != null && !patient.getPoids().isBlank()) return patient.getPoids();
+        return triages.findFirstByTicket_Patient_IdAndPoidsIsNotNullOrderByDateSaisieDescIdDesc(patient.getId())
+                .map(t -> String.valueOf(t.getPoids()).replaceAll("\\.0$", "")).orElse(null);
     }
 
     public Fiche fiche(Long sejourId, LocalDate jour) {
@@ -516,7 +536,9 @@ public class SoinsService {
 
     public record FeuilleTemperature(Long sejourId, Long patientId, String patient, String numeroDossier, String dateNaissance,
                                      String sexe, String unite, String chambre, String lit, String motif, String medecinReferent,
-                                     Instant entreeLe, Instant sortieLe, List<VueConstante> constantes, List<VueLigne> lignes) {}
+                                     Instant entreeLe, Instant sortieLe, List<VueConstante> constantes, List<VueLigne> lignes,
+                                     String nom, String prenom, Integer age, String adresse, String profession, String ethnie,
+                                     String poids, Integer taille, String groupeSanguin, String allergies) {}
 
     public record Fiche(Long sejourId, Long patientId, String patient, String numeroDossier, String unite, String chambre, String lit,
                         String motif, String medecinReferent, Instant entreeLe, boolean enCours, LocalDate jour, List<VueLigne> lignes,
