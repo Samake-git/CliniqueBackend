@@ -43,6 +43,8 @@ public class AdminControlleur {
     private static final Set<String> ROLES_SYSTEME = Set.of("ADMIN", "PATIENT", "MEDECIN", "RECEPTIONNISTE", "LABORANTIN", "INFIRMIER", "SAGE_FEMME", "KINESITHERAPEUTE", "CAISSIER", "PHARMACIEN", "COMPTABLE");
 
     @Autowired
+    private Gestion.Clinique.Samake.Journal.JournalService journal;
+    @Autowired
     private DepartementRepository departementRepository;
     @Autowired
     private DepartementService departementService;
@@ -79,22 +81,6 @@ public class AdminControlleur {
 
 
     // Endpoint pour modifier mot de passe
-
-    @PutMapping("/modifierMotDePasse")
-    public ResponseEntity<String> modifierMotDePasse(@RequestBody Map<String, String> requestBody) {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            String username = authentication.getName();
-            String nouveauMotDePasse = requestBody.get("nouveauMotDePasse");
-            if (nouveauMotDePasse == null || nouveauMotDePasse.isEmpty()) {
-                return ResponseEntity.badRequest().body("Le nouveau mot de passe ne peut pas être vide.");
-            }
-            String message = adminService.modifiermotDePasse(username, nouveauMotDePasse);
-            return ResponseEntity.ok(message);
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
-        }
-    }
 
     // Endpoint pour le Departement
 
@@ -254,7 +240,8 @@ public class AdminControlleur {
             return ResponseEntity.status(HttpStatus.CONFLICT).body("Email ou nom d'utilisateur déjà utilisé.");
         }
         try {
-            Set<String> permissions = permissionsJson == null ? Set.of() : lirePermissions(permissionsJson);
+            // Sans droits envoyés, le compte prend les droits de son rôle (et non « aucun droit »).
+            Set<String> permissions = permissionsJson == null ? null : lirePermissions(permissionsJson);
             // Créer un nouvel utilisateur
             Utilisateur nouvelUtilisateur = new Utilisateur();
             nouvelUtilisateur.setNom(nom);
@@ -512,6 +499,7 @@ public class AdminControlleur {
 
             // Sauvegarder l'utilisateur
             utilisateurRepository.save(nouvelUtilisateur);
+            journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.PATIENT, nouvelUtilisateur.getId(), "CREATION", "Fiche créée");
 
             // Envoyer un email de confirmation
             adminService.envoyerEmailConfirmation(nouvelUtilisateur);

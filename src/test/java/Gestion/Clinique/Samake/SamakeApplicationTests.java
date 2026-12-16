@@ -3,6 +3,7 @@ package Gestion.Clinique.Samake;
 import Gestion.Clinique.Samake.Model.Departement;
 import Gestion.Clinique.Samake.Model.MotifConsultation;
 import Gestion.Clinique.Samake.Model.Patient;
+import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Model.TypeAnalyse;
 import Gestion.Clinique.Samake.Repository.DepartementRepository;
 import Gestion.Clinique.Samake.Repository.MotifConsultationRepository;
@@ -29,6 +30,9 @@ import java.util.Map;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
+import static org.hamcrest.Matchers.not;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:keneyaso-smoke;MODE=MySQL",
@@ -47,6 +51,7 @@ class SamakeApplicationTests {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private RoleRepository roles;
+    @Autowired private Gestion.Clinique.Samake.Repository.UtilisateurRepository utilisateursLabo;
     @Autowired private DepartementRepository departements;
     @Autowired private PatientRepository patients;
     @Autowired private MotifConsultationRepository motifs;
@@ -87,15 +92,18 @@ class SamakeApplicationTests {
         String portail = "Bearer " + json.readTree(reponse).get("token").asText();
         mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION, portail))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("MOT_DE_PASSE_PROVISOIRE"));
-        mvc.perform(put("/api/patient/modifierMotDePasse").header(HttpHeaders.AUTHORIZATION, portail)
+        mvc.perform(put("/api/auth/mot-de-passe").header(HttpHeaders.AUTHORIZATION, portail)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", provisoire))))
                 .andExpect(status().isBadRequest());
-        mvc.perform(put("/api/patient/modifierMotDePasse").header(HttpHeaders.AUTHORIZATION, portail)
+        String nouveauJeton = mvc.perform(put("/api/auth/mot-de-passe").header(HttpHeaders.AUTHORIZATION, portail)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", "mon-secret-2026"))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/patient/consultations/afficher").header(HttpHeaders.AUTHORIZATION,
+                        "Bearer " + json.readTree(nouveauJeton).get("token").asText()))
                 .andExpect(status().isOk());
         // Mot de passe oublié : l'accueil en redonne un provisoire, l'identifiant ne change pas.
         mvc.perform(post("/api/medecin/patients/" + id + "/acces-portail").header(HttpHeaders.AUTHORIZATION, admin))
@@ -106,6 +114,180 @@ class SamakeApplicationTests {
                 .param("sexe", "Femme").param("adresse", "Bamako").param("age", "8")
                 .header(HttpHeaders.AUTHORIZATION, admin))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.accesPortail.identifiant").value("76554433-2"));
+    }
+
+    @Test
+    void leMedecinNeVoitAuLaboratoireQueSesPropresDemandes() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String drA = medecinLabo("labo-dra"), drB = medecinLabo("labo-drb");
+        Patient patient = new Patient();
+        patient.setNom("Sangare");
+        patient.setPrenom("Fanta");
+        patient.setPhone("70009922");
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("fanta-labo@example.test");
+        patient.setPassword(motsDePasse.encode("fanta-labo-test"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation (labo médecin)");
+        motif.setPrix(0);
+        motif = motifs.save(motif);
+        TypeAnalyse type = new TypeAnalyse();
+        type.setNom("NFS (labo médecin)");
+        type.setPrix(0);
+        type = typesAnalyses.save(type);
+        long ticketId = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Fièvre",
+                "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201)).get("id").asLong();
+        int consultation = json.readTree(envoyer(drA, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticketId,
+                "description", "Fièvre", "note", "Bilan"), 201)).get("id").asInt();
+        int deA = json.readTree(envoyer(drA, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.getId()), 201)).get("id").asInt();
+        int deAdmin = json.readTree(envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.getId()), 201)).get("id").asInt();
+
+        mvc.perform(get("/api/laboratoire/demandes").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", hasItem(deA))).andExpect(jsonPath("$[*].id", not(hasItem(deAdmin))));
+        mvc.perform(get("/api/laboratoire/demandes").header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", not(hasItem(deA))));
+        mvc.perform(get("/api/laboratoire/demandes/" + deA).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk());
+        mvc.perform(get("/api/laboratoire/demandes/" + deA).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/medecin/analyses/afficher/" + deA).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk());
+        mvc.perform(get("/api/medecin/analyses/afficher/" + deAdmin).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isNotFound());
+        // L'ancien registre n'est plus une porte d'entrée pour le médecin : il demande depuis la consultation.
+        envoyer(drA, "/api/medecin/analyses/ajouter",
+                Map.of("patient", Map.of("id", patient.getId()), "typeAnalyse", Map.of("id", type.getId())), 403);
+        int ancienAdmin = json.readTree(envoyer(admin, "/api/medecin/analyses/ajouter",
+                Map.of("patient", Map.of("id", patient.getId()), "typeAnalyse", Map.of("id", type.getId())), 200)).get("id").asInt();
+        mvc.perform(get("/api/medecin/analyses/page").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.contenu[*].id", not(hasItem(ancienAdmin))));
+        mvc.perform(get("/api/medecin/analyses/afficherTous").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", not(hasItem(ancienAdmin))));
+        // Le laboratoire et l'administration voient toutes les demandes.
+        mvc.perform(get("/api/laboratoire/demandes").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", hasItems(deA, deAdmin)));
+        // Les anciennes routes et les postes du laboratoire suivent la même règle.
+        mvc.perform(get("/api/laboratoire/comptes-rendus/" + consultation).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk());
+        mvc.perform(get("/api/laboratoire/comptes-rendus/" + consultation).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isForbidden());
+        // Le médecin imprime le compte rendu de sa consultation (tracé), pas celui d'un autre, ni en série.
+        mvc.perform(post("/api/laboratoire/comptes-rendus/impressions").header(HttpHeaders.AUTHORIZATION, drA)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consultationIds\":[" + consultation + "]}")).andExpect(status().isNoContent());
+        mvc.perform(post("/api/laboratoire/comptes-rendus/impressions").header(HttpHeaders.AUTHORIZATION, drB)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"consultationIds\":[" + consultation + "]}")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/laboratoire/etiquettes").param("ids", String.valueOf(deA)).header(HttpHeaders.AUTHORIZATION, drA))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/laborantin/type-analyses/ajouter").header(HttpHeaders.AUTHORIZATION, drA)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Interdit\",\"prix\":0}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/laborantin/resultats-examens/ajouter").header(HttpHeaders.AUTHORIZATION, drA)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nomExamen\":\"Interdit\"}")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/laborantin/resultats-examens/page").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/laboratoire/categories/usuelles").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isForbidden());
+        // Le médecin demande l'analyse mais ne saisit pas le résultat, et ne le voit pas avant validation et paiement.
+        String fiche = "/api/laboratoire/demandes/" + deA;
+        mvc.perform(post(fiche + "/saisir").header(HttpHeaders.AUTHORIZATION, drA)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"texte\":\"Valeur\"}")).andExpect(status().isForbidden());
+        mvc.perform(get(fiche + "/contexte").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isForbidden());
+        envoyerPut(admin, fiche + "/priorite", Map.of("priorite", "URGENT"));
+        mvc.perform(post(fiche + "/prelever").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"M-1\",\"nature\":\"Sang\"}")).andExpect(status().isOk());
+        mvc.perform(post(fiche + "/reception").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"accepte\":true}")).andExpect(status().isOk());
+        mvc.perform(post(fiche + "/saisir").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"texte\":\"Valeur confidentielle\"}")).andExpect(status().isOk());
+        mvc.perform(get(fiche).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultat").value("Valeur confidentielle"));
+        mvc.perform(get(fiche).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultat").doesNotExist()).andExpect(jsonPath("$.mesures").isEmpty());
+        mvc.perform(get("/api/laboratoire/demandes").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + deA + ")].resultat").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.nullValue())));
+        // Le médecin ne crée pas de motif de consultation, sauf si la direction le lui accorde.
+        mvc.perform(post("/api/medecin/motifconsultation/Creer").header(HttpHeaders.AUTHORIZATION, drA)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Interdit\",\"prix\":1000}")).andExpect(status().isForbidden());
+        mvc.perform(put("/api/medecin/motifconsultation/modifier/" + motif.getId()).header(HttpHeaders.AUTHORIZATION, drA)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Interdit\",\"prix\":1000}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/medecin/motifconsultation/Creer").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nom\":\"Motif direction\",\"prix\":1000}")).andExpect(status().isCreated());
+        // Et la maternité n'est plus dans les droits du médecin.
+        mvc.perform(get("/api/maternite/tableau").header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unTicketNeSuitQuUnMedecinDeLaPriseEnChargeAuTraitement() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        String drA = medecinLabo("ticket-dra"), drB = medecinLabo("ticket-drb");
+        String accueil = compteRole("ticket-accueil", "RECEPTIONNISTE");
+        Patient patient = new Patient();
+        patient.setNom("Coulibaly");
+        patient.setPrenom("Adama");
+        patient.setPhone("70008811");
+        patient.setRoleType(roles.findByNom("PATIENT").orElseThrow());
+        patient.setEmail("adama-ticket@example.test");
+        patient.setPassword(motsDePasse.encode("adama-ticket-test"));
+        patient = patients.save(patient);
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation (prise en charge)");
+        motif.setPrix(0);
+        motif = motifs.save(motif);
+        long ticket = json.readTree(envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Toux",
+                "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201)).get("id").asLong();
+        String prendre = "/api/medecin/ticket/prise-en-charge/" + ticket, rendre = "/api/medecin/ticket/liberer/" + ticket,
+                traiter = "/api/medecin/ticket/traiter/" + ticket;
+
+        // L'accueil ne prend pas un ticket en charge.
+        mvc.perform(put(prendre).header(HttpHeaders.AUTHORIZATION, accueil)).andExpect(status().isForbidden());
+        // Le Dr A le prend : l'état change et le ticket est à lui.
+        mvc.perform(put(prendre).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.etatLibelle").value("Pris en charge")).andExpect(jsonPath("$.prisParMoi").value(true))
+                .andExpect(jsonPath("$.priseEnCharge.medecin").value("ticket-dra MEDECIN"));
+        mvc.perform(put(prendre).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk());
+        // Le Dr B ne peut ni le prendre, ni le consulter, ni le rendre, ni le clore.
+        mvc.perform(put(prendre).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("déjà pris en charge par Dr ticket-dra")));
+        envoyer(drB, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticket, "description", "Toux", "note", ""), 409);
+        mvc.perform(put(rendre).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isConflict());
+        mvc.perform(put(traiter).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("Démarrez d'abord la consultation")));
+        mvc.perform(get("/api/receptionniste/ticket/afficher/" + ticket).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.prisParMoi").value(false)).andExpect(jsonPath("$.medecin").doesNotExist());
+        // Le Dr A le rend à la file : le Dr B peut alors le prendre et le consulter.
+        mvc.perform(put(rendre).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.etatLibelle").value("En attente")).andExpect(jsonPath("$.priseEnCharge").doesNotExist());
+        mvc.perform(put(prendre).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isOk());
+        envoyer(drB, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticket, "description", "Toux", "note", ""), 201);
+        mvc.perform(get("/api/receptionniste/ticket/afficher/" + ticket).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.etatLibelle").value("En consultation"));
+        mvc.perform(put(rendre).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isConflict());
+        mvc.perform(put(traiter).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isConflict());
+        mvc.perform(put(traiter).header(HttpHeaders.AUTHORIZATION, drB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.etatLibelle").value("Traité"));
+        mvc.perform(put(prendre).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isConflict());
+    }
+
+    /** La publication des résultats exige un laborantin habilité : l'administration ne valide pas à sa place. */
+    private String biologiste() throws Exception {
+        String email = "biologiste-tests@example.test";
+        if (utilisateursLabo.findByEmail(email).isEmpty()) {
+            Utilisateur b = new Utilisateur();
+            b.setNom("Biologiste");
+            b.setPrenom("Tests");
+            b.setEmail(email);
+            b.setPassword(motsDePasse.encode("mdp-biologiste-tests"));
+            b.setRoleType(roles.findByNom("LABORANTIN").orElseThrow());
+            utilisateursLabo.save(b);
+        }
+        return login(email, "mdp-biologiste-tests");
+    }
+
+    private String medecinLabo(String identifiant) throws Exception {
+        return compteRole(identifiant, "MEDECIN");
+    }
+
+    private String compteRole(String identifiant, String role) throws Exception {
+        Utilisateur m = new Utilisateur();
+        m.setNom(role);
+        m.setPrenom(identifiant);
+        m.setEmail(identifiant + "@example.test");
+        m.setPassword(motsDePasse.encode("mdp-" + identifiant));
+        m.setRoleType(roles.findByNom(role).orElseThrow());
+        utilisateursLabo.save(m);
+        return login(identifiant + "@example.test", "mdp-" + identifiant);
     }
 
     @Test
@@ -203,7 +385,7 @@ class SamakeApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(consultation))
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/receptionniste/ticket/afficher/{id}", ticketId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.etat").value("Traiter"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.etat").value("En consultation"));
         mvc.perform(get(triagePath).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.cloture").value(true))
                 .andExpect(jsonPath("$.revisions[0].priorite").value("PRIORITAIRE"))
@@ -306,7 +488,7 @@ class SamakeApplicationTests {
                 .andReturn().getResponse().getContentAsString();
         int analyseId = json.readTree(contenu).get("id").asInt();
         String demande = demandes + "/" + analyseId;
-        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, biologiste()))
                 .andExpect(status().isConflict());
         // Paiement avant prélèvement : une analyse de routine non réglée n'est pas prélevée…
         mvc.perform(post(demande + "/prelever").header(HttpHeaders.AUTHORIZATION, admin)
@@ -351,7 +533,7 @@ class SamakeApplicationTests {
                 .andExpect(jsonPath("$.mesures[1].classement").value("NON_CLASSE"))
                 .andReturn().getResponse().getContentAsString();
         String saisiLe = json.readTree(saisie).get("saisiLe").asText();
-        mvc.perform(post(demande + "/retour").header(HttpHeaders.AUTHORIZATION, admin)
+        mvc.perform(post(demande + "/retour").header(HttpHeaders.AUTHORIZATION, biologiste())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("saisiLe", saisiLe, "motif", "Vérifier la transcription"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("PRELEVEE"));
@@ -359,7 +541,7 @@ class SamakeApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(mesures))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String nouvelleSaisie = json.readTree(deuxiemeSaisie).get("saisiLe").asText();
-        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, biologiste())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("saisiLe", saisiLe, "communication", "Appel fictif"))))
                 .andExpect(status().isConflict());
@@ -378,10 +560,10 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.facture.lignes[?(@.analyseId == " + analyseId + ")]").exists());
         mvc.perform(get(caissePath + "/analyses").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
-        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, biologiste())
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("saisiLe", nouvelleSaisie))))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, admin)
+        mvc.perform(post(demande + "/valider").header(HttpHeaders.AUTHORIZATION, biologiste())
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
                                 Map.of("saisiLe", nouvelleSaisie, "communication", "Appel fictif au demandeur, contact confirmé"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.etape").value("VALIDEE"))
@@ -428,7 +610,7 @@ class SamakeApplicationTests {
         var rectification = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(mesures.replace("\"valeur\":\"5,2\"", "\"valeur\":\"8\""));
         rectification.put("revision", 1);
         rectification.put("motif", "Rectification fictive");
-        mvc.perform(post(demande + "/rectifier").header(HttpHeaders.AUTHORIZATION, admin)
+        mvc.perform(post(demande + "/rectifier").header(HttpHeaders.AUTHORIZATION, biologiste())
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(rectification)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.versionRapport").value(2));
         mvc.perform(get(demande + "/rapports/1").header(HttpHeaders.AUTHORIZATION, admin))
@@ -1060,7 +1242,11 @@ class SamakeApplicationTests {
                 "tensionDiastolique", 80, "pouls", 104, "saturation", 96, "douleur", 4), 201));
         org.junit.jupiter.api.Assertions.assertEquals(39.2, fiche.get("constantes").get(0).get("temperature").asDouble());
         // Le dossier patient reprend les relevés de l'hospitalisation, pour ses courbes.
-        mvc.perform(get("/api/dossiers/" + patient.getId()).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+        String praticien = medecinLabo("medecin-soins");
+        String ouverture = json.readTree(envoyer(praticien, "/api/dossiers/" + patient.getId() + "/ouvrir",
+                Map.of("motDePasse", "mdp-medecin-soins"), 200)).get("jeton").asText();
+        mvc.perform(get("/api/dossiers/" + patient.getId()).header(HttpHeaders.AUTHORIZATION, praticien)
+                        .header("X-Ouverture-Dossier", ouverture)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.constantes[0].temperature").value(39.2))
                 .andExpect(jsonPath("$.constantes[0].source").value("HOSPITALISATION"))
                 .andExpect(jsonPath("$.hospitalisations[0].id").value(sejour))
@@ -1753,7 +1939,9 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals("BAS", mesureLabo(mesures, "VGM").get("classement").asText());
         org.junit.jupiter.api.Assertions.assertEquals("4.80", mesureLabo(mesures, "NEUT").get("valeur").asText());
         org.junit.jupiter.api.Assertions.assertEquals("Valeur calculée", mesureLabo(mesures, "CCMH").get("commentaire").asText());
-        envoyer(admin, demandeNfs + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+        // L'administration ne publie pas un résultat : il faut un laborantin habilité.
+        envoyer(admin, demandeNfs + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 403);
+        envoyer(biologiste(), demandeNfs + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
 
         // Créatinine : DFG CKD-EPI 2021 calculé selon l'âge et le sexe.
         String demandeCrea = demandeLabo(admin, premiere, crea);
@@ -1762,7 +1950,7 @@ class SamakeApplicationTests {
         saisie = json.readTree(envoyer(admin, demandeCrea + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("CREA", "70"))), 200));
         int dfg = mesureLabo(saisie.get("mesures"), "DFG").get("valeur").asInt();
         org.junit.jupiter.api.Assertions.assertTrue(dfg >= 100 && dfg <= 106, "DFG " + dfg);
-        envoyer(admin, demandeCrea + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+        envoyer(biologiste(), demandeCrea + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
 
         // TDR : réponse prise dans la liste fermée, quelle que soit la casse ; une réponse hors liste est refusée.
         String demandeTdr = demandeLabo(admin, premiere, tdr);
@@ -1772,7 +1960,7 @@ class SamakeApplicationTests {
         saisie = json.readTree(envoyer(admin, demandeTdr + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("TDR_PALU", "positif"))), 200));
         org.junit.jupiter.api.Assertions.assertEquals("Positif", saisie.get("mesures").get(0).get("valeur").asText());
         org.junit.jupiter.api.Assertions.assertEquals("HORS_REFERENCE", saisie.get("mesures").get(0).get("classement").asText());
-        envoyer(admin, demandeTdr + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+        envoyer(biologiste(), demandeTdr + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
 
         var compteRendu = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus/" + premiere).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
@@ -1789,7 +1977,7 @@ class SamakeApplicationTests {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         org.junit.jupiter.api.Assertions.assertEquals("70", trouver(contexte.get("anteriorites"), "code", "CREA").get("valeur").asText());
         saisie = json.readTree(envoyer(admin, demandeCrea2 + "/saisir", Map.of("mesures", mesuresLabo(contexte, Map.of("CREA", "140"))), 200));
-        envoyer(admin, demandeCrea2 + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+        envoyer(biologiste(), demandeCrea2 + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
         compteRendu = json.readTree(mvc.perform(get("/api/laboratoire/comptes-rendus/" + seconde).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         var ligne = compteRendu.get("sections").get(0).get("examens").get(0).get("lignes").get(0);
@@ -2043,9 +2231,9 @@ class SamakeApplicationTests {
         var repare = json.readTree(envoyer(admin, interventions, Map.of("nature", "REPARATION", "description", "Lampe remplacée",
                 "intervenant", "Technicien fournisseur"), 201));
         org.junit.jupiter.api.Assertions.assertEquals("A_REFAIRE", repare.get("etatControle").asText());
-        envoyer(admin, demande + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 409);
+        envoyer(biologiste(), demande + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 409);
         envoyer(admin, mesures, Map.of("valeur", 1.01), 201);
-        envoyer(admin, demande + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
+        envoyer(biologiste(), demande + "/valider", Map.of("saisiLe", saisie.get("saisiLe").asText()), 200);
 
         // Maintenance enregistrée : plus en retard. Historique et série de Levey-Jennings.
         var entretenu = json.readTree(envoyer(admin, interventions, Map.of("nature", "MAINTENANCE", "description", "Maintenance mensuelle"), 201));

@@ -32,19 +32,30 @@ public class DemandesLaboratoireController {
     @GetMapping
     public ResponseEntity<List<Vue>> liste(@RequestParam(required = false) Integer consultation, @RequestParam(required = false) Etape etape,
                            @RequestParam(defaultValue = "false") boolean urgentes, @RequestParam(required = false) String file,
-                           @RequestParam(defaultValue = "0") int page) {
-        var resultat = labo.lister(consultation, etape, urgentes, file, page);
-        return ResponseEntity.ok().header("X-Has-Next-Page", Boolean.toString(resultat.hasNext())).body(resultat.getContent());
+                           @RequestParam(defaultValue = "0") int page, @AuthenticationPrincipal Utilisateur lecteur) {
+        var resultat = labo.lister(consultation, etape, urgentes, file, page, lecteur);
+        return ResponseEntity.ok().header("X-Has-Next-Page", Boolean.toString(resultat.hasNext()))
+                .body(resultat.getContent().stream().map(v -> labo.pourLecteur(v, lecteur)).toList());
     }
 
     @GetMapping("/{id}")
-    public Vue consulter(@PathVariable int id) { return labo.consulter(id); }
+    public Vue consulter(@PathVariable int id, @AuthenticationPrincipal Utilisateur lecteur) {
+        labo.verifierLecture(id, lecteur);
+        return labo.pourLecteur(labo.consulter(id), lecteur);
+    }
 
     @GetMapping("/{id}/contexte")
-    public LaboratoireService.ContexteSaisie contexte(@PathVariable int id) { return labo.contexte(id); }
+    public LaboratoireService.ContexteSaisie contexte(@PathVariable int id, @AuthenticationPrincipal Utilisateur lecteur) {
+        labo.verifierLecture(id, lecteur);
+        return labo.contexte(id);
+    }
 
     @GetMapping("/{id}/rapports/{revision}")
-    public RapportPublie rapport(@PathVariable int id, @PathVariable int revision) {
+    public RapportPublie rapport(@PathVariable int id, @PathVariable int revision, @AuthenticationPrincipal Utilisateur lecteur) {
+        labo.verifierLecture(id, lecteur);
+        if (!labo.resultatAccessible(id, lecteur))
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Le résultat sera visible quand le laboratoire l'aura validé et que le patient l'aura payé.");
         return new RapportPublie(labo.rapport(id, revision), labo.consulter(id).versionRapport(), resultatsPatient.regle(id));
     }
 
@@ -84,7 +95,7 @@ public class DemandesLaboratoireController {
 
     @PostMapping("/{id}/retour")
     public Vue retour(@PathVariable int id, @RequestBody Retour demande, @AuthenticationPrincipal Utilisateur auteur) {
-        return labo.retourSaisie(id, demande.motif(), demande.saisiLe(), auteur.getId());
+        return labo.retourSaisie(id, demande.motif(), demande.saisiLe(), auteur);
     }
 
     @PostMapping("/{id}/rectifier")

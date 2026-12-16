@@ -1,6 +1,7 @@
 package Gestion.Clinique.Samake.SecurityConfig;
 
 import Gestion.Clinique.Samake.Service.UtilisateurService;
+import Gestion.Clinique.Samake.Model.Utilisateur;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -10,7 +11,6 @@ import lombok.AllArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
@@ -58,8 +58,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     /** Ce qu'un compte au mot de passe provisoire peut appeler : changer son mot de passe et lire l'établissement. */
     private static boolean autoriseAvantChangement(HttpServletRequest request) {
         String chemin = request.getRequestURI();
-        return chemin.equals("/api/patient/modifierMotDePasse") || chemin.startsWith("/api/patient/session")
-                || chemin.startsWith("/api/auth/") || chemin.startsWith("/api/structure/logo");
+        return java.util.Set.of("/api/patient/session", "/api/auth/mot-de-passe",
+                "/api/auth/permissions", "/api/auth/logout", "/api/auth/login", "/api/structure/logo").contains(chemin);
     }
 
     private void authenticate(String jwtToken, HttpServletRequest request) {
@@ -69,10 +69,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 return;
             }
 
-            UserDetails userDetails = userEmail.startsWith("plateforme:") ? plateforme.resolve(userEmail)
+            var details = userEmail.startsWith("plateforme:") ? plateforme.resolve(userEmail)
                 : utilisateurService.loadUserByUsername(userEmail);
-            if (userDetails == null) return;
-            if (!userDetails.isEnabled() || !jwtUtile.isTokenValid(jwtToken, userDetails)) {
+            if (!(details instanceof Utilisateur userDetails) || !userDetails.isEnabled() || !jwtUtile.isTokenValid(jwtToken, userDetails)) {
                 return;
             }
 

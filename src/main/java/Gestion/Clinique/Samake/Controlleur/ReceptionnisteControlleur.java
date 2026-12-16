@@ -91,6 +91,18 @@ public class ReceptionnisteControlleur {
         }
     }
 
+    /** Inscription rapide : la fiche du patient (nom, téléphone) et son ticket en une seule fois. */
+    @PostMapping("/ticket/rapide")
+    public ResponseEntity<?> ajouterTicketRapide(@RequestBody Gestion.Clinique.Samake.DTO.TicketRapideRequest demande) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(ticketService.ajouterTicketRapide(demande));
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+        }
+    }
+
     // Endpoint pour supprimer un ticket par son ID
     @DeleteMapping("/ticket/supprimer/{id}")
     public ResponseEntity<?> supprimerTicket(@PathVariable Long id) { // Changez int en Long

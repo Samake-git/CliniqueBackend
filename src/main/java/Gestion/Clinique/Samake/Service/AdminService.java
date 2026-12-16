@@ -30,6 +30,8 @@ public class AdminService {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private Gestion.Clinique.Samake.Journal.JournalService journal;
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
@@ -310,6 +312,11 @@ public class AdminService {
         }
 
         Patient patientExistant = (Patient) utilisateurExistant;
+        var avant = Gestion.Clinique.Samake.Journal.JournalService.fiche(patientExistant);
+        // Groupe sanguin et poids relèvent du dossier médical : seuls ceux qui le tiennent (ou la direction) les changent.
+        boolean soignant = authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "DOSSIER.UPDATE".equals(a.getAuthority()));
+        String groupeAvant = patientExistant.getGroupeSanguin(), poidsAvant = patientExistant.getPoids();
         // Mettre à jour les informations du patient
         patientExistant.setNom(patientModifie.getNom());
         patientExistant.setPrenom(patientModifie.getPrenom());
@@ -330,13 +337,23 @@ public class AdminService {
             patientExistant.setPhotos(patientModifie.getPhotos());
         }
 
+        if (!soignant) {
+            patientExistant.setGroupeSanguin(groupeAvant);
+            patientExistant.setPoids(poidsAvant);
+        }
+
         // Si un nouveau mot de passe est fourni, mettre à jour le mot de passe
         if (nouveauMotDePasse != null && !nouveauMotDePasse.isEmpty()) {
             patientExistant.setPassword(passwordEncoder.encode(nouveauMotDePasse));
         }
 
         // Sauvegarder les modifications
-        return utilisateurRepository.save(patientExistant);
+        Patient enregistre = utilisateurRepository.save(patientExistant);
+        String changements = Gestion.Clinique.Samake.Journal.JournalService.differences(avant, Gestion.Clinique.Samake.Journal.JournalService.fiche(enregistre));
+        if (nouveauMotDePasse != null && !nouveauMotDePasse.isEmpty())
+            changements = (changements.isEmpty() ? "" : changements + " ; ") + "Mot de passe du portail changé";
+        if (!changements.isEmpty()) journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.PATIENT, enregistre.getId(), "MODIFICATION", changements);
+        return enregistre;
 
     }
 
