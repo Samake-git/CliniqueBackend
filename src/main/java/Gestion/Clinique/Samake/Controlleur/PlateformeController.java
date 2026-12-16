@@ -40,6 +40,58 @@ public class PlateformeController {
         return structures.findAll();
     }
 
+    /** États reconnus par la recherche ; « Expire bientôt » = dans les 30 prochains jours. */
+    static final Set<String> ETATS = Set.of("TOUS", "ACTIVE", "EXPIRE_BIENTOT", "EXPIREE", "SUSPENDUE", "SANS_MODULE");
+    static final int JOURS_ALERTE = 30;
+
+    /** Liste paginée côté base : supporte des dizaines de milliers d'établissements. */
+    @GetMapping("/page")
+    public Gestion.Clinique.Samake.DTO.PageResultat<Structure> page(@AuthenticationPrincipal Utilisateur principal,
+            @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "TOUS") String etat,
+            @RequestParam(required = false) ModuleStructure module, @RequestParam(defaultValue = "recent") String tri,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int taille) {
+        verifier(principal);
+        if (!ETATS.contains(etat)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "État inconnu.");
+        if (q.length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recherche trop longue.");
+        org.springframework.data.domain.Sort ordre = switch (tri) {
+            case "nom" -> org.springframework.data.domain.Sort.by("nom").ascending();
+            case "echeance" -> org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Order.asc("abonnementJusquau").nullsLast());
+            default -> org.springframework.data.domain.Sort.by("id").descending();
+        };
+        LocalDate aujourdhui = LocalDate.now(java.time.ZoneOffset.UTC);
+        return Gestion.Clinique.Samake.DTO.PageResultat.de(structures.rechercher(Gestion.Clinique.Samake.DTO.PageResultat.motif(q), etat, module,
+                aujourdhui, aujourdhui.plusDays(JOURS_ALERTE), Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, ordre)));
+    }
+
+    /** Chiffres du tableau de bord, calculés par la base (quelques requêtes d'agrégat, quel que soit le nombre d'établissements). */
+    @GetMapping("/indicateurs")
+    public Indicateurs indicateurs(@AuthenticationPrincipal Utilisateur principal) {
+        verifier(principal);
+        LocalDate aujourdhui = LocalDate.now(java.time.ZoneOffset.UTC);
+        Map<ModuleStructure, TarifModule> prix = new EnumMap<>(ModuleStructure.class);
+        tarifs.findAll().forEach(t -> prix.put(t.getModule(), t));
+        Map<ModuleStructure, Long> parModule = new EnumMap<>(ModuleStructure.class);
+        for (Object[] ligne : structures.enServiceParModule(aujourdhui)) parModule.put((ModuleStructure) ligne[0], (Long) ligne[1]);
+        long revenu = 0;
+        boolean tarifsManquants = false;
+        List<ModuleEnService> modules = new ArrayList<>();
+        for (ModuleStructure m : ModuleStructure.values()) {
+            long n = parModule.getOrDefault(m, 0L);
+            Long mensuel = prix.get(m) == null ? null : prix.get(m).getMontantMensuel();
+            if (n > 0 && mensuel == null) tarifsManquants = true;
+            if (mensuel != null) revenu += n * mensuel;
+            modules.add(new ModuleEnService(m, m.libelle(), n, mensuel));
+        }
+        long total = structures.count(), suspendues = structures.countByActiveFalse(), expirees = structures.expirees(aujourdhui);
+        long sansModule = structures.sansModule(aujourdhui);
+        return new Indicateurs(total, total - suspendues - expirees - sansModule, structures.expirentBientot(aujourdhui, aujourdhui.plusDays(JOURS_ALERTE)),
+                expirees, suspendues, sansModule, revenu, tarifsManquants, modules);
+    }
+
+    public record ModuleEnService(ModuleStructure module, String libelle, long structures, Long montantMensuel) {}
+    public record Indicateurs(long total, long actives, long expirentBientot, long expirees, long suspendues, long sansModule,
+                              long revenuMensuel, boolean tarifsManquants, List<ModuleEnService> modules) {}
+
     @GetMapping("/tarifs")
     public List<Tarif> tarifs(@AuthenticationPrincipal Utilisateur principal) {
         verifier(principal);

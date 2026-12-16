@@ -56,10 +56,12 @@ public class TableauDeBordController {
 
     @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/laboratoire")
-    public Map<Etape, Long> laboratoire() {
+    public Map<Etape, Long> laboratoire(@org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
         EnumMap<Etape, Long> totaux = new EnumMap<>(Etape.class);
         for (Etape etape : Etape.values()) totaux.put(etape, 0L);
-        analyses.compterParEtape().forEach(ligne -> totaux.put(ligne.getEtape(), ligne.getTotal()));
+        // Un médecin ne voit que les demandes qu'il a faites, comme dans le laboratoire.
+        Long prescripteur = Gestion.Clinique.Samake.Service.LaboratoireService.prescripteurSeul(moi);
+        (prescripteur == null ? analyses.compterParEtape() : analyses.compterParEtapePour(prescripteur)).forEach(ligne -> totaux.put(ligne.getEtape(), ligne.getTotal()));
         return totaux;
     }
 

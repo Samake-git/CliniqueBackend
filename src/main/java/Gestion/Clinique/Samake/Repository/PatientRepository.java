@@ -3,8 +3,10 @@ package Gestion.Clinique.Samake.Repository;
 
 import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.DTO.PatientAccueil;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -12,6 +14,9 @@ import java.util.Optional;
 
 public interface PatientRepository extends JpaRepository<Patient, Long> {
     Optional<Patient> findByEmail(String Email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Patient> findForUpdateById(Long id);
 
     @Query("""
             select new Gestion.Clinique.Samake.DTO.PatientAccueil(p.id, p.nom, p.prenom, p.phone, p.numeroDossier, p.sexe,

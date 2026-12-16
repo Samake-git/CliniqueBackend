@@ -106,6 +106,64 @@ public class LaboratoireService {
     /** Vue avec l'état du règlement à la caisse, pour que le laborantin sache s'il peut prélever. */
     private Vue vue(Analyse analyse) { return new Vue(analyse, reglement.regle(analyse)); }
 
+    /**
+     * Sur le terrain, le médecin ne suit que les examens qu'il a prescrits : sans droit de paillasse ni de validation
+     * (et hors administration), la liste et les fiches se limitent à ses propres demandes. Renvoie son id, ou null.
+     */
+    public static Long prescripteurSeul(Utilisateur u) {
+        if (u == null || u.getRoleType() == null || "ADMIN".equals(u.getRoleType().getNom())) return null;
+        if ("MEDECIN".equals(u.getRoleType().getNom())) return u.getId();
+        var droits = u.permissionsEffectives();
+        return droits.contains("LABORATOIRE.UPDATE") || droits.contains("LABORATOIRE.VALIDER") ? null : u.getId();
+    }
+
+    public static boolean peutLireAnalyse(Analyse analyse, Utilisateur lecteur) {
+        if (lecteur == null || lecteur.getRoleType() == null) return false;
+        Long prescripteur = prescripteurSeul(lecteur);
+        return prescripteur == null || (analyse.getUser() != null && prescripteur.equals(analyse.getUser().getId()));
+    }
+
+    public Slice<Vue> lister(Integer consultation, Etape etape, boolean urgentes, String file, int page, Utilisateur lecteur) {
+        Long prescripteur = prescripteurSeul(lecteur);
+        if (prescripteur == null) return lister(consultation, etape, urgentes, file, page);
+        if (page < 0 || page > 100_000) throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
+        return analyses.demandesDe(prescripteur, consultation, etape, urgentes, PageRequest.of(page, 30)).map(this::vue);
+    }
+
+    /**
+     * Le médecin qui a seulement demandé l'examen n'en voit le résultat qu'une fois validé par le laboratoire et payé à la
+     * caisse, comme le compte rendu remis au patient. Le laboratoire et la direction voient tout.
+     */
+    public Vue pourLecteur(Vue vue, Utilisateur lecteur) {
+        if (prescripteurSeul(lecteur) == null) return vue;
+        Boolean regle = vue.regle() != null ? vue.regle() : Boolean.valueOf(reglement.regle(vue.id()));
+        return vue.etape() == Etape.VALIDEE && regle ? vue : vue.sansResultat();
+    }
+
+    /** Résultat publiable pour ce lecteur (prescripteur seul : validé et payé). */
+    public boolean resultatAccessible(int id, Utilisateur lecteur) {
+        if (prescripteurSeul(lecteur) == null) return true;
+        return analyses.findById(id).filter(a -> a.getEtape() == Etape.VALIDEE).map(reglement::regle).orElse(false);
+    }
+
+    /** Un compte rendu par consultation : visible du prescripteur seul s'il a demandé au moins un de ses examens. */
+    public boolean consultationVisible(int consultationId, Utilisateur lecteur) {
+        Long prescripteur = prescripteurSeul(lecteur);
+        if (prescripteur == null) return true;
+        return analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(consultationId).stream()
+                .anyMatch(a -> a.getUser() != null && prescripteur.equals(a.getUser().getId()));
+    }
+
+    /** Refuse la fiche d'une demande faite par un autre médecin. */
+    public void verifierLecture(int id, Utilisateur lecteur) {
+        Long prescripteur = prescripteurSeul(lecteur);
+        if (prescripteur == null) return;
+        Analyse a = analyses.findById(id).filter(x -> x.getEtape() != null)
+                .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Demande introuvable."));
+        if (!peutLireAnalyse(a, lecteur))
+            throw erreur(HttpStatus.FORBIDDEN, "Cette demande a été faite par un autre médecin.");
+    }
+
     public Vue consulter(int id) {
         return analyses.findById(id).filter(a -> a.getEtape() != null).map(this::vue)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Demande introuvable."));
@@ -233,7 +291,9 @@ public class LaboratoireService {
     }
 
     @Transactional
-    public Vue retourSaisie(int id, String motif, Instant saisieAttendue, Long auteurId) {
+    public Vue retourSaisie(int id, String motif, Instant saisieAttendue, Utilisateur auteur) {
+        verifierHabilitationPublication(auteur);
+        Long auteurId = auteur.getId();
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.A_VALIDER);
         verifierSaisie(analyse, saisieAttendue);
@@ -289,6 +349,7 @@ public class LaboratoireService {
 
     @Transactional
     public Vue valider(int id, Instant saisieAttendue, String communication, String conclusion, Utilisateur auteur) {
+        verifierHabilitationPublication(auteur);
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.A_VALIDER);
         verifierSaisie(analyse, saisieAttendue);
@@ -299,6 +360,7 @@ public class LaboratoireService {
     @Transactional
     public Vue rectifier(int id, int revision, List<MesureLaboratoire> mesures, String valeur, String motif,
                          String communication, String conclusion, Utilisateur auteur) {
+        verifierHabilitationPublication(auteur);
         Analyse analyse = verrouiller(id);
         attendre(analyse, Etape.VALIDEE);
         if (analyse.getVersionRapport() == null || analyse.getVersionRapport() != revision) {
@@ -311,6 +373,13 @@ public class LaboratoireService {
         analyse.getMesures().addAll(lignes);
         analyse.setBrouillonResultat(lignes.isEmpty() ? texte(valeur, 2000, "Saisissez le résultat.") : null);
         return produireRapport(analyse, auteur, revision + 1, precedent.getExamen(), motifValide, communication, conclusion);
+    }
+
+    private void verifierHabilitationPublication(Utilisateur auteur) {
+        if (auteur == null || auteur.getRoleType() == null || !"LABORANTIN".equals(auteur.getRoleType().getNom())
+                || !auteur.permissionsEffectives().contains(Permission.LABORATOIRE_VALIDER.code())) {
+            throw erreur(HttpStatus.FORBIDDEN, "La publication nécessite un compte de laboratoire habilité.");
+        }
     }
 
     private List<MesureLaboratoire> mesuresRectifiees(Analyse analyse, RapportLaboratoire precedent, List<MesureLaboratoire> mesures) {
@@ -672,7 +741,10 @@ public class LaboratoireService {
         }
     }
 
-    public CompteRendu compteRendu(int consultationId) {
+    public CompteRendu compteRendu(int consultationId) { return compteRendu(consultationId, false); }
+
+    /** paye : n'y mettre que les examens réglés à la caisse (les autres restent « en cours » pour le prescripteur). */
+    public CompteRendu compteRendu(int consultationId, boolean paye) {
         Consultation consultation = consultations.findById(consultationId)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
         var demandes = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(consultationId, PageRequest.of(0, 60))
@@ -686,7 +758,7 @@ public class LaboratoireService {
         for (Analyse analyse : demandes) {
             if (analyse.getEtape() == Etape.ANNULEE) continue;
             if (profil == null || analyse.getPreleveLe() != null) profil = profil(analyse);
-            if (analyse.getVersionRapport() == null) {
+            if (analyse.getVersionRapport() == null || (paye && !reglement.regle(analyse))) {
                 enCours.add(new EnCours(analyse.getId(), analyse.getTypeAnalyse().getNom(), analyse.getEtape()));
                 continue;
             }
@@ -978,6 +1050,16 @@ public class LaboratoireService {
                       String bilan, String renseignements, String echantillonAttendu, Long appareilId, String appareil,
                       String categorie, Boolean regle) {
         public Vue(Analyse analyse) { this(analyse, null); }
+
+        /** Même fiche, sans valeur saisie ni paramètre mesuré : ce qu'un prescripteur voit avant validation et paiement. */
+        public Vue sansResultat() {
+            return new Vue(id, consultationId, ticketId, patient, examen, typeId, etape, tarif, preleveLe, prelevePar, saisiLe, saisiPar,
+                    null, List.of(), termineLe, terminePar, motifAnnulation, codeEchantillon, natureEchantillon, recuLe,
+                    resultatVisible() ? versionRapport : null, journal, priorite, demandeLe, delaiMinutes, echeance, enRetard, dansLesDelais,
+                    bilan, renseignements, echantillonAttendu, appareilId, appareil, categorie, regle);
+        }
+
+        private boolean resultatVisible() { return etape == Etape.VALIDEE && Boolean.TRUE.equals(regle); }
 
         /** regle : l’analyse est réglée à la caisse (null quand l’information n’a pas été calculée). */
         public Vue(Analyse analyse, Boolean regle) {

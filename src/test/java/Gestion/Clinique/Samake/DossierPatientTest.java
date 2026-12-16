@@ -44,10 +44,13 @@ class DossierPatientTest {
     @Autowired private UtilisateurRepository utilisateurs;
     @Autowired private MotifConsultationRepository motifs;
     @Autowired private PasswordEncoder motsDePasse;
+    /** Jeton d'ouverture du dossier (mot de passe retapé), envoyé avec chaque requête du test. */
+    private String ouverture = "";
 
     @Test
     void dossierCompletDuPatient() throws Exception {
         String admin = login("admin-dossier@example.test", "test-admin-password");
+        String praticien = medecin("dossier-complet", "Mariam");
         int annee = LocalDate.now().getYear();
         LocalDate naissance = LocalDate.now().minusMonths(8).minusDays(3);
 
@@ -67,7 +70,9 @@ class DossierPatientTest {
 
         long id = bebe.get("id").asLong();
         String dossier = "/api/dossiers/" + id;
-        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, praticien)).andExpect(status().isPreconditionRequired());
+        ouverture = ouvrir(praticien, id, "mdp-dossier-complet");
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, praticien).header("X-Ouverture-Dossier", ouverture))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.identite.numeroDossier").value(numero))
                 .andExpect(jsonPath("$.identite.ageLibelle").value("8 mois"))
@@ -87,28 +92,28 @@ class DossierPatientTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].code", startsWith("B50")))
                 .andExpect(jsonPath("$[0].chapitre").value("Maladies infectieuses et parasitaires"));
 
-        String allergie = envoyer(admin, dossier + "/allergies",
+        String allergie = envoyer(praticien, dossier + "/allergies",
                 Map.of("agent", "Amoxicilline", "categorie", "MEDICAMENT", "severite", "SEVERE", "reaction", "Urticaire géante"), 201);
         long allergieId = json.readTree(allergie).get("id").asLong();
-        envoyer(admin, dossier + "/allergies/" + allergieId + "/retirer", Map.of("motif", ""), 400);
-        envoyer(admin, dossier + "/allergies/" + allergieId + "/retirer", Map.of("motif", "Test de provocation négatif"), 200);
-        envoyer(admin, dossier + "/allergies/" + allergieId + "/retirer", Map.of("motif", "Encore"), 409);
+        envoyer(praticien, dossier + "/allergies/" + allergieId + "/retirer", Map.of("motif", ""), 400);
+        envoyer(praticien, dossier + "/allergies/" + allergieId + "/retirer", Map.of("motif", "Test de provocation négatif"), 200);
+        envoyer(praticien, dossier + "/allergies/" + allergieId + "/retirer", Map.of("motif", "Encore"), 409);
 
-        String antecedent = envoyer(admin, dossier + "/antecedents",
+        String antecedent = envoyer(praticien, dossier + "/antecedents",
                 Map.of("categorie", "FAMILIAL", "codeCim10", "i10", "depuis", "Mère"), 201);
         org.junit.jupiter.api.Assertions.assertEquals("Hypertension essentielle (primitive)",
                 json.readTree(antecedent).get("libelle").asText());
-        envoyer(admin, dossier + "/antecedents", Map.of("categorie", "MEDICAL", "codeCim10", "ZZZ"), 400);
+        envoyer(praticien, dossier + "/antecedents", Map.of("categorie", "MEDICAL", "codeCim10", "ZZZ"), 400);
 
-        String diagnostic = envoyer(admin, dossier + "/diagnostics",
+        String diagnostic = envoyer(praticien, dossier + "/diagnostics",
                 Map.of("code", "b50.9", "certitude", "SUSPECTE", "rang", "PRINCIPAL"), 201);
         long diagnosticId = json.readTree(diagnostic).get("id").asLong();
-        envoyer(admin, dossier + "/diagnostics/" + diagnosticId + "/confirmer", Map.of(), 200);
-        envoyer(admin, dossier + "/diagnostics/" + diagnosticId + "/confirmer", Map.of(), 409);
-        envoyer(admin, dossier + "/diagnostics", Map.of("code", "X00.0"), 400);
-        envoyer(admin, dossier + "/diagnostics", Map.of("code", "J18.9", "date", LocalDate.now().plusDays(1).toString()), 400);
-        String second = envoyer(admin, dossier + "/diagnostics", Map.of("code", "D50.9", "rang", "SECONDAIRE"), 201);
-        envoyer(admin, dossier + "/diagnostics/" + json.readTree(second).get("id").asLong() + "/annuler",
+        envoyer(praticien, dossier + "/diagnostics/" + diagnosticId + "/confirmer", Map.of(), 200);
+        envoyer(praticien, dossier + "/diagnostics/" + diagnosticId + "/confirmer", Map.of(), 409);
+        envoyer(praticien, dossier + "/diagnostics", Map.of("code", "X00.0"), 400);
+        envoyer(praticien, dossier + "/diagnostics", Map.of("code", "J18.9", "date", LocalDate.now().plusDays(1).toString()), 400);
+        String second = envoyer(praticien, dossier + "/diagnostics", Map.of("code", "D50.9", "rang", "SECONDAIRE"), 201);
+        envoyer(praticien, dossier + "/diagnostics/" + json.readTree(second).get("id").asLong() + "/annuler",
                 Map.of("motif", "Erreur de saisie"), 200);
 
         MotifConsultation motif = new MotifConsultation();
@@ -124,7 +129,7 @@ class DossierPatientTest {
                 "frequenceRespiratoire", 42, "glycemie", 0.9), 201);
         envoyer(admin, triage, Map.of("priorite", "ROUTINE", "taille", 5), 409);
 
-        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, admin))
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, praticien).header("X-Ouverture-Dossier", ouverture))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.allergies[0].active").value(false))
                 .andExpect(jsonPath("$.allergies[0].motifRetrait").value("Test de provocation négatif"))
@@ -148,6 +153,73 @@ class DossierPatientTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void dossierProtegeParMotDePasseEtReserveAuxMedecinsAssocies() throws Exception {
+        String admin = login("admin-dossier@example.test", "test-admin-password");
+        String drA = medecin("dra", "Awa"), drB = medecin("drb", "Bakary");
+        long idB = utilisateurs.findByEmail("drb-dossier@example.test").orElseThrow().getId();
+        long id = creer(admin, "protege", Map.of("age", "30")).get("id").asLong();
+        String dossier = "/api/dossiers/" + id;
+
+        // Mauvais mot de passe, puis le Dr A ouvre le premier : il devient propriétaire.
+        mvc.perform(post(dossier + "/ouvrir").header(HttpHeaders.AUTHORIZATION, drA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motDePasse\":\"faux\"}")).andExpect(status().isUnauthorized());
+        String jetonA = ouvrir(drA, id, "mdp-dra");
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, drA).header("X-Ouverture-Dossier", jetonA)).andExpect(status().isOk());
+        mvc.perform(get(dossier + "/acces").header(HttpHeaders.AUTHORIZATION, drA).header("X-Ouverture-Dossier", jetonA))
+                .andExpect(jsonPath("$.proprietaire").value(true)).andExpect(jsonPath("$.membres.length()").value(1));
+
+        // Le Dr B est refusé, même avec son bon mot de passe ; le jeton du Dr A ne lui sert à rien.
+        mvc.perform(post(dossier + "/ouvrir").header(HttpHeaders.AUTHORIZATION, drB).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motDePasse\":\"mdp-drb\"}")).andExpect(status().isForbidden());
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, drB).header("X-Ouverture-Dossier", jetonA))
+                .andExpect(status().isPreconditionRequired());
+        // L'administration non plus ne lit pas le dossier.
+        mvc.perform(post(dossier + "/ouvrir").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motDePasse\":\"test-admin-password\"}")).andExpect(status().isForbidden());
+
+        // Le Dr A associe le Dr B : il peut ouvrir. Retiré, il perd l'accès tout de suite.
+        mvc.perform(post(dossier + "/acces").header(HttpHeaders.AUTHORIZATION, drA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"medecinId\":" + idB + "}")).andExpect(status().isPreconditionRequired());
+        mvc.perform(post(dossier + "/acces").header(HttpHeaders.AUTHORIZATION, drA).header("X-Ouverture-Dossier", jetonA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"medecinId\":" + idB + "}")).andExpect(status().isOk()).andExpect(jsonPath("$.membres.length()").value(2));
+        String jetonB = ouvrir(drB, id, "mdp-drb");
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, drB).header("X-Ouverture-Dossier", jetonB)).andExpect(status().isOk());
+        mvc.perform(post(dossier + "/acces").header(HttpHeaders.AUTHORIZATION, drB).header("X-Ouverture-Dossier", jetonB).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"medecinId\":" + idB + "}")).andExpect(status().isForbidden());
+        mvc.perform(delete(dossier + "/acces/" + idB).header(HttpHeaders.AUTHORIZATION, drA)
+                .header("X-Ouverture-Dossier", jetonA)).andExpect(status().isOk());
+        mvc.perform(get(dossier).header(HttpHeaders.AUTHORIZATION, drB).header("X-Ouverture-Dossier", jetonB)).andExpect(status().isForbidden());
+
+        mvc.perform(put(dossier + "/proprietaire").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("medecinId", idB, "motDePasse", "test-admin-password"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(dossier + "/proprietaire").header(HttpHeaders.AUTHORIZATION, drA).header("X-Ouverture-Dossier", jetonA)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("medecinId", idB))))
+                .andExpect(status().isOk());
+        mvc.perform(get(dossier + "/acces").header(HttpHeaders.AUTHORIZATION, drB)
+                .header("X-Ouverture-Dossier", ouvrir(drB, id, "mdp-drb")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.proprietaire").value(true));
+    }
+
+    private String medecin(String identifiant, String prenom) throws Exception {
+        Utilisateur m = new Utilisateur();
+        m.setNom("Medecin");
+        m.setPrenom(prenom);
+        m.setEmail(identifiant + "-dossier@example.test");
+        m.setPassword(motsDePasse.encode("mdp-" + identifiant));
+        m.setRoleType(roles.findByNom("MEDECIN").orElseThrow());
+        utilisateurs.save(m);
+        return login(identifiant + "-dossier@example.test", "mdp-" + identifiant);
+    }
+
+    private String ouvrir(String jeton, long patientId, String motDePasse) throws Exception {
+        String r = mvc.perform(post("/api/dossiers/" + patientId + "/ouvrir").header(HttpHeaders.AUTHORIZATION, jeton)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("motDePasse", motDePasse))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return json.readTree(r).get("jeton").asText();
+    }
+
     private JsonNode creer(String jeton, String identifiant, Map<String, String> identite) throws Exception {
         String reponse = patient(jeton, identifiant, identite).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
@@ -167,7 +239,7 @@ class DossierPatientTest {
     }
 
     private String envoyer(String jeton, String chemin, Map<String, ?> corps, int attendu) throws Exception {
-        return mvc.perform(post(chemin).header(HttpHeaders.AUTHORIZATION, jeton)
+        return mvc.perform(post(chemin).header(HttpHeaders.AUTHORIZATION, jeton).header("X-Ouverture-Dossier", ouverture)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps)))
                 .andExpect(status().is(attendu)).andReturn().getResponse().getContentAsString();
     }

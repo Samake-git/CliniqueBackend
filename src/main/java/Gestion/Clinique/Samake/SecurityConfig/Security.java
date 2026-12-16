@@ -51,7 +51,13 @@ public class Security {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/plateforme").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/inscription-structure").permitAll()
+                // Mot de passe oublié : réponse identique que le compte existe ou non, tentatives limitées.
+                .requestMatchers(HttpMethod.POST, "/api/auth/mot-de-passe-oublie", "/api/auth/reinitialiser-mot-de-passe").permitAll()
+                // Historique d'une fiche : le contrôleur vérifie le droit de lire cette fiche.
+                .requestMatchers(HttpMethod.GET, "/api/journal", "/api/journal/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/auth/permissions").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/auth/mot-de-passe").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/structure").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/structure").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/structure/logo", "/api/structure/cachet").hasRole("ADMIN")
@@ -81,6 +87,13 @@ public class Security {
                         MATERNITE_READ.code(), TRIAGE_READ.code(), REEDUCATION_READ.code());
         requests.requestMatchers(HttpMethod.GET, "/api/receptionniste/ticket/patients")
                 .hasAnyAuthority("ROLE_ADMIN", ACCUEIL_CREATE.code(), ACCUEIL_UPDATE.code());
+        // Prise en charge, remise et clôture d'un ticket : le médecin (ou la direction), pas l'accueil.
+        allow(requests, CONSULTATIONS_CREATE, HttpMethod.PUT, "/api/medecin/ticket/prise-en-charge/{id}",
+                "/api/medecin/ticket/liberer/{id}", "/api/medecin/ticket/traiter/{id}");
+        // Motifs de consultation (et leur tarif) : la direction, ou qui elle désigne (ACCUEIL.MOTIFS).
+        for (HttpMethod m : new HttpMethod[]{HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE})
+            allow(requests, ACCUEIL_MOTIFS, m, "/api/receptionniste/motifconsultation/**", "/api/medecin/motifconsultation/**",
+                    "/api/medecin/MotifConsultation/**");
         allowCrud(requests, ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
                 "/api/receptionniste/ticket/**", "/api/receptionniste/motifconsultation/**",
                 "/api/medecin/ticket/**", "/api/medecin/MotifConsultation/**", "/api/medecin/motifconsultation/**");
@@ -89,6 +102,12 @@ public class Security {
                 "/api/medecin/Consultation/**");
         allowCrud(requests, PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE, PRESCRIPTIONS_DELETE,
                 "/api/medecin/prescriptions/**", "/api/medecin/prescriptionDetail/**");
+        // Ancien registre des analyses : saisie réservée au laboratoire ; le médecin demande depuis la consultation.
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.POST, "/api/medecin/analyses/**");
+        // Ancien registre des résultats et catalogue : réservés à la paillasse (saisie) et au biologiste (catalogue, tarifs).
+        allowCrud(requests, LABORATOIRE_UPDATE, LABORATOIRE_UPDATE, LABORATOIRE_UPDATE, LABORATOIRE_UPDATE, "/api/laborantin/resultats-examens/**");
+        for (HttpMethod m : new HttpMethod[]{HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE})
+            allow(requests, LABORATOIRE_VALIDER, m, "/api/laborantin/CategorieAnalyse/**", "/api/laborantin/type-analyses/**");
         allowCrud(requests, LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE,
                 "/api/medecin/analyses/**", "/api/laborantin/CategorieAnalyse/**",
                 "/api/laborantin/type-analyses/**", "/api/laborantin/analyses/**", "/api/laborantin/resultats-examens/**");
@@ -101,6 +120,11 @@ public class Security {
         allow(requests, TRIAGE_READ, HttpMethod.GET, "/api/triage/tickets/{id}");
         allow(requests, TRIAGE_CREATE, HttpMethod.POST, "/api/triage/tickets/{id}");
         allow(requests, TRIAGE_UPDATE, HttpMethod.PUT, "/api/triage/tickets/{id}");
+        // Dossier protégé : ouverture par mot de passe ; la gestion des médecins associés est vérifiée par le service.
+        allow(requests, DOSSIER_READ, HttpMethod.POST, "/api/dossiers/{patientId}/ouvrir", "/api/dossiers/{patientId}/acces");
+        allow(requests, DOSSIER_READ, HttpMethod.GET, "/api/dossiers/{patientId}/acces");
+        allow(requests, DOSSIER_READ, HttpMethod.DELETE, "/api/dossiers/{patientId}/acces/{medecinId}");
+        allow(requests, DOSSIER_READ, HttpMethod.PUT, "/api/dossiers/{patientId}/proprietaire");
         allow(requests, DOSSIER_READ, HttpMethod.GET, "/api/dossiers/{patientId}", "/api/cim10");
         allow(requests, DOSSIER_CREATE, HttpMethod.POST, "/api/dossiers/{patientId}/allergies",
                 "/api/dossiers/{patientId}/antecedents", "/api/dossiers/{patientId}/diagnostics");
@@ -136,14 +160,16 @@ public class Security {
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/paiements/{idPaiement}/annuler");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/demandes", "/api/laboratoire/demandes/{id}",
-                "/api/laboratoire/demandes/{id}/rapports/{revision}", "/api/laboratoire/demandes/{id}/contexte",
+                "/api/laboratoire/demandes/{id}/rapports/{revision}",
                 "/api/laboratoire/comptes-rendus/{consultationId}", "/api/laboratoire/catalogue", "/api/laboratoire/comptes-rendus");
         allow(requests, LABORATOIRE_READ, HttpMethod.POST, "/api/laboratoire/comptes-rendus/impressions");
+        // Aide à la saisie (références, antériorités) : pour la paillasse seulement.
+        allow(requests, LABORATOIRE_UPDATE, HttpMethod.GET, "/api/laboratoire/demandes/{id}/contexte");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/catalogue/importer");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.PUT, "/api/laboratoire/types/{id}/catalogue");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/demandes", "/api/laboratoire/demandes/lot");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/dictionnaire");
-        allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/laboratoire/categories/usuelles");
+        allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/categories/usuelles");
         allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions",
                 "/api/laboratoire/etiquettes", "/api/laboratoire/delais", "/api/laboratoire/echantillons/{code}");
         allow(requests, LABORATOIRE_VALIDER, HttpMethod.POST, "/api/laboratoire/bilans", "/api/laboratoire/bilans/suggestions/{code}");
@@ -245,6 +271,16 @@ public class Security {
                 "/api/reeducation/prescriptions/{id}/refuser");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/reeducation/programmes/{id}/paiements/{reglement}/annuler");
+        // Assistant : audit, guide et statistiques pour la direction ; la conversation pour tout le personnel
+        // (le service refuse les comptes patients et vérifie ensuite les droits de chaque action).
+        requests.requestMatchers("/api/assistant/audit", "/api/assistant/audit/**", "/api/assistant/guide",
+                "/api/assistant/statistiques").hasRole("ADMIN");
+        requests.requestMatchers(HttpMethod.POST, "/api/assistant/message").authenticated();
+        requests.requestMatchers(HttpMethod.POST, "/api/assistant/avis", "/api/assistant/oublier").authenticated();
+        // « À traiter » : le contrôleur filtre chaque carte selon les droits et refuse les comptes patients.
+        requests.requestMatchers(HttpMethod.GET, "/api/tableau-de-bord/a-traiter").authenticated();
+        // Retours des structures (problèmes, idées) : tout le personnel ; le service écarte patients et plateforme.
+        requests.requestMatchers("/api/retours", "/api/retours/**").authenticated();
         requests.anyRequest().denyAll();
     }
 

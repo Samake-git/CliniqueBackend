@@ -29,7 +29,7 @@ public class TriageService {
         Ticket ticket = tickets.findById(ticketId).orElseThrow(this::ticketIntrouvable);
         Patient patient = patientDuTicket(ticket);
         return new Fiche(ticketId, patient.getId(), patient.getPrenom(), patient.getNom(),
-                "Traiter".equals(ticket.getEtat()),
+                triageClos(ticket),
                 revisions.findByTicket_IdOrderByRevisionDesc(ticketId).stream().map(Revision::new).toList());
     }
 
@@ -37,7 +37,7 @@ public class TriageService {
     public Revision enregistrer(Long ticketId, Demande demande, Long auteurId, boolean correction) {
         Ticket ticket = tickets.findForUpdateById(ticketId).orElseThrow(this::ticketIntrouvable);
         patientDuTicket(ticket);
-        if ("Traiter".equals(ticket.getEtat())) {
+        if (triageClos(ticket)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Le ticket est clôturé.");
         }
         var precedente = revisions.findFirstByTicket_IdOrderByRevisionDesc(ticketId);
@@ -124,5 +124,11 @@ public class TriageService {
                     saisie.getPoids(), saisie.getTaille(), saisie.getFrequenceRespiratoire(), saisie.getGlycemie(),
                     saisie.getImc(), "TRIAGE");
         }
+    }
+
+    /** Les constantes se figent dès que la consultation commence (ticket en consultation ou traité). */
+    private static boolean triageClos(Ticket ticket) {
+        return Gestion.Clinique.Samake.Model.EtatTicket.TRAITE.equals(ticket.getEtat())
+                || Gestion.Clinique.Samake.Model.EtatTicket.EN_CONSULTATION.equals(ticket.getEtat());
     }
 }

@@ -34,20 +34,28 @@ public class CatalogueLaboratoireController {
 
     @GetMapping("/comptes-rendus")
     public List<LaboratoireService.CompteRenduAImprimer> aImprimer(
-            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate jour) {
-        return labo.comptesRendusDuJour(jour);
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate jour,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        return labo.comptesRendusDuJour(jour).stream().filter(c -> labo.consultationVisible(c.consultationId(), moi)).toList();
     }
 
     @PostMapping("/comptes-rendus/impressions")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void impression(@RequestBody Impression demande,
                            @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur auteur) {
+        // Le médecin imprime le compte rendu de ses propres consultations ; l'impression en série reste au laboratoire.
+        if (LaboratoireService.prescripteurSeul(auteur) != null && (demande == null || demande.consultationIds() == null
+                || demande.consultationIds().size() != 1 || !labo.consultationVisible(demande.consultationIds().get(0), auteur)))
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN, "Impression en série réservée au laboratoire.");
         labo.tracerImpression(demande == null ? null : demande.consultationIds(), auteur.getId());
     }
 
     @GetMapping("/comptes-rendus/{consultationId}")
-    public LaboratoireService.CompteRendu compteRendu(@PathVariable int consultationId) {
-        return labo.compteRendu(consultationId);
+    public LaboratoireService.CompteRendu compteRendu(@PathVariable int consultationId,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        if (!labo.consultationVisible(consultationId, moi))
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN, "Ces analyses ont été demandées par un autre médecin.");
+        return labo.compteRendu(consultationId, LaboratoireService.prescripteurSeul(moi) != null);
     }
 
     public record Import(List<LaboratoireService.ChoixCatalogue> examens) {}

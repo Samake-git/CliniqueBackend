@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 
 public enum Permission {
-    ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
+    ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE, ACCUEIL_MOTIFS,
     PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, PATIENTS_DELETE,
     CONSULTATIONS_READ, CONSULTATIONS_CREATE, CONSULTATIONS_UPDATE, CONSULTATIONS_DELETE,
     PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE, PRESCRIPTIONS_DELETE,
@@ -42,6 +42,11 @@ public enum Permission {
      */
     public static boolean interditPourRole(Permission permission, String role) {
         if (permission == CAISSE_UPDATE && "RECEPTIONNISTE".equals(role)) return true;
+        if (permission == LABORATOIRE_VALIDER && !"LABORANTIN".equals(role) && !"ADMIN".equals(role)) return true;
+        // Le médecin ne saisit pas de résultat par défaut ; la direction peut le lui accorder (LABORATOIRE.UPDATE) dans
+        // « Droits d'accès ». La validation biologique reste au laboratoire (règle ci-dessus).
+        if ("MEDECIN".equals(role) && (permission == MATERNITE_READ || permission == MATERNITE_CREATE
+                || permission == MATERNITE_UPDATE)) return true;
         return ROLES_SANS_CAISSE.contains(role)
                 && (permission == CAISSE_CREATE || permission == CAISSE_UPDATE || permission == CAISSE_FACTURER || permission == DEPENSES_PAYER);
     }
@@ -53,25 +58,27 @@ public enum Permission {
         return switch (role) {
             case "ADMIN" -> EnumSet.allOf(Permission.class);
             case "RECEPTIONNISTE" -> EnumSet.of(
-                    ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE,
-                    PATIENTS_READ, CAISSE_READ, CAISSE_CREATE,
+                    ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE, ACCUEIL_DELETE, ACCUEIL_MOTIFS,
+                    PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, CAISSE_READ, CAISSE_CREATE,
                     HOSPITALISATION_READ, HOSPITALISATION_CREATE,
                     ASSURANCES_READ, ASSURANCES_CREATE,
                     REEDUCATION_READ);
+            // Le médecin : ce qui lui est propre (consulter, prescrire, demander des analyses, hospitaliser, ses rendez-vous),
+            // sans créer de motif de consultation (ACCUEIL.MOTIFS) ni saisir de résultat (LABORATOIRE.UPDATE), sauf accord de la direction.
+            // Il lit le résultat de ses demandes une fois validé par le laboratoire et payé à la caisse.
+            // plus la prise des constantes, faite par le médecin dans certaines structures.
             case "MEDECIN" -> EnumSet.of(
                     ACCUEIL_READ, ACCUEIL_UPDATE,
-                    TRIAGE_READ,
+                    TRIAGE_READ, TRIAGE_CREATE, TRIAGE_UPDATE,
                     DOSSIER_READ, DOSSIER_CREATE, DOSSIER_UPDATE,
-                    PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, PATIENTS_DELETE,
-                    CONSULTATIONS_READ, CONSULTATIONS_CREATE, CONSULTATIONS_UPDATE, CONSULTATIONS_DELETE,
-                    PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE, PRESCRIPTIONS_DELETE,
-                    LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE,
+                    PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE,
+                    CONSULTATIONS_READ, CONSULTATIONS_CREATE, CONSULTATIONS_UPDATE,
+                    PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE,
+                    LABORATOIRE_READ, LABORATOIRE_CREATE,
                     RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE,
                     HOSPITALISATION_READ, HOSPITALISATION_CREATE, HOSPITALISATION_UPDATE,
-                    ASSURANCES_READ,
-                    SOINS_READ, SOINS_CREATE, SOINS_PRESCRIRE,
-                    MATERNITE_READ, MATERNITE_CREATE, MATERNITE_UPDATE,
-                    REEDUCATION_READ, REEDUCATION_CREATE, REEDUCATION_UPDATE);
+                    SOINS_READ, SOINS_PRESCRIRE,
+                    REEDUCATION_READ, REEDUCATION_CREATE);
             case "INFIRMIER" -> EnumSet.of(
                     ACCUEIL_READ, PATIENTS_READ,
                     TRIAGE_READ, TRIAGE_CREATE, TRIAGE_UPDATE,
@@ -90,8 +97,10 @@ public enum Permission {
                     ACCUEIL_READ, PATIENTS_READ, PATIENTS_CREATE,
                     DOSSIER_READ,
                     REEDUCATION_READ, REEDUCATION_CREATE, REEDUCATION_UPDATE);
+            // La caisse peut aussi accueillir : créer le ticket et corriger l'identité du patient (tracé dans le journal),
+            // sans consultation ni dossier médical.
             case "CAISSIER" -> EnumSet.of(
-                    PATIENTS_READ, ACCUEIL_READ,
+                    PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, ACCUEIL_READ, ACCUEIL_CREATE, ACCUEIL_UPDATE,
                     CAISSE_READ, CAISSE_CREATE, CAISSE_FACTURER,
                     ASSURANCES_READ, ASSURANCES_CREATE,
                     DEPENSES_READ, DEPENSES_CREATE, DEPENSES_PAYER);
@@ -101,7 +110,7 @@ public enum Permission {
             case "PHARMACIEN" -> EnumSet.of(PATIENTS_READ,
                     PHARMACIE_READ, PHARMACIE_CREATE, PHARMACIE_UPDATE, PHARMACIE_STOCK);
             case "LABORANTIN" -> EnumSet.of(PATIENTS_READ,
-                    LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE);
+                    LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE, LABORATOIRE_VALIDER);
             default -> Set.of();
         };
     }
