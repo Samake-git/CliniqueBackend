@@ -30,9 +30,12 @@ public class ReqRep {
     private Long id;
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private String codeVerification;
     private RoleType roleType;
     private List<String> permissions;
     private List<String> modules;
+    private Boolean plateforme;
     /** Vrai tant que le patient n'a pas remplacé le mot de passe provisoire remis par l'établissement. */
     private boolean changementMotDePasse;
     private Utilisateur utilisateur;

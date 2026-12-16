@@ -82,10 +82,24 @@ public class OrganisationLaboratoireController {
     }
 
     @GetMapping("/echantillons/{code}")
-    public List<LaboratoireService.Vue> tube(@PathVariable String code) { return organisation.tube(code); }
+    public List<LaboratoireService.Vue> tube(@PathVariable String code,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        paillasse(moi);
+        return organisation.tube(code);
+    }
 
     @GetMapping("/etiquettes")
-    public List<Etiquette> etiquettes(@RequestParam List<Integer> ids) { return organisation.etiquettes(ids); }
+    public List<Etiquette> etiquettes(@RequestParam List<Integer> ids,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        paillasse(moi);
+        return organisation.etiquettes(ids);
+    }
+
+    /** Tubes et étiquettes : postes du laboratoire. Le médecin suit ses demandes depuis leur fiche. */
+    private static void paillasse(Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        if (LaboratoireService.prescripteurSeul(moi) != null)
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN, "Action réservée au laboratoire.");
+    }
 
     @GetMapping("/delais")
     public TableauDelais delais() { return organisation.delais(); }

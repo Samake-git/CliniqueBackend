@@ -16,7 +16,9 @@ public class WebConfig implements WebMvcConfigurer {
     public void addInterceptors(org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
         var persistence = new org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor();
         persistence.setEntityManagerFactory(entityManagerFactory);
-        registry.addWebRequestInterceptor(persistence).excludePathPatterns("/api/auth/login");
+        // Ces routes choisissent la structure du compte en cours de requête : pas de session ouverte avant.
+        registry.addWebRequestInterceptor(persistence).excludePathPatterns("/api/auth/login", "/api/auth/mot-de-passe-oublie",
+            "/api/auth/reinitialiser-mot-de-passe");
         registry.addInterceptor(modules);
     }
     @org.springframework.beans.factory.annotation.Autowired

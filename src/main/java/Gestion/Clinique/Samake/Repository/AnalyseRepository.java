@@ -24,6 +24,8 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
 
     @Query("select a.etape as etape, count(a) as total from Analyse a where a.etape is not null group by a.etape")
     List<TotalEtape> compterParEtape();
+    @Query("select a.etape as etape, count(a) as total from Analyse a where a.etape is not null and a.user.id = :prescripteur group by a.etape")
+    List<TotalEtape> compterParEtapePour(@org.springframework.data.repository.query.Param("prescripteur") Long prescripteur);
     long countByEtat(String enAttente);
     Optional<Analyse> findById(Long analyseId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -34,9 +36,19 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     List<Analyse> findByPatient(Patient patient);
     List<Analyse> findByPatient_IdAndEtapeOrderByIdDesc(Long patientId, Analyse.Etape etape);
     List<Analyse> findByEtapeIsNull();
+    List<Analyse> findByEtapeIsNullAndUser_Id(Long prescripteur);
     long countByPatient(Patient patient);
     boolean existsByConsultation_Id(Integer consultationId);
     Slice<Analyse> findByEtapeIsNotNullOrderByIdDesc(Pageable page);
+
+    /** Les demandes d'un seul prescripteur : un médecin ne voit au laboratoire que ce qu'il a lui-même demandé. */
+    @Query("select a from Analyse a where a.user.id = :prescripteur and a.etape is not null"
+            + " and (:consultation is null or a.consultation.id = :consultation) and (:etape is null or a.etape = :etape)"
+            + " and (:urgentes = false or a.priorite = Gestion.Clinique.Samake.Model.Analyse.Priorite.URGENT) order by a.id desc")
+    Slice<Analyse> demandesDe(@org.springframework.data.repository.query.Param("prescripteur") Long prescripteur,
+                              @org.springframework.data.repository.query.Param("consultation") Integer consultation,
+                              @org.springframework.data.repository.query.Param("etape") Analyse.Etape etape,
+                              @org.springframework.data.repository.query.Param("urgentes") boolean urgentes, Pageable page);
     Slice<Analyse> findByEtapeOrderByIdDesc(Analyse.Etape etape, Pageable page);
     Slice<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(Integer consultationId, Pageable page);
     List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
@@ -69,9 +81,10 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
      * filtrées par patient, type d'analyse, appareil ou numéro.
      */
     @Query("""
-        select a from Analyse a join a.patient p join a.typeAnalyse t where a.etape is null and (:motif = '%%'
+        select a from Analyse a join a.patient p join a.typeAnalyse t left join a.user auteur
+        where a.etape is null and (:prescripteur is null or auteur.id = :prescripteur) and (:motif = '%%'
           or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(t.nom, ''), ' ',
                           coalesce(a.appareilUtilise, ''), ' ', cast(a.id as string))) like :motif escape '\\')
         """)
-    Page<Analyse> rechercher(String motif, Pageable page);
+    Page<Analyse> rechercher(String motif, Long prescripteur, Pageable page);
 }

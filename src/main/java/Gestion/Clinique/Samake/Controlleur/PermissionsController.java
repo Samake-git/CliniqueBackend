@@ -28,6 +28,13 @@ public class PermissionsController {
         return Arrays.stream(Permission.values()).map(Permission::code).toList();
     }
 
+    /** Droits par défaut d'un rôle : servent de point de départ quand l'administrateur choisit les droits à la main. */
+    @GetMapping("/roles/{role}")
+    public List<String> parDefaut(@PathVariable String role) {
+        return Permission.defaultsForRole(role).stream().filter(p -> !Permission.interditPourRole(p, role))
+                .map(Permission::code).sorted().toList();
+    }
+
     @PutMapping("/comptes/{id}")
     @Transactional
     public DroitsCompte modifier(@PathVariable long id, @RequestBody Modification modification) {

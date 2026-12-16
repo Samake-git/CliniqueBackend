@@ -80,41 +80,41 @@ public class AnalyseService {
     }
 
     // Récupérer toutes les analyses
-    public List<Analyse> getAllAnalyses() {
-        return analyseRepository.findByEtapeIsNull();
+    public List<Analyse> getAllAnalyses(Utilisateur lecteur) {
+        Long prescripteur = LaboratoireService.prescripteurSeul(lecteur);
+        return prescripteur == null ? analyseRepository.findByEtapeIsNull()
+                : analyseRepository.findByEtapeIsNullAndUser_Id(prescripteur);
     }
 
     // Récupérer une analyse par ID
-    public Optional<Analyse> getAnalyseById(int id) {
-        return analyseRepository.findById(id);
+    public Optional<Analyse> getAnalyseById(int id, Utilisateur lecteur) {
+        return analyseRepository.findById(id).filter(a -> LaboratoireService.peutLireAnalyse(a, lecteur));
     }
 
     // Mettre à jour une analyse existante
     @Transactional
-    public Analyse updateAnalyse(int id, Analyse updatedAnalyse) {
-        Optional<Analyse> existingAnalyse = analyseRepository.findForUpdateById(id);
-        if (existingAnalyse.isPresent()) {
-            Analyse analyse = existingAnalyse.get();
-            verifierCircuitHistorique(analyse);
-            analyse.setAppareilUtilise(updatedAnalyse.getAppareilUtilise());
-            analyse.setDateAnalyse(updatedAnalyse.getDateAnalyse());
-            analyse.setTypeAnalyse(updatedAnalyse.getTypeAnalyse());
-            analyse.setPatient(updatedAnalyse.getPatient());
-            analyse.setUser(updatedAnalyse.getUser());
-            analyse.setCategorieAnalyse(updatedAnalyse.getCategorieAnalyse());
-            return analyseRepository.save(analyse);
-        } else {
-            throw new RuntimeException("Analyse introuvable avec ID: " + id);
-        }
+    public Analyse updateAnalyse(int id, Analyse updatedAnalyse, Utilisateur auteur) {
+        Analyse analyse = historiquePourEcriture(id, auteur);
+        analyse.setAppareilUtilise(updatedAnalyse.getAppareilUtilise());
+        analyse.setDateAnalyse(updatedAnalyse.getDateAnalyse());
+        analyse.setTypeAnalyse(updatedAnalyse.getTypeAnalyse());
+        analyse.setPatient(updatedAnalyse.getPatient());
+        analyse.setCategorieAnalyse(updatedAnalyse.getCategorieAnalyse());
+        return analyseRepository.save(analyse);
     }
 
     // Supprimer une analyse par ID
     @Transactional
-    public void deleteAnalyse(int id) {
+    public void deleteAnalyse(int id, Utilisateur auteur) {
+        analyseRepository.delete(historiquePourEcriture(id, auteur));
+    }
+
+    private Analyse historiquePourEcriture(int id, Utilisateur auteur) {
         Analyse analyse = analyseRepository.findForUpdateById(id)
+                .filter(a -> LaboratoireService.peutLireAnalyse(a, auteur))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         verifierCircuitHistorique(analyse);
-        analyseRepository.delete(analyse);
+        return analyse;
     }
 
     public long getAnalysesEnAttente() {
