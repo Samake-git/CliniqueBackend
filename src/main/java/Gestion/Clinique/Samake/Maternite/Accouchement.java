@@ -17,7 +17,7 @@ import java.util.Set;
  * et traitements. Les enfants sont des {@link NouveauNe}.
  */
 @Entity
-@Table(name = "accouchement", uniqueConstraints = @UniqueConstraint(name = "uk_accouchement_grossesse", columnNames = {"tenant_id", "grossesse_id"}))
+@Table(name = "accouchement", indexes = @Index(name = "idx_accouchement_survenu", columnList = "tenant_id, survenu_le"), uniqueConstraints = @UniqueConstraint(name = "uk_accouchement_grossesse", columnNames = {"tenant_id", "grossesse_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Accouchement extends StructureEntity {

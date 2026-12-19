@@ -50,7 +50,7 @@ public class Administration extends StructureEntity {
                    String auteurNom, String reference) {
         this.ligne = ligne;
         this.prevueLe = prevueLe;
-        this.faiteLe = Instant.now();
+        this.faiteLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
         this.statut = statut;
         this.quantite = quantite;
         this.commentaire = commentaire;

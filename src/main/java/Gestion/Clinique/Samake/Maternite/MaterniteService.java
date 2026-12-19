@@ -121,6 +121,66 @@ public class MaterniteService {
                 Arrays.stream(AlertesMaternite.CALENDRIER_OMS).boxed().toList());
     }
 
+    public enum VueListe { EN_COURS, RECENTES }
+    public enum FiltreListe { TOUTES, RISQUE, TERME, MANQUE }
+    public record PageGrossesses(List<Resume> lignes, long total, int page, int taille, int pages) { }
+
+    /** Taille des lots chargés en mémoire pour calculer alertes et rendez-vous (filtres « à risque » et « rendez-vous manqués »). */
+    private static final int LOT = 400;
+
+    /**
+     * Liste paginée de la maternité. La recherche, le terme et la pagination se font en base ; les filtres qui dépendent des alertes
+     * (risque, rendez-vous manqué) sont calculés lot par lot, sans jamais charger toute la base en une fois.
+     */
+    @Transactional(readOnly = true)
+    public PageGrossesses liste(VueListe vue, FiltreListe filtre, String recherche, int page, int taille) {
+        LocalDate aujourdHui = LocalDate.now(ZONE);
+        int t = Math.max(5, Math.min(taille, 100));
+        int numero = Math.max(0, page);
+        String q = recherche == null || recherche.isBlank() ? null : "%" + recherche.strip().toLowerCase(Locale.ROOT).replace("%", "").replace("_", "") + "%";
+        FiltreListe f = vue == VueListe.RECENTES || filtre == null ? FiltreListe.TOUTES : filtre;
+        if (f == FiltreListe.TOUTES || f == FiltreListe.TERME) {
+            org.springframework.data.domain.Page<Grossesse> res = vue == VueListe.RECENTES
+                    ? grossesses.pageTerminees(aujourdHui.minusDays(60), q, PageRequest.of(numero, t))
+                    : grossesses.pageEnCours(f == FiltreListe.TERME ? aujourdHui.plusDays(14) : null, q, PageRequest.of(numero, t));
+            return new PageGrossesses(resumes(res.getContent(), aujourdHui), res.getTotalElements(), numero, t, res.getTotalPages());
+        }
+        List<Resume> retenus = new ArrayList<>();
+        int lot = 0;
+        while (true) {
+            org.springframework.data.domain.Page<Grossesse> res = grossesses.pageEnCours(null, q, PageRequest.of(lot++, LOT));
+            for (Resume r : resumes(res.getContent(), aujourdHui)) {
+                boolean garde = f == FiltreListe.RISQUE ? r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)
+                        : r.prochainRendezVous() != null && r.prochainRendezVous().isBefore(aujourdHui);
+                if (garde) retenus.add(r);
+            }
+            if (!res.hasNext()) break;
+        }
+        int de = Math.min(numero * t, retenus.size());
+        return new PageGrossesses(retenus.subList(de, Math.min(de + t, retenus.size())), retenus.size(), numero, t,
+                (retenus.size() + t - 1) / t);
+    }
+
+    /** Résumés d'un lot de grossesses, avec toutes les données liées chargées en quelques requêtes groupées. */
+    private List<Resume> resumes(List<Grossesse> lot, LocalDate aujourdHui) {
+        if (lot.isEmpty()) return List.of();
+        List<Long> ids = lot.stream().map(Grossesse::getId).toList();
+        Map<Long, List<ConsultationPrenatale>> cpn = prenatales.desGrossesses(ids).stream().collect(Collectors.groupingBy(c -> c.getGrossesse().getId()));
+        Map<Long, List<ExamenPrenatal>> bilans = examens.findByGrossesse_IdIn(ids).stream()
+                .sorted(Comparator.comparing(ExamenPrenatal::getFaitLe).thenComparing(ExamenPrenatal::getId))
+                .collect(Collectors.groupingBy(e -> e.getGrossesse().getId()));
+        Map<Long, SuiviPtme> suivis = ptmes.findByGrossesse_IdIn(ids).stream().collect(Collectors.toMap(s -> s.getGrossesse().getId(), Function.identity()));
+        Map<Long, Accouchement> parGrossesse = accouchements.findByGrossesse_IdIn(ids).stream()
+                .collect(Collectors.toMap(a -> a.getGrossesse().getId(), Function.identity()));
+        Map<Long, List<NouveauNe>> enfants = parGrossesse.isEmpty() ? Map.of() : nouveauNes.findByAccouchement_IdIn(
+                parGrossesse.values().stream().map(Accouchement::getId).toList()).stream().collect(Collectors.groupingBy(n -> n.getAccouchement().getId()));
+        return lot.stream().map(g -> {
+            Accouchement a = parGrossesse.get(g.getId());
+            return resume(g, cpn.getOrDefault(g.getId(), List.of()), bilans.getOrDefault(g.getId(), List.of()), suivis.get(g.getId()), a,
+                    a == null ? List.of() : enfants.getOrDefault(a.getId(), List.of()), aujourdHui);
+        }).toList();
+    }
+
     /** Tableau de la maternité : grossesses en cours, issues récentes, rendez-vous PF et chiffres du mois. */
     public Tableau tableau() {
         LocalDate aujourdHui = LocalDate.now(ZONE);
@@ -155,10 +215,21 @@ public class MaterniteService {
         List<NouveauNe> naissances = duMois.isEmpty() ? List.of()
                 : nouveauNes.findByAccouchement_IdIn(duMois.stream().map(Accouchement::getId).toList());
         List<RendezVousPf> pf = rendezVousPf(aujourdHui);
-        Indicateurs indicateurs = new Indicateurs(enCours.size(),
-                (int) resumesEnCours.stream().filter(r -> !r.termePrevu().isAfter(aujourdHui.plusDays(14))).count(),
-                (int) resumesEnCours.stream().filter(r -> r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)).count(),
-                (int) resumesEnCours.stream().filter(r -> aujourdHui.equals(r.prochainRendezVous())).count(),
+        long totalEnCours = grossesses.countByStatut(Statut.EN_COURS);
+        int aRisque = (int) resumesEnCours.stream().filter(r -> r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)).count();
+        int rdvDuJour = (int) resumesEnCours.stream().filter(r -> aujourdHui.equals(r.prochainRendezVous())).count();
+        if (totalEnCours > enCours.size()) {
+            // Au-delà du premier millier, les alertes sont calculées lot par lot pour que les chiffres restent exacts.
+            for (int lot = 2; ; lot++) { // lots de 500 à partir du 1 001e dossier (les 1 000 premiers sont déjà comptés)
+                org.springframework.data.domain.Page<Grossesse> res = grossesses.pageEnCours(null, null, PageRequest.of(lot, 500));
+                for (Resume r : resumes(res.getContent(), aujourdHui)) {
+                    if (r.alertes().stream().anyMatch(x -> x.niveau() == Niveau.DANGER)) aRisque++;
+                    if (aujourdHui.equals(r.prochainRendezVous())) rdvDuJour++;
+                }
+                if (!res.hasNext()) break;
+            }
+        }
+        Indicateurs indicateurs = new Indicateurs((int) totalEnCours, (int) grossesses.termeAvant(aujourdHui.plusDays(14)), aRisque, rdvDuJour,
                 duMois.size(), (int) naissances.stream().filter(NouveauNe::vivant).count(),
                 (int) duMois.stream().filter(a -> a.getMode() == Mode.CESARIENNE).count(),
                 (int) pfs.depuis(debutMois), (int) pf.stream().filter(r -> r.prochainRendezVous().isBefore(aujourdHui)).count());

@@ -60,6 +60,35 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
         """)
     Page<Ticket> rechercher(String motif, Pageable page);
 
+    /**
+     * File d'accueil filtrée : recherche (patient, nº de dossier, téléphone, motif, nº de ticket), états, médecin
+     * titulaire et date de création minimale. {@code tousEtats} vrai ignore la liste des états.
+     */
+    @Query("""
+        select t from Ticket t left join t.patient p left join t.motifConsultation mc
+        where (:motif = '%%'
+               or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(p.numeroDossier, ''), ' ',
+                               coalesce(t.tel, ''), ' ', coalesce(p.phone, ''), ' ', coalesce(t.description, ''), ' ',
+                               coalesce(mc.nom, ''), ' ', cast(t.id as string))) like :motif escape '\\'
+               or (:numero is not null and t.id = :numero))
+          and (:tousEtats = true or t.etat in :etats)
+          and (:medecinId is null or t.medecin.id = :medecinId)
+          and t.dateCreation >= :depuis
+        order by case when t.id = :numero then 0 else 1 end
+        """)
+    Page<Ticket> rechercherFiltre(String motif, Long numero, boolean tousEtats, java.util.Collection<String> etats, Long medecinId,
+                                  java.util.Date depuis, Pageable page);
+
+    @Query("select t.etat, count(t) from Ticket t where t.dateCreation >= :depuis group by t.etat")
+    List<Object[]> compterParEtatDepuis(java.util.Date depuis);
+
+    @Query("select count(t) from Ticket t where t.medecin.id = :medecinId and t.etat in :etats and t.dateCreation >= :depuis")
+    long compterDuMedecin(Long medecinId, java.util.Collection<String> etats, java.util.Date depuis);
+
+    /** Le patient qui attend depuis le plus longtemps (premier arrivé, premier servi). */
+    @Query("select t.id from Ticket t where t.etat = :etat and t.patient is not null and t.dateCreation >= :depuis order by t.id asc")
+    List<Long> enAttenteDepuis(String etat, java.util.Date depuis, Pageable page);
+
     /** Visites avec patient, pas encore soldées, depuis la date donnée : file des impayés de la caisse. */
     @Query("""
             select t from Ticket t join fetch t.patient p left join fetch t.motifConsultation

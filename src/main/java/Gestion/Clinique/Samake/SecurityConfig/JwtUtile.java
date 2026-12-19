@@ -3,24 +3,30 @@ package Gestion.Clinique.Samake.SecurityConfig;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
+import Gestion.Clinique.Samake.Model.Utilisateur;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.function.Function;
+import java.util.UUID;
 
 @Component
 public class JwtUtile {
 
-    private final SecretKey Key;
-    private  static  final long EXPIRATION_TIME = 86400000;//24h
+    private final SecretKey cle;
+    private final SessionsRevoquees sessions;
 
-    public JwtUtile(@Value("${keneyaso.jwt.secret}") String secret) {
+    public JwtUtile(@Value("${keneyaso.jwt.secret}") String secret, SessionsRevoquees sessions) {
         byte[] keyBytes;
         try {
             keyBytes = Base64.getDecoder().decode(secret);
@@ -30,59 +36,72 @@ public class JwtUtile {
         if (keyBytes.length < 32) {
             throw new IllegalStateException("KENEYASO_JWT_SECRET doit contenir au moins 32 octets après décodage.");
         }
-        this.Key = new SecretKeySpec(keyBytes, "HmacSHA256");
+        this.cle = new SecretKeySpec(keyBytes, "HmacSHA256");
+        this.sessions = sessions;
     }
 
-    public String generateToken(UserDetails userDetails){
+    public String generateToken(Utilisateur compte) {
+        Instant maintenant = Instant.now();
         return Jwts.builder()
-                .claim("structure", ((Gestion.Clinique.Samake.Model.Utilisateur) userDetails).getTenantId())
-                .setSubject(userDetails.getUsername())
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
-                .signWith(Key)
+                .claim("structure", compte.getTenantId())
+                .claim("version", version(compte))
+                .claim("usage", usage(compte))
+                .setId(UUID.randomUUID().toString())
+                .setSubject(compte.getUsername())
+                .setIssuedAt(Date.from(maintenant))
+                .setExpiration(Date.from(maintenant.plus(duree(compte))))
+                .signWith(cle)
                 .compact();
     }
 
-    public  String generateRefreshToken(HashMap<String, Object> claims, UserDetails userDetails){
-        return Jwts.builder()
-                .setClaims(claims)
-                .setSubject(userDetails.getUsername())
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
-                .signWith(Key)
-                .compact();
+    static Duration duree(Utilisateur compte) {
+        if (compte.doitChangerMotDePasse()) return Duration.ofMinutes(15);
+        return compte instanceof PlatformPrincipal ? Duration.ofMinutes(30) : Duration.ofHours(2);
     }
 
-    public  String extractUsername(String token){
-        return  extractClaims(token, Claims::getSubject);
+    public String extractUsername(String token) {
+        return claims(token).getSubject();
     }
 
-//    private <T> T extractClaims(String token, Function<Claims, T> claimsTFunction){
-//        return claimsTFunction.apply(Jwts.parser().verifyWith(Key).build().parseSignedClaims(token).getPayload());
-//    }
-// Méthode pour extraire les claims du token
-    private <T> T extractClaims(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = getClaimsFromToken(token);
-        return claimsResolver.apply(claims);
-    }
-
-    // Méthode pour obtenir les claims à partir du token
-    private Claims getClaimsFromToken(String token) {
+    private Claims claims(String token) {
         return Jwts.parserBuilder()
-                .setSigningKey(Key)
+                .setSigningKey(cle)
                 .build()
                 .parseClaimsJws(token)
                 .getBody();
     }
 
-    public  boolean isTokenValid(String token, UserDetails userDetails){
-        final String username = extractUsername(token);
-        Number structure = getClaimsFromToken(token).get("structure", Number.class);
-        return structure != null && structure.longValue() == ((Gestion.Clinique.Samake.Model.Utilisateur) userDetails).getTenantId()
-                && username.equals(userDetails.getUsername()) && !isTokenExpired(token);
+    public boolean isTokenValid(String token, Utilisateur compte) {
+        Claims claims = claims(token);
+        Number structure = claims.get("structure", Number.class);
+        String version = claims.get("version", String.class);
+        return claims.getId() != null && claims.getExpiration() != null
+                && structure != null && compte.getTenantId() != null && structure.longValue() == compte.getTenantId()
+                && compte.getUsername().equals(claims.getSubject()) && usage(compte).equals(claims.get("usage"))
+                && version != null && MessageDigest.isEqual(version(compte).getBytes(StandardCharsets.UTF_8),
+                        version.getBytes(StandardCharsets.UTF_8)) && !sessions.existsById(claims.getId());
     }
 
-    public  boolean isTokenExpired(String token){
-        return extractClaims(token, Claims::getExpiration).before(new Date());
+    @Transactional
+    public void revoquer(String token) {
+        Claims claims = claims(token);
+        sessions.purger(Instant.now());
+        sessions.save(new SessionRevoquee(claims.getId(), claims.getExpiration().toInstant()));
+    }
+
+    private static String usage(Utilisateur compte) {
+        return compte.doitChangerMotDePasse() ? "initialisation" : "session";
+    }
+
+    /** Empreinte à clé : le changement de mot de passe invalide tous les anciens jetons. */
+    private String version(Utilisateur compte) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(cle);
+            String contexte = "keneyaso-session\n" + compte.getId() + "\n" + compte.getUsername() + "\n" + compte.getPassword();
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(contexte.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Impossible de vérifier la session.", e);
+        }
     }
 }

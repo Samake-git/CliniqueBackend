@@ -53,6 +53,11 @@ public class CaisseCentraleService {
     static final int JOURS_PHARMACIE = 120;
     static final int MAX_LIGNES = 30;
 
+    /** Moyens de paiement définis par la structure (Orange Money, Wave, carte…). */
+    @org.springframework.beans.factory.annotation.Autowired
+    private ModesPaiementService modesPaiement;
+    @org.springframework.beans.factory.annotation.Autowired
+    private SessionsCaisseService sessionsCaisse;
     private final TicketRepository tickets;
     private final FacturationService facturation;
     private final PharmacieService pharmacie;
@@ -216,8 +221,10 @@ public class CaisseCentraleService {
         String externe = demande.referenceExterne() == null ? null : demande.referenceExterne().strip();
         if (externe != null && externe.isEmpty()) externe = null;
         if (externe != null && externe.length() > 80) throw erreur(HttpStatus.BAD_REQUEST, "Référence de transaction trop longue.");
-        if (externe == null && (demande.mode() == Mode.MOBILE_MONEY || demande.mode() == Mode.VIREMENT)) {
-            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez la référence de la transaction (SMS de l’opérateur ou avis de virement).");
+        ModePaiementStructure moyen = demande.modePaiementId() == null ? null : modesPaiement.pourEncaisser(demande.modePaiementId(), demande.mode());
+        if (externe == null && (demande.mode() == Mode.MOBILE_MONEY || demande.mode() == Mode.VIREMENT
+                || (moyen != null && moyen.isReferenceObligatoire()))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez la référence de la transaction (SMS de l’opérateur, ticket du terminal ou avis de virement).");
         }
         Patient patient = patients.findById(patientId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Patient introuvable."));
         Map<String, Du> dus = dettes(patientId).stream().collect(Collectors.toMap(d -> d.source() + ":" + d.id(), d -> d));
@@ -241,6 +248,9 @@ public class CaisseCentraleService {
                 + (caissier.getNom() == null ? "" : caissier.getNom())).strip();
         Long caissierId = caissier == null ? null : caissier.getId();
         RecuCaisse recu = new RecuCaisse(patient, reference, demande.mode(), externe, remis, caissierId, nom);
+        if (moyen != null) recu.setModeLibelle(moyen.getLibelle());
+        SessionCaisse session = sessionsCaisse.pourEncaisser(caissier);
+        if (session != null) recu.setSessionId(session.getId());
         for (LigneDemandee ligne : lignes) {
             Du du = dus.get(ligne.source() + ":" + ligne.id());
             long montant = entier(ligne.montant());
@@ -273,12 +283,15 @@ public class CaisseCentraleService {
 
     /** Annule tout le reçu : chaque règlement est annulé dans son service, la dette réapparaît dans la file. */
     @Transactional
-    public VueRecu annuler(Long recuId, Annulation demande, Long caissier) {
+    public VueRecu annuler(Long recuId, Annulation demande, Long caissier) { return annuler(recuId, demande, caissier, true); }
+
+    public VueRecu annuler(Long recuId, Annulation demande, Long caissier, boolean direction) {
         if (demande == null || demande.motif() == null || demande.motif().isBlank() || demande.motif().strip().length() > 300) {
             throw erreur(HttpStatus.BAD_REQUEST, "Indiquez le motif de l’annulation.");
         }
         RecuCaisse recu = recus.findById(recuId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Reçu introuvable."));
         if (recu.getAnnuleLe() != null) return vue(recu);
+        sessionsCaisse.verifierAnnulation(recu, direction);
         Annulation motif = new Annulation(demande.motif().strip());
         for (RecuCaisse.Ligne ligne : recu.getLignes()) {
             if (ligne.getReglementId() == null) continue;
@@ -313,10 +326,15 @@ public class CaisseCentraleService {
         Map<String, Long> parCaissier = new LinkedHashMap<>();
         valides.forEach(r -> parCaissier.merge(r.getCaissierNom() == null || r.getCaissierNom().isBlank() ? "Caisse" : r.getCaissierNom(),
                 r.getTotal(), Long::sum));
+        Map<String, Long> parMoyen = new LinkedHashMap<>();
+        valides.forEach(r -> parMoyen.merge(r.getModeLibelle() != null ? r.getModeLibelle() : ModesPaiementService.libelleFamille(r.getMode()),
+                r.getTotal(), Long::sum));
         long total = valides.stream().mapToLong(RecuCaisse::getTotal).sum();
         return new Journal(date, liste.stream().map(this::vue).toList(),
-                new Totaux(total, valides.size(), liste.size() - valides.size(), parMode, parService, parCaissier));
+                new Totaux(total, valides.size(), liste.size() - valides.size(), parMode, parService, parCaissier, parMoyen));
     }
+
+    public VueRecu vueRecu(RecuCaisse r) { return vue(r); }
 
     private VueRecu vue(RecuCaisse r) {
         Patient p = r.getPatient();
@@ -324,7 +342,8 @@ public class CaisseCentraleService {
                 r.getRemis(), r.getRemis() == null ? null : r.getRemis() - r.getTotal(), r.getCaissierNom(),
                 r.getLignes().stream().map(l -> new VueLigneRecu(l.getSource(), service(l.getSource()), l.getSourceId(), l.getLibelle(),
                         l.getMontant(), l.getResteApres())).toList(),
-                r.getAnnuleLe(), r.getMotifAnnulation());
+                r.getAnnuleLe(), r.getMotifAnnulation(),
+                r.getModeLibelle() != null ? r.getModeLibelle() : ModesPaiementService.libelleFamille(r.getMode()));
     }
 
     private static String service(SourceDu source) { return source == SourceDu.PRESTATION ? "Maternité" : source.service(); }
@@ -373,11 +392,17 @@ public class CaisseCentraleService {
     public record File(List<PatientDu> patients, long totalDu, Totaux aujourdhui) {}
     public record Situation(VuePatient patient, long totalDu, List<Du> dettes, List<VueRecu> recus) {}
     public record LigneDemandee(SourceDu source, Long id, BigDecimal montant) {}
-    public record DemandeEncaissement(Mode mode, UUID reference, String referenceExterne, BigDecimal remis, List<LigneDemandee> lignes) {}
+    public record DemandeEncaissement(Mode mode, UUID reference, String referenceExterne, BigDecimal remis, List<LigneDemandee> lignes,
+                                      Long modePaiementId) {
+        public DemandeEncaissement(Mode mode, UUID reference, String referenceExterne, BigDecimal remis, List<LigneDemandee> lignes) {
+            this(mode, reference, referenceExterne, remis, lignes, null);
+        }
+    }
     public record VueLigneRecu(SourceDu source, String service, Long sourceId, String libelle, long montant, long resteApres) {}
     public record VueRecu(Long id, String numero, VuePatient patient, Instant emisLe, Mode mode, String referenceExterne, long total,
-                          Long remis, Long monnaie, String caissier, List<VueLigneRecu> lignes, Instant annuleLe, String motifAnnulation) {}
+                          Long remis, Long monnaie, String caissier, List<VueLigneRecu> lignes, Instant annuleLe, String motifAnnulation,
+                          String modeLibelle) {}
     public record Totaux(long total, int recus, int annules, Map<String, Long> parMode, Map<String, Long> parService,
-                         Map<String, Long> parCaissier) {}
+                         Map<String, Long> parCaissier, Map<String, Long> parMoyen) {}
     public record Journal(LocalDate jour, List<VueRecu> recus, Totaux totaux) {}
 }

@@ -17,7 +17,7 @@ import java.util.Set;
  * rendez-vous. Le numéro suit l'ordre des dates : une CPN saisie en retard prend sa place dans la série.
  */
 @Entity
-@Table(name = "consultation_prenatale")
+@Table(name = "consultation_prenatale", indexes = @Index(name = "idx_cpn_grossesse", columnList = "tenant_id, grossesse_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ConsultationPrenatale extends StructureEntity {

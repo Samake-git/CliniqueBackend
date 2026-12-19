@@ -54,8 +54,19 @@ class OrdonnanceTest {
 
         JsonNode enfant = creerPatient(admin, "fanta", Map.of("dateNaissance", LocalDate.now().minusYears(4).toString()));
         long id = enfant.get("id").asLong();
-        envoyer(admin, "/api/dossiers/" + id + "/allergies",
-                Map.of("agent", "Pénicilline", "categorie", "MEDICAMENT", "severite", "SEVERE", "reaction", "Œdème"), 201);
+        Utilisateur praticien = new Utilisateur();
+        praticien.setNom("Médecin de test");
+        praticien.setEmail("medecin-ordonnance@example.test");
+        praticien.setPassword(motsDePasse.encode("test-medecin-ordonnance"));
+        praticien.setRoleType(roles.findByNom("MEDECIN").orElseThrow());
+        utilisateurs.save(praticien);
+        String jetonMedecin = login("medecin-ordonnance@example.test", "test-medecin-ordonnance");
+        String ouverture = json.readTree(envoyer(jetonMedecin, "/api/dossiers/" + id + "/ouvrir", Map.of("motDePasse", "test-medecin-ordonnance"), 200))
+                .get("jeton").asText();
+        mvc.perform(post("/api/dossiers/" + id + "/allergies").header(HttpHeaders.AUTHORIZATION, jetonMedecin).header("X-Ouverture-Dossier", ouverture)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                                Map.of("agent", "Pénicilline", "categorie", "MEDICAMENT", "severite", "SEVERE", "reaction", "Œdème"))))
+                .andExpect(status().isCreated());
 
         mvc.perform(get("/api/medecin/prescriptions/contexte/" + id).header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())

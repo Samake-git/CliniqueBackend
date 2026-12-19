@@ -7,7 +7,11 @@ import Gestion.Clinique.Samake.Model.Analyse;
 import Gestion.Clinique.Samake.Model.CategorieAnalyse;
 import Gestion.Clinique.Samake.Model.ResultatExamen;
 import Gestion.Clinique.Samake.Model.TypeAnalyse;
+import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.AnalyseService;
+import Gestion.Clinique.Samake.Service.LaboratoireService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.server.ResponseStatusException;
 import Gestion.Clinique.Samake.Service.CategorieAnalyseService;
 import Gestion.Clinique.Samake.Service.ResultatExamenService;
 import Gestion.Clinique.Samake.Service.TypeAnalyseService;
@@ -43,7 +47,8 @@ public class LaborantinControlleur {
 
     // Add a new category
     @PostMapping("/CategorieAnalyse/ajouter")
-    public ResponseEntity<CategorieAnalyse> addCategorieAnalyse(@RequestBody CategorieAnalyse categorieAnalyse) {
+    public ResponseEntity<CategorieAnalyse> addCategorieAnalyse(@RequestBody CategorieAnalyse categorieAnalyse, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         return ResponseEntity.ok(categorieAnalyseService.addCategorieAnalyse(categorieAnalyse));
     }
 
@@ -67,7 +72,7 @@ public class LaborantinControlleur {
 
     // Update a category
     @PutMapping("/CategorieAnalyse/modifier/{id}")
-    public ResponseEntity<?> updateCategorieAnalyse(@PathVariable int id,
+    public ResponseEntity<?> updateCategorieAnalyse(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi,
                                                     @RequestBody CategorieAnalyse updatedCategorieAnalyse) {
         Optional<CategorieAnalyse> existingCategorie = categorieAnalyseService.getCategorieAnalyseById(id);
         if (existingCategorie.isPresent()) {
@@ -84,7 +89,8 @@ public class LaborantinControlleur {
 
     // Delete a category
     @DeleteMapping("/CategorieAnalyse/supprimer/{id}")
-    public ResponseEntity<?> deleteCategorieAnalyse(@PathVariable int id) {
+    public ResponseEntity<?> deleteCategorieAnalyse(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         Optional<CategorieAnalyse> existingCategorie = categorieAnalyseService.getCategorieAnalyseById(id);
         if (existingCategorie.isPresent()) {
             try {
@@ -102,7 +108,8 @@ public class LaborantinControlleur {
 
     // Endpoint pour créer un nouveau type d'analyse
     @PostMapping("/type-analyses/ajouter")
-    public ResponseEntity<TypeAnalyse> createTypeAnalyse(@RequestBody TypeAnalyse typeAnalyse) {
+    public ResponseEntity<TypeAnalyse> createTypeAnalyse(@RequestBody TypeAnalyse typeAnalyse, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         TypeAnalyse createdTypeAnalyse = typeAnalyseService.createTypeAnalyse(typeAnalyse);
         return ResponseEntity.ok(createdTypeAnalyse);
     }
@@ -124,7 +131,8 @@ public class LaborantinControlleur {
 
     // Endpoint pour mettre à jour un type d'analyse par ID
     @PutMapping("/type-analyses/modifier/{id}")
-    public ResponseEntity<TypeAnalyse> updateTypeAnalyse(@PathVariable int id, @RequestBody TypeAnalyse updatedTypeAnalyse) {
+    public ResponseEntity<TypeAnalyse> updateTypeAnalyse(@PathVariable int id, @RequestBody TypeAnalyse updatedTypeAnalyse, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         try {
             TypeAnalyse updated = typeAnalyseService.updateTypeAnalyse(id, updatedTypeAnalyse);
             return ResponseEntity.ok(updated);
@@ -135,7 +143,8 @@ public class LaborantinControlleur {
 
     // Endpoint pour supprimer un type d'analyse par ID
     @DeleteMapping("/type-analyses/supprimer/{id}")
-    public ResponseEntity<Void> deleteTypeAnalyse(@PathVariable int id) {
+    public ResponseEntity<Void> deleteTypeAnalyse(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         typeAnalyseService.deleteTypeAnalyse(id);
         return ResponseEntity.noContent().build();
     }
@@ -167,38 +176,44 @@ public class LaborantinControlleur {
 
     // Endpoint pour créer un nouveau résultat d'examen
     @PostMapping("/resultats-examens/ajouter")
-    public ResponseEntity<ResultatExamen> createResultatExamen(@RequestBody ResultatExamen resultatExamen) throws Exception {
+    public ResponseEntity<ResultatExamen> createResultatExamen(@RequestBody ResultatExamen resultatExamen, @AuthenticationPrincipal Utilisateur moi) throws Exception {
+        paillasse(moi);
         ResultatExamen createdResultat = resultatExamenService.createResultatExamen(resultatExamen);
         return ResponseEntity.ok(createdResultat);
     }
 
     // Endpoint pour récupérer tous les résultats d'examen
     @GetMapping("/resultats-examens/afficherTous")
-    public ResponseEntity<List<ResultatExamen>> getAllResultats() {
-        List<ResultatExamen> resultats = resultatExamenService.getAllResultats();
+    public ResponseEntity<List<ResultatExamen>> getAllResultats(@AuthenticationPrincipal Utilisateur moi) {
+        List<ResultatExamen> resultats = resultatExamenService.getAllResultats().stream()
+                .filter(r -> r.getAnalyse() != null ? LaboratoireService.peutLireAnalyse(r.getAnalyse(), moi) : LaboratoireService.prescripteurSeul(moi) == null)
+                .toList();
         return ResponseEntity.ok(resultats);
     }
 
     @GetMapping("/resultats-examens/page")
     public Gestion.Clinique.Samake.DTO.PageResultat<ResultatExamen> pageResultats(@RequestParam(defaultValue = "") String q,
                                                                          @RequestParam(defaultValue = "0") int page,
-                                                                         @RequestParam(defaultValue = "25") int taille) {
+                                                                         @RequestParam(defaultValue = "25") int taille,
+                                                                         @AuthenticationPrincipal Utilisateur moi) {
         return Gestion.Clinique.Samake.DTO.PageResultat.de(resultatExamenRepository.rechercher(
-                Gestion.Clinique.Samake.DTO.PageResultat.motif(q),
+                Gestion.Clinique.Samake.DTO.PageResultat.motif(q), LaboratoireService.prescripteurSeul(moi),
                 Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, org.springframework.data.domain.Sort.by("id").descending())));
     }
 
     // Endpoint pour récupérer un résultat d'examen par ID
     @GetMapping("/resultats-examens/afficher/{id}")
-    public ResponseEntity<ResultatExamen> getResultatById(@PathVariable int id) {
-        Optional<ResultatExamen> resultat = resultatExamenService.getResultatById(id);
+    public ResponseEntity<ResultatExamen> getResultatById(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi) {
+        Optional<ResultatExamen> resultat = resultatExamenService.getResultatById(id)
+                .filter(r -> r.getAnalyse() != null ? LaboratoireService.peutLireAnalyse(r.getAnalyse(), moi) : LaboratoireService.prescripteurSeul(moi) == null);
         return resultat.map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     // Endpoint pour mettre à jour un résultat d'examen
     @PutMapping("/resultats-examens/modifier/{id}")
-    public ResponseEntity<ResultatExamen> updateResultatExamen(@PathVariable int id, @RequestBody ResultatExamen updatedResultat) {
+    public ResponseEntity<ResultatExamen> updateResultatExamen(@PathVariable int id, @RequestBody ResultatExamen updatedResultat, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         try {
             ResultatExamen updated = resultatExamenService.updateResultatExamen(id, updatedResultat);
             return ResponseEntity.ok(updated);
@@ -209,7 +224,8 @@ public class LaborantinControlleur {
 
     // Endpoint pour supprimer un résultat d'examen
     @DeleteMapping("/resultats-examens/supprimer/{id}")
-    public ResponseEntity<Void> deleteResultatExamen(@PathVariable int id) {
+    public ResponseEntity<Void> deleteResultatExamen(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi) {
+        paillasse(moi);
         resultatExamenService.deleteResultatExamen(id);
         return ResponseEntity.noContent().build();
     }
@@ -221,4 +237,10 @@ public class LaborantinControlleur {
 
 
 
+
+    /** Paramétrage et saisie hors circuit : réservés au laboratoire, jamais au médecin prescripteur. */
+    private static void paillasse(Utilisateur moi) {
+        if (LaboratoireService.prescripteurSeul(moi) != null)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Action réservée au laboratoire.");
+    }
 }

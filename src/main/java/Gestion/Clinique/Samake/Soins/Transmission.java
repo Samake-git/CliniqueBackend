@@ -39,6 +39,6 @@ public class Transmission extends StructureEntity {
         this.texte = texte;
         this.auteur = auteur;
         this.auteurNom = auteurNom;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 }

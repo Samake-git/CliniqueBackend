@@ -11,7 +11,7 @@ import java.time.LocalDate;
 
 /** Résultat d'un examen du bilan prénatal standard, centralisé dans le dossier de grossesse. Un examen peut être refait. */
 @Entity
-@Table(name = "examen_prenatal")
+@Table(name = "examen_prenatal", indexes = @Index(name = "idx_examen_prenatal_grossesse", columnList = "tenant_id, grossesse_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ExamenPrenatal extends StructureEntity {

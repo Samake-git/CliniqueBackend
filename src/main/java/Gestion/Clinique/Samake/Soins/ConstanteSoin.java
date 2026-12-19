@@ -42,7 +42,7 @@ public class ConstanteSoin extends StructureEntity {
                   Integer frequenceRespiratoire, Integer saturation, Double glycemie, Integer diurese, Integer douleur,
                   String commentaire, Long auteur, String auteurNom) {
         this.sejour = sejour;
-        this.priseLe = Instant.now();
+        this.priseLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
         this.temperature = temperature;
         this.tensionSystolique = tensionSystolique;
         this.tensionDiastolique = tensionDiastolique;

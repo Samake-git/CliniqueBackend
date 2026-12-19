@@ -215,7 +215,7 @@ public class SoinsService {
             }
             return vue(sejour, LocalDate.now(ZONE));
         }
-        Instant maintenant = Instant.now();
+        Instant maintenant = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
         Instant prevue = demande.prevueLe();
         if (prevue != null) {
             verifierHoraire(ligne, prevue);

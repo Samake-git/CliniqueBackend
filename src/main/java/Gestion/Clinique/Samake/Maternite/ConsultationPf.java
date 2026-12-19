@@ -12,7 +12,9 @@ import java.time.LocalDate;
 
 /** Consultation de planification familiale (PF) : méthode choisie, renouvellement, retrait prévu et prochain rendez-vous. */
 @Entity
-@Table(name = "consultation_pf")
+@Table(name = "consultation_pf", indexes = {
+        @Index(name = "idx_pf_patient", columnList = "tenant_id, patient_id"),
+        @Index(name = "idx_pf_rdv", columnList = "tenant_id, prochain_rendez_vous")})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ConsultationPf extends StructureEntity {

@@ -1,0 +1,82 @@
+# Questions réelles du personnel (fautes, sans accents, langage parlé) | intention attendue ou HELP:lien
+je veux creer une depense|CREATE_DEPENSE
+cree une depence|CREATE_DEPENSE
+on a achete du gasoil pour le groupe 25000|CREATE_DEPENSE
+j'ai paye la facture d'electricite 75 000 F|CREATE_DEPENSE
+enregistre une sortie d'argent pour le gardien|CREATE_DEPENSE
+nouvelle depense pour les fournitures|CREATE_DEPENSE
+ajoute la depense du loyer|CREATE_DEPENSE
+saisir les salaires du mois|CREATE_DEPENSE
+valide la depense DEP-2026-00002|DECIDE_DEPENSE
+je veux payer une depense|DECIDE_DEPENSE
+rejette la depense du carburant|DECIDE_DEPENSE
+il faut valider les depenses|DECIDE_DEPENSE
+paye la depense DEP-2026-00002 en especes|DECIDE_DEPENSE
+ou en est la depense DEP-2026-00002|CHECK_STATUS
+est ce que ma depense a ete validee|CHECK_STATUS
+la depense est payee ou pas|CHECK_STATUS
+fais un ticket pour Awa Diarra|CREATE_CONSULTATION
+nouveau ticket|CREATE_CONSULTATION
+le malade veut voir le docteur|CREATE_CONSULTATION
+consultation pour l'enfant de Moussa|CREATE_CONSULTATION
+cree une consultation generale|CREATE_CONSULTATION
+le ticket 3 est paye ?|CHECK_STATUS
+mon abonnement finit quand|CHECK_STATUS
+enregistre un nouveau patient|CREATE_PATIENT
+nouveau malade a inscrire|CREATE_PATIENT
+il faut creer le dossier de la dame|CREATE_PATIENT
+cree un motif de consultation|CREATE_MOTIF
+ajoute le tarif echographie 15000|CREATE_MOTIF
+il nous faut un nouveau motif|CREATE_MOTIF
+fais l'audit de la clinique|CLINIC_AUDIT
+est ce que nous sommes aux normes|CLINIC_AUDIT
+par ou commencer avec la clinique|PROMOTER_GUIDE
+qu'est ce qui reste a configurer|PROMOTER_GUIDE
+comment encaisser un patient|HELP:/caisse
+ou se trouve la caisse|HELP:/caisse
+comment imprimer un recu|HELP:/caisse
+comment annuler un paiement|HELP:/caisse
+comment on fait le point de caisse|HELP:/caisse
+ou on voit les resultats d'analyse|HELP:/laboratoire
+comment saisir les resultats du labo|HELP:/laboratoire
+comment imprimer les resultats du labo|HELP:/laboratoire/comptes-rendus
+ou ajouter un nouveau type d'analyse|HELP:/typeAnalyse
+comment ajouter des medicaments au stock|HELP:/pharmacie
+ou voir les medicaments en rupture|HELP:/pharmacie
+comment delivrer une ordonnance|HELP:/pharmacie
+comment hospitaliser un malade|HELP:/hospitalisation
+ou voir les lits libres|HELP:/hospitalisation
+comment faire les soins infirmiers|HELP:/soins
+ou noter la temperature du malade hospitalise|HELP:/soins
+comment ouvrir le suivi d'une grossesse|HELP:/maternite
+comment enregistrer un accouchement|HELP:/maternite
+ou faire le planning familial|HELP:/maternite?onglet=pf
+comment faire les seances de kine|HELP:/reeducation
+comment gerer les assurances|HELP:/assurances
+comment faire une ordonnance|HELP:/prescription
+comment le medecin fait la consultation|HELP:/consultation
+comment prendre rendez vous|HELP:/emplois
+comment ajouter un utilisateur|HELP:/utilisateurs
+comment creer un compte pour le medecin|HELP:/utilisateurs
+comment donner les droits au caissier|HELP:/droits-acces
+ou changer le logo|HELP:/structure
+comment activer la maternite|HELP:/structure
+comment payer l'abonnement|HELP:/abonnement
+ou voir les statistiques|HELP:/dashboard
+comment voir le dossier d'un patient|HELP:/patient
+le patient a oublie son mot de passe|HELP:/patient
+comment prendre la tension a l'accueil|HELP:/tickets
+ou voir le budget|HELP:/depenses?onglet=categories
+comment ajouter un fournisseur|HELP:/depenses?onglet=categories
+comment saisir une depense|HELP:/depenses?action=nouvelle
+cree moi un compte d'un caissier|CREATE_STAFF
+je veux creer un compte pour la nouvelle caissiere|CREATE_STAFF
+ajoute un medecin a la clinique|CREATE_STAFF
+on a recrute une infirmiere il faut son compte|CREATE_STAFF
+cree un utilisateur laborantin|CREATE_STAFF
+nouveau personnel|CREATE_STAFF
+aide moi a creer un personnel avec un role|CREATE_STAFF
+fais un compte pour le comptable Ibrahim Sangare|CREATE_STAFF
+donne un acces a la sage femme Kadia Dembele|CREATE_STAFF
+quels roles existent|HELP:/droits-acces
+que peut faire un caissier|HELP:/droits-acces

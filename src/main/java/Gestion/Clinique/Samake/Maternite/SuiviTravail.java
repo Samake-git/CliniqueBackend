@@ -13,7 +13,7 @@ import java.time.Instant;
  * du travail, médicaments et décision partagée, relevés à une heure donnée de la phase active ou du deuxième stade.
  */
 @Entity
-@Table(name = "suivi_travail")
+@Table(name = "suivi_travail", indexes = @Index(name = "idx_suivi_travail_grossesse", columnList = "tenant_id, grossesse_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SuiviTravail extends StructureEntity {

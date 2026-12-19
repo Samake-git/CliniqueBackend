@@ -19,6 +19,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,6 +33,10 @@ import java.util.Optional;
 public class MedecinControlleur {
     @Autowired
     private AccesPortailPatient accesPortail;
+    @Autowired
+    private Gestion.Clinique.Samake.Journal.JournalService journal;
+    @Autowired
+    private Gestion.Clinique.Samake.Auth.MotDePasseOublieService demandesMotDePasse;
     @Autowired
     private Gestion.Clinique.Samake.Repository.TicketRepository ticketsIdentification;
 
@@ -107,28 +112,34 @@ public class MedecinControlleur {
     }
 
 
-    // Endpoint pour prendre en charge un ticket (par un médecin)
+    /** Refus métier (ticket déjà pris, consultation existante…) : message lisible dans « detail ». */
+    @org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public org.springframework.http.ProblemDetail refus(org.springframework.web.server.ResponseStatusException e) { return e.getBody(); }
+
+    // Cycle du ticket côté médecin : prise en charge (un seul médecin), remise dans la file, clôture.
+    // Les refus (déjà pris, consultation commencée…) arrivent en 409 avec un message lisible.
     @ModuleRequis(ModuleStructure.ACCUEIL)
     @PutMapping("/ticket/prise-en-charge/{id}")
-    public ResponseEntity<?> prendreEnChargeTicket(@PathVariable Long id) { // Changez int en Long
-        try {
-            Ticket ticket = ticketService.prendreEnChargeTicket(id);
-            return ResponseEntity.ok(ticket);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
-        }
+    public Ticket prendreEnChargeTicket(@PathVariable Long id) throws Exception {
+        return ticketService.prendreEnChargeTicket(id);
     }
 
-    // Endpoint pour marquer un ticket comme traité
+    @ModuleRequis(ModuleStructure.ACCUEIL)
+    @PutMapping("/ticket/liberer/{id}")
+    public Ticket libererTicket(@PathVariable Long id) throws Exception {
+        return ticketService.libererTicket(id);
+    }
+
+    @ModuleRequis(ModuleStructure.ACCUEIL)
+    @PutMapping("/ticket/suivant")
+    public Ticket ticketSuivant() throws Exception {
+        return ticketService.prendreSuivant();
+    }
+
     @ModuleRequis(ModuleStructure.ACCUEIL)
     @PutMapping("/ticket/traiter/{id}")
-    public ResponseEntity<?> traiterTicket(@PathVariable Long id) { // Changez int en Long
-        try {
-            Ticket ticket = ticketService.traiterTicket(id);
-            return ResponseEntity.ok(ticket);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
-        }
+    public Ticket traiterTicket(@PathVariable Long id) throws Exception {
+        return ticketService.traiterTicket(id);
     }
 
 
@@ -403,23 +414,25 @@ public class MedecinControlleur {
     @GetMapping("/analyses/page")
     public PageResultat<Analyse> pageAnalyse(@RequestParam(defaultValue = "") String q,
                                              @RequestParam(defaultValue = "0") int page,
-                                             @RequestParam(defaultValue = "25") int taille) {
-        return PageResultat.de(analyseRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+                                             @RequestParam(defaultValue = "25") int taille,
+                                             @AuthenticationPrincipal Utilisateur lecteur) {
+        return PageResultat.de(analyseRepository.rechercher(PageResultat.motif(q), LaboratoireService.prescripteurSeul(lecteur),
+                PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
     }
 
     // Endpoint pour récupérer toutes les analyses
     @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/analyses/afficherTous")
-    public ResponseEntity<List<Analyse>> getAllAnalyses() {
-        List<Analyse> analyses = analyseService.getAllAnalyses();
+    public ResponseEntity<List<Analyse>> getAllAnalyses(@AuthenticationPrincipal Utilisateur lecteur) {
+        List<Analyse> analyses = analyseService.getAllAnalyses(lecteur);
         return ResponseEntity.ok(analyses);
     }
 
     // Endpoint pour récupérer une analyse par ID
     @ModuleRequis(ModuleStructure.LABORATOIRE)
     @GetMapping("/analyses/afficher/{id}")
-    public ResponseEntity<Analyse> getAnalyseById(@PathVariable int id) {
-        Optional<Analyse> analyse = analyseService.getAnalyseById(id);
+    public ResponseEntity<Analyse> getAnalyseById(@PathVariable int id, @AuthenticationPrincipal Utilisateur lecteur) {
+        Optional<Analyse> analyse = analyseService.getAnalyseById(id, lecteur);
         return analyse.map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -428,21 +441,17 @@ public class MedecinControlleur {
     // Endpoint pour mettre à jour une analyse
     @ModuleRequis(ModuleStructure.LABORATOIRE)
     @PutMapping("/analyses/modifier/{id}")
-    public ResponseEntity<Analyse> updateAnalyse(@PathVariable int id, @RequestBody Analyse updatedAnalyse) {
-        try {
-            Analyse updated = analyseService.updateAnalyse(id, updatedAnalyse);
-            return ResponseEntity.ok(updated);
-        } catch (RuntimeException e) {
-            return ResponseEntity.notFound().build();
-        }
+    public ResponseEntity<Analyse> updateAnalyse(@PathVariable int id, @RequestBody Analyse updatedAnalyse,
+                                                 @AuthenticationPrincipal Utilisateur auteur) {
+        return ResponseEntity.ok(analyseService.updateAnalyse(id, updatedAnalyse, auteur));
     }
 
 
     // Endpoint pour supprimer une analyse par ID
     @ModuleRequis(ModuleStructure.LABORATOIRE)
     @DeleteMapping("/analyses/supprimer/{id}")
-    public ResponseEntity<Void> deleteAnalyse(@PathVariable int id) {
-        analyseService.deleteAnalyse(id);
+    public ResponseEntity<Void> deleteAnalyse(@PathVariable int id, @AuthenticationPrincipal Utilisateur auteur) {
+        analyseService.deleteAnalyse(id, auteur);
         return ResponseEntity.noContent().build();
     }
 
@@ -616,6 +625,7 @@ public class MedecinControlleur {
             // Sauvegarder l'utilisateur
             utilisateurRepository.save(nouvelUtilisateur);
 
+            journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.PATIENT, nouvelUtilisateur.getId(), "CREATION", "Fiche créée");
             // Envoyer un email de confirmation (seulement à une vraie adresse)
             if (!AccesPortailPatient.emailTechnique(nouvelUtilisateur.getEmail())) adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
@@ -708,6 +718,8 @@ public class MedecinControlleur {
         if (!(utilisateur instanceof Patient patient)) return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Patient introuvable.");
         var acces = accesPortail.ouvrir(patient);
         utilisateurRepository.save(patient);
+        journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.PATIENT, patient.getId(), "MOT_DE_PASSE", "Nouveau mot de passe provisoire du portail remis au patient");
+        demandesMotDePasse.cloreDemandes(patient.getId(), "Mot de passe provisoire remis à l'accueil");
         return ResponseEntity.ok(acces);
     }
 

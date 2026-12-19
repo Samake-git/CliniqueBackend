@@ -122,43 +122,7 @@ public class PatientControlleur {
         }
     }
 
-    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
-    @PutMapping("/modifierMotDePasse")
-    public ResponseEntity<String> modifierMotDePasse(@RequestBody Map<String, String> requestBody) {
-        try {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            String username = authentication.getName();
-            String ancienMotDePasse = requestBody.get("ancienMotDePasse");
-            String nouveauMotDePasse = requestBody.get("nouveauMotDePasse");
-
-            if (ancienMotDePasse == null || ancienMotDePasse.isEmpty() ||
-                    nouveauMotDePasse == null || nouveauMotDePasse.isEmpty()) {
-                return ResponseEntity.badRequest().body("Les mots de passe ne peuvent pas être vides.");
-            }
-
-            // Vérifiez que l'ancien mot de passe est correct
-            Utilisateur utilisateur = utilisateurRepository.findByEmail(username)
-                    .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé: " + username));
-
-            if (!passwordEncoder.matches(ancienMotDePasse, utilisateur.getPassword())) {
-                return ResponseEntity.badRequest().body("L'ancien mot de passe est incorrect.");
-            }
-            if (nouveauMotDePasse.length() < 7) {
-                return ResponseEntity.badRequest().body("Le nouveau mot de passe doit faire au moins 7 caractères.");
-            }
-            if (nouveauMotDePasse.equals(ancienMotDePasse)) {
-                return ResponseEntity.badRequest().body("Choisissez un mot de passe différent du mot de passe provisoire.");
-            }
-
-            utilisateur.setPassword(passwordEncoder.encode(nouveauMotDePasse));
-            utilisateur.setMotDePasseProvisoire(false);
-            utilisateurRepository.save(utilisateur);
-
-            return ResponseEntity.ok("Mot de passe mis à jour avec succès pour l'utilisateur: " + username);
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(e.getMessage());
-        }
-    }
+    // Le changement de mot de passe passe par PUT /api/auth/mot-de-passe, qui renvoie une nouvelle session.
 
 // Endpoint pour rendezVOUS
 

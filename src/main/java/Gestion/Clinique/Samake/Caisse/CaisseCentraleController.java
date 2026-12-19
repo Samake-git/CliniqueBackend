@@ -55,7 +55,7 @@ public class CaisseCentraleController {
 
     @PostMapping("/recus/{id}/annuler")
     public VueRecu annuler(@PathVariable Long id, @RequestBody Annulation demande, @AuthenticationPrincipal Utilisateur caissier) {
-        return caisse.annuler(id, demande, caissier.getId());
+        return caisse.annuler(id, demande, caissier.getId(), caissier.getRoleType() != null && "ADMIN".equals(caissier.getRoleType().getNom()));
     }
 
     @GetMapping("/tarifs")

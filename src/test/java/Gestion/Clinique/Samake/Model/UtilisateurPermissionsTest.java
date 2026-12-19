@@ -71,6 +71,13 @@ class UtilisateurPermissionsTest {
         assertThat(reponse.has("droitsEnregistres")).isFalse();
     }
 
+    @Test
+    void lesRolesDAccueilEtDeSoinsPeuventFaireLeurTravail() {
+        assertThat(Permission.defaultsForRole("RECEPTIONNISTE")).contains(Permission.PATIENTS_CREATE, Permission.PATIENTS_UPDATE);
+        assertThat(Permission.defaultsForRole("MEDECIN")).contains(Permission.TRIAGE_CREATE, Permission.TRIAGE_UPDATE);
+        assertThat(avecRole("MEDECIN").permissionsEffectives()).contains("CONSULTATIONS.CREATE", "TRIAGE.CREATE");
+    }
+
     private Utilisateur avecRole(String nom) {
         Utilisateur utilisateur = new Utilisateur();
         utilisateur.setRoleType(new RoleType(nom));

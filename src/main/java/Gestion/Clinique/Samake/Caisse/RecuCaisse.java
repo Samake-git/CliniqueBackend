@@ -34,6 +34,14 @@ public class RecuCaisse extends StructureEntity {
     private ReglementFacture.Mode mode;
     @Column(name = "reference_externe", length = 80)
     private String referenceExterne;
+    /** Moyen précis choisi (« Orange Money », « Wave »…) parmi ceux de la structure ; null : famille par défaut. */
+    /** Session de caisse du caissier au moment de l'encaissement (clôture et contrôle des écarts). */
+    @Column(name = "session_id")
+    @lombok.Setter
+    private Long sessionId;
+    @Column(name = "mode_libelle", length = 60)
+    @lombok.Setter
+    private String modeLibelle;
     private long total;
     /** Somme remise en espèces (pour la monnaie rendue), facultative. */
     private Long remis;

@@ -12,7 +12,9 @@ import lombok.NoArgsConstructor;
  * (séchage, peau à peau, mise au sein, soins du cordon et des yeux, vitamine K), vaccins de naissance et prophylaxie PTME.
  */
 @Entity
-@Table(name = "nouveau_ne")
+@Table(name = "nouveau_ne", indexes = {
+        @Index(name = "idx_nouveau_ne_accouchement", columnList = "tenant_id, accouchement_id"),
+        @Index(name = "idx_nouveau_ne_patient", columnList = "tenant_id, patient_id")})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class NouveauNe extends StructureEntity {
@@ -35,6 +37,11 @@ public class NouveauNe extends StructureEntity {
     private Integer poids;
     private Double taille;
     private Double perimetreCranien;
+    /** Périmètre thoracique (cm), bosse séro-sanguine et lésions traumatiques : examen de la fiche d'accouchement. */
+    private Double perimetreThoracique;
+    private Boolean bosseSeroSanguine;
+    @Column(length = 300)
+    private String lesionsTraumatiques;
     private Double temperature;
     private Integer apgar1;
     private Integer apgar5;
@@ -106,6 +113,12 @@ public class NouveauNe extends StructureEntity {
     }
 
     void rattacher(Patient patient) { this.patient = patient; }
+
+    void examenNaissance(Double perimetreThoracique, Boolean bosse, String lesions) {
+        this.perimetreThoracique = perimetreThoracique;
+        this.bosseSeroSanguine = bosse;
+        this.lesionsTraumatiques = lesions;
+    }
 
     public boolean vivant() { return issue == Issue.VIVANT; }
 

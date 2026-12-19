@@ -25,6 +25,9 @@ public record PatientAccueil(Long id, String nom, String prenom, String phone, S
                 dateNaissance != null && !Boolean.TRUE.equals(estimee) ? dateNaissance : null);
     }
 
+    /** Inscrit en vitesse à l'accueil (nom, téléphone) : sexe et âge restent à compléter avant la consultation. */
+    public boolean isFicheACompleter() { return sexe == null || sexe.isBlank() || age == null; }
+
     public static PatientAccueil de(Patient p, String telephone) {
         if (p == null) return null;
         return new PatientAccueil(p.getId(), p.getNom(), p.getPrenom(), telephone, p.getNumeroDossier(), p.getSexe(),

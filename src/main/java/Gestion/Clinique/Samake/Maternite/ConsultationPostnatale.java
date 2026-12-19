@@ -15,7 +15,7 @@ import java.time.LocalDate;
  * J7 à J14 et 6 semaines.
  */
 @Entity
-@Table(name = "consultation_postnatale")
+@Table(name = "consultation_postnatale", indexes = @Index(name = "idx_cpon_grossesse", columnList = "tenant_id, grossesse_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ConsultationPostnatale extends StructureEntity {

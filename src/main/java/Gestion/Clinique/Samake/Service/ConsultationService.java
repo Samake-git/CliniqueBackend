@@ -25,6 +25,8 @@ import java.util.List;
 public class ConsultationService {
 
     @Autowired
+    private Gestion.Clinique.Samake.Journal.JournalService journal;
+    @Autowired
     private UtilisateurRepository utilisateurRepository;
 
     @Autowired
@@ -64,8 +66,14 @@ public class ConsultationService {
             if (!lectureAccueil) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             ticket = ticketRepository.findForUpdateById(ticketId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket introuvable."));
-            if (consultationRepository.existsByTicket_Id(ticketId) || "Traiter".equals(ticket.getEtat())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ce ticket a déjà été traité.");
+            if (consultationRepository.existsByTicket_Id(ticketId) || Gestion.Clinique.Samake.Model.EtatTicket.TRAITE.equals(ticket.getEtat())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Une consultation existe déjà pour ce ticket.");
+            }
+            // Un ticket pris en charge appartient à son médecin : un autre ne peut pas le consulter à sa place.
+            boolean direction = utilisateur.getRoleType() != null && "ADMIN".equals(utilisateur.getRoleType().getNom());
+            if (!direction && ticket.getMedecin() != null && !ticket.getMedecin().getId().equals(utilisateur.getId())
+                    && !Gestion.Clinique.Samake.Model.EtatTicket.enAttente(ticket.getEtat())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, TicketService.dejaPris(ticket));
             }
             if (ticket.getPatient() == null) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Associez d’abord un patient au ticket.");
@@ -90,10 +98,15 @@ public class ConsultationService {
         consultation.setDateCreation(new Date());
 
         if (ticket != null) {
-            ticket.setMedecin(utilisateur);
-            ticket.setEtat("Traiter");
+            if (ticket.getMedecin() == null || Gestion.Clinique.Samake.Model.EtatTicket.enAttente(ticket.getEtat())) {
+                ticket.setMedecin(utilisateur);
+                ticket.setPrisEnChargeLe(new Date());
+            }
+            ticket.setEtat(Gestion.Clinique.Samake.Model.EtatTicket.EN_CONSULTATION);
         }
-        return consultationRepository.save(consultation);
+        Consultation enregistree = consultationRepository.save(consultation);
+        if (ticket != null) journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.TICKET, ticket.getId(), "CONSULTATION", "Consultation démarrée (nº " + enregistree.getId() + ")");
+        return enregistree;
     }
 
 

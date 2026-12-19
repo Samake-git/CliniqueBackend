@@ -44,8 +44,22 @@ public class ReceptionnisteControlleur {
     @GetMapping("/ticket/page")
     public PageResultat<Ticket> pageTicket(@RequestParam(defaultValue = "") String q,
                                              @RequestParam(defaultValue = "0") int page,
-                                             @RequestParam(defaultValue = "25") int taille) {
-        var resultat = ticketRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id")));
+                                             @RequestParam(defaultValue = "25") int taille,
+                                             @RequestParam(defaultValue = "") String etat,
+                                             @RequestParam(defaultValue = "tout") String periode,
+                                             @RequestParam(defaultValue = "recent") String ordre,
+                                             @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        // Le plus récent d'abord par défaut ; « ancien » sert la file d'attente (premier arrivé, premier servi).
+        Sort tri = Sort.by("ancien".equals(ordre) ? Sort.Direction.ASC : Sort.Direction.DESC, "id");
+        String saisie = q == null ? "" : q.strip();
+        String terme = saisie.replaceFirst("^(?i)(n[°ºo]\\s*|#)", "");
+        Long numero = terme.matches("\\d{1,12}") ? Long.valueOf(terme) : null;
+        // « nº 12 » ou « #12 » : ce ticket-là seulement ; « 12 » seul : ce ticket en tête, puis ce qui contient 12.
+        boolean exact = numero != null && !terme.equals(saisie);
+        java.util.List<String> etats = etatsDe(etat);
+        Long medecin = "MES".equals(etat) && moi != null ? moi.getId() : null;
+        var resultat = ticketRepository.rechercherFiltre(exact ? "%\u0000%" : PageResultat.motif(terme), numero, etats.isEmpty(), etats.isEmpty() ? java.util.List.of("") : etats,
+                medecin, debut(periode), PageResultat.demande(page, taille, tri));
         // Étapes déjà franchies (caisse → triage → consultation) : la file montre l'étape suivante de chaque visite.
         var ids = resultat.getContent().stream().map(Ticket::getId).toList();
         if (!ids.isEmpty()) {
@@ -54,6 +68,45 @@ public class ReceptionnisteControlleur {
             resultat.getContent().forEach(t -> { t.setTrie(tries.contains(t.getId())); t.setConsulte(consultes.contains(t.getId())); });
         }
         return PageResultat.de(resultat);
+    }
+
+    /** Compteurs des onglets de la file (aujourd'hui, 7 jours ou tout). */
+    @GetMapping("/ticket/compteurs")
+    public java.util.Map<String, Long> compteurs(@RequestParam(defaultValue = "tout") String periode,
+                                                  @org.springframework.security.core.annotation.AuthenticationPrincipal Gestion.Clinique.Samake.Model.Utilisateur moi) {
+        java.util.Date depuis = debut(periode);
+        java.util.Map<String, Long> n = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Long> parEtat = new java.util.HashMap<>();
+        for (Object[] ligne : ticketRepository.compterParEtatDepuis(depuis)) parEtat.merge(String.valueOf(ligne[0]), (Long) ligne[1], Long::sum);
+        long tous = parEtat.values().stream().mapToLong(Long::longValue).sum();
+        n.put("TOUS", tous);
+        for (String cle : java.util.List.of("ATTENTE", "PRIS", "CONSULTATION", "TRAITE"))
+            n.put(cle, etatsDe(cle).stream().mapToLong(e -> parEtat.getOrDefault(e, 0L)).sum());
+        if (moi != null) n.put("MES", ticketRepository.compterDuMedecin(moi.getId(),
+                java.util.List.of(Gestion.Clinique.Samake.Model.EtatTicket.PRIS_EN_CHARGE, Gestion.Clinique.Samake.Model.EtatTicket.EN_CONSULTATION), depuis));
+        return n;
+    }
+
+    static java.util.List<String> etatsDe(String filtre) {
+        return switch (filtre == null ? "" : filtre) {
+            case "ATTENTE" -> java.util.List.of(Gestion.Clinique.Samake.Model.EtatTicket.EN_ATTENTE, "En attente", "en attente");
+            case "PRIS" -> java.util.List.of(Gestion.Clinique.Samake.Model.EtatTicket.PRIS_EN_CHARGE);
+            case "CONSULTATION" -> java.util.List.of(Gestion.Clinique.Samake.Model.EtatTicket.EN_CONSULTATION);
+            case "TRAITE" -> java.util.List.of(Gestion.Clinique.Samake.Model.EtatTicket.TRAITE);
+            case "MES" -> java.util.List.of(Gestion.Clinique.Samake.Model.EtatTicket.PRIS_EN_CHARGE, Gestion.Clinique.Samake.Model.EtatTicket.EN_CONSULTATION);
+            default -> java.util.List.of();
+        };
+    }
+
+    /** « jour » : depuis minuit (heure de Bamako) ; « semaine » : 7 jours ; sinon tout. */
+    static java.util.Date debut(String periode) {
+        var bamako = java.time.ZoneId.of("Africa/Bamako");
+        var aujourdhui = java.time.LocalDate.now(bamako);
+        return switch (periode == null ? "" : periode) {
+            case "jour" -> java.util.Date.from(aujourdhui.atStartOfDay(bamako).toInstant());
+            case "semaine" -> java.util.Date.from(aujourdhui.minusDays(6).atStartOfDay(bamako).toInstant());
+            default -> new java.util.Date(0);
+        };
     }
 
     // Endpoint pour récupérer tous les tickets
@@ -84,6 +137,18 @@ public class ReceptionnisteControlleur {
         try {
             Ticket nouveauTicket = ticketService.ajouterTicket(ticket);
             return ResponseEntity.status(HttpStatus.CREATED).body(nouveauTicket);
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+        }
+    }
+
+    /** Inscription rapide : la fiche du patient (nom, téléphone) et son ticket en une seule fois. */
+    @PostMapping("/ticket/rapide")
+    public ResponseEntity<?> ajouterTicketRapide(@RequestBody Gestion.Clinique.Samake.DTO.TicketRapideRequest demande) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(ticketService.ajouterTicketRapide(demande));
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
         } catch (Exception e) {

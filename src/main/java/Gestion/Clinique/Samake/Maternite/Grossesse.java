@@ -18,7 +18,10 @@ import java.util.Set;
  * cochés par grande famille et facteurs de risque. Une patiente n'a qu'une grossesse en cours à la fois.
  */
 @Entity
-@Table(name = "grossesse")
+@Table(name = "grossesse", indexes = {
+        @Index(name = "idx_grossesse_statut_terme", columnList = "tenant_id, statut, terme_prevu"),
+        @Index(name = "idx_grossesse_patient", columnList = "tenant_id, patient_id"),
+        @Index(name = "idx_grossesse_fin", columnList = "tenant_id, fin_le")})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Grossesse extends StructureEntity {

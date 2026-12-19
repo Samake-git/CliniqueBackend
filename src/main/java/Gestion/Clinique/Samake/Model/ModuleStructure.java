@@ -42,7 +42,8 @@ public enum ModuleStructure {
             case "HOSPITALISATION" -> HOSPITALISATION;
             case "ASSURANCES" -> ASSURANCES;
             case "SOINS" -> SOINS;
-            case "MATERNITE" -> MATERNITE;
+            // La vaccination des enfants (PEV) fait partie du module Maternité.
+            case "MATERNITE", "VACCINATION" -> MATERNITE;
             case "REEDUCATION" -> REEDUCATION;
             default -> null;
         };

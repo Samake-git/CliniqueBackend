@@ -13,7 +13,7 @@ import java.time.Instant;
  * (tension, pouls, température, globe utérin, saignements, miction, tétée).
  */
 @Entity
-@Table(name = "surveillance_post_partum")
+@Table(name = "surveillance_post_partum", indexes = @Index(name = "idx_surveillance_pp_grossesse", columnList = "tenant_id, grossesse_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SurveillancePostPartum extends StructureEntity {
