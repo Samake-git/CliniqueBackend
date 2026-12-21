@@ -1,7 +1,8 @@
 # Keneyaso sur PostgreSQL
 
-PostgreSQL est la base par défaut de Keneyaso. L'application crée et met à jour elle-même ses tables au démarrage
-(`spring.jpa.hibernate.ddl-auto=update`). MySQL/MariaDB restent utilisables en indiquant une URL `jdbc:mysql://…`.
+PostgreSQL est la base par défaut de Keneyaso. Ses tables sont créées et mises à jour par des scripts Flyway
+numérotés (voir `MIGRATIONS-BASE.md`) ; Hibernate ne fait que vérifier la base au démarrage. MySQL/MariaDB restent
+utilisables en indiquant une URL `jdbc:mysql://…` et `SPRING_JPA_HIBERNATE_DDL_AUTO=update`.
 
 Validé avec PostgreSQL 18.3 : parcours de soins, abonnements, paiements, facturation à la consommation, console
 plateforme et contrôle d'accès de toutes les routes, plus deux démarrages successifs sur une base neuve.
@@ -26,8 +27,9 @@ Dans `backend/.env.properties` (fichier local, jamais commité), remplacez les l
 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/keneyaso
 SPRING_DATASOURCE_USERNAME=keneyaso
 SPRING_DATASOURCE_PASSWORD=mot-de-passe-a-choisir
-SPRING_JPA_HIBERNATE_DDL_AUTO=update
 ```
+
+(Ne mettez plus `SPRING_JPA_HIBERNATE_DDL_AUTO=update` : la valeur par défaut `validate` laisse Flyway seul maître du schéma.)
 
 Au premier démarrage, les tables sont créées. Sur une base neuve, il reste à recréer les comptes (inscription des
 structures, compte plateforme) comme sur une installation vierge.
@@ -62,7 +64,8 @@ Cette reprise n'a pas été répétée sur vos données réelles : faites-la d'a
 
 ## 4. Sauvegardes
 
-Une sauvegarde quotidienne suffit à démarrer, conservée hors du serveur :
+Sauvegarde quotidienne vérifiée, copie hors du serveur et essai de restauration : voir `SAUVEGARDES.md`.
+À la main :
 
 ```
 pg_dump -h localhost -U keneyaso -Fc -f keneyaso-AAAA-MM-JJ.dump keneyaso

@@ -13,9 +13,9 @@ import Gestion.Clinique.Samake.Repository.RoleRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import Gestion.Clinique.Samake.SecurityConfig.Permission;
 import Gestion.Clinique.Samake.Service.*;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -402,7 +402,7 @@ public class AdminControlleur {
         JsonNode contenu;
         try {
             contenu = objectMapper.readTree(permissionsJson);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("Le champ permissions doit être un tableau JSON de codes.");
         }
         if (contenu != null && contenu.isNull()) {
@@ -414,10 +414,10 @@ public class AdminControlleur {
 
         Set<String> permissions = new HashSet<>();
         for (JsonNode entree : contenu) {
-            if (!entree.isTextual()) {
+            if (!entree.isString()) {
                 throw new IllegalArgumentException("Chaque permission doit être un code du catalogue.");
             }
-            Permission permission = Permission.fromCode(entree.textValue())
+            Permission permission = Permission.fromCode(entree.stringValue())
                     .orElseThrow(() -> new IllegalArgumentException("Permission inconnue."));
             permissions.add(permission.code());
         }

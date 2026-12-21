@@ -1,26 +1,63 @@
-version: '3.8'
+# Keneyaso sur un serveur : application + PostgreSQL 18 + sauvegarde quotidienne.
+# Les secrets viennent d'un fichier .env posé à côté (jamais commité) :
+#   KENEYASO_JWT_SECRET, KENEYASO_ADMIN_EMAIL, KENEYASO_ADMIN_PASSWORD, KENEYASO_DB_PASSWORD
+# Construire d'abord le jar : ./mvnw package -DskipTests
 
 services:
-  springboot-app:
-    image: dockersam
+  application:
+    image: keneyaso
     build:
       context: .
       dockerfile: dockerfile
     ports:
       - "8080:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/clinique
-      SPRING_DATASOURCE_USERNAME: root
-      KENEYASO_JWT_SECRET: ${KENEYASO_JWT_SECRET:?Définissez KENEYASO_JWT_SECRET}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://base:5432/keneyaso
+      SPRING_DATASOURCE_USERNAME: keneyaso
+      SPRING_DATASOURCE_PASSWORD: ${KENEYASO_DB_PASSWORD:?Indiquez KENEYASO_DB_PASSWORD dans .env}
+      KENEYASO_JWT_SECRET: ${KENEYASO_JWT_SECRET:?Indiquez KENEYASO_JWT_SECRET dans .env}
       KENEYASO_ADMIN_EMAIL: ${KENEYASO_ADMIN_EMAIL:-}
       KENEYASO_ADMIN_PASSWORD: ${KENEYASO_ADMIN_PASSWORD:-}
-      SPRING_DATASOURCE_PASSWORD: ${KENEYASO_MYSQL_ROOT_PASSWORD:?Définissez KENEYASO_MYSQL_ROOT_PASSWORD}
     depends_on:
-      - mysql-db
-  mysql-db:
-    image: mysql:8.0
+      base:
+        condition: service_healthy
+    restart: unless-stopped
+
+  base:
+    image: postgres:18
     environment:
-      MYSQL_ROOT_PASSWORD: ${KENEYASO_MYSQL_ROOT_PASSWORD:?Définissez KENEYASO_MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: clinique
-    ports:
-      - "3306:3306"
+      POSTGRES_DB: keneyaso
+      POSTGRES_USER: keneyaso
+      POSTGRES_PASSWORD: ${KENEYASO_DB_PASSWORD:?Indiquez KENEYASO_DB_PASSWORD dans .env}
+    volumes:
+      - donnees:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keneyaso -d keneyaso"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
+    # Pas de port publié : seule l'application parle à la base.
+
+  # Sauvegarde vérifiée chaque nuit à 02:00 (heure de Bamako) dans ./sauvegardes, conservée 30 jours.
+  # Copiez régulièrement ce dossier hors du serveur (autre machine, stockage en ligne).
+  sauvegarde:
+    image: postgres:18
+    environment:
+      PGHOST: base
+      PGUSER: keneyaso
+      PGDATABASE: keneyaso
+      PGPASSWORD: ${KENEYASO_DB_PASSWORD:?Indiquez KENEYASO_DB_PASSWORD dans .env}
+      TZ: Africa/Bamako
+      HEURE_SAUVEGARDE: "02:00"
+      JOURS_CONSERVATION: "30"
+    volumes:
+      - ./sauvegardes:/sauvegardes
+      - ./scripts/sauvegarde/sauvegarde-docker.sh:/sauvegarde-docker.sh:ro
+    entrypoint: ["sh", "/sauvegarde-docker.sh"]
+    depends_on:
+      base:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  donnees:

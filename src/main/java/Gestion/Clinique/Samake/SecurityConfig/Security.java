@@ -322,8 +322,7 @@ public class Security {
 
     @Bean
     public AuthenticationProvider authenticationProvider(){
-        DaoAuthenticationProvider daoAuthenticationProvider = new DaoAuthenticationProvider();
-        daoAuthenticationProvider.setUserDetailsService(utilisateurService);
+        DaoAuthenticationProvider daoAuthenticationProvider = new DaoAuthenticationProvider(utilisateurService);
         daoAuthenticationProvider.setPasswordEncoder(passwordEncoder());
         return daoAuthenticationProvider;
     }

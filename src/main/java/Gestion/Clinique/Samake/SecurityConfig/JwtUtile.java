@@ -46,10 +46,10 @@ public class JwtUtile {
                 .claim("structure", compte.getTenantId())
                 .claim("version", version(compte))
                 .claim("usage", usage(compte))
-                .setId(UUID.randomUUID().toString())
-                .setSubject(compte.getUsername())
-                .setIssuedAt(Date.from(maintenant))
-                .setExpiration(Date.from(maintenant.plus(duree(compte))))
+                .id(UUID.randomUUID().toString())
+                .subject(compte.getUsername())
+                .issuedAt(Date.from(maintenant))
+                .expiration(Date.from(maintenant.plus(duree(compte))))
                 .signWith(cle)
                 .compact();
     }
@@ -64,11 +64,11 @@ public class JwtUtile {
     }
 
     private Claims claims(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(cle)
+        return Jwts.parser()
+                .verifyWith(cle)
                 .build()
-                .parseClaimsJws(token)
-                .getBody();
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     public boolean isTokenValid(String token, Utilisateur compte) {

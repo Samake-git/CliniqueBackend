@@ -243,6 +243,8 @@ public class ReceptionnisteControlleur {
         try {
             MotifConsultation createdMotif = motifConsultationService.ajouterMotifConsultation(motif);
             return new ResponseEntity<>(createdMotif, HttpStatus.CREATED);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
         }
@@ -254,6 +256,8 @@ public class ReceptionnisteControlleur {
         try {
             MotifConsultation updatedMotif = motifConsultationService.modifierMotifConsultation(id, motifDetails);
             return new ResponseEntity<>(updatedMotif, HttpStatus.OK);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
@@ -265,6 +269,8 @@ public class ReceptionnisteControlleur {
         try {
             motifConsultationService.deleteMotif(id);
             return new ResponseEntity<>(HttpStatus.NO_CONTENT);  // Retourne un statut 204 (No Content) en cas de succès
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);  // Retourne un statut 404 si le motif n'est pas trouvé
         }

@@ -11,9 +11,7 @@ import java.util.List;
 @Data
 @Entity
 public class Patient extends Utilisateur{
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    // L'identifiant est celui d'Utilisateur (héritage JOINED) : le redéclarer ici laissait celui du parent vide.
     /** Âge saisi à l'ancienne ; recalculé depuis la date de naissance à chaque enregistrement. */
     private int age;
     /** Numéro de dossier unique dans la structure (ex. KY-2026-00042), attribué à la création. */

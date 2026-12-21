@@ -30,4 +30,9 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
             order by p.nom, p.prenom, p.id
             """)
     List<PatientAccueil> rechercherPourAccueil(String terme, Pageable page);
+
+    /** Patients de même nom et prénom (casse ignorée) : sert à repérer un doublon avant la création d'une fiche. */
+    @Query("select p from Patient p where lower(trim(p.nom)) = lower(trim(:nom)) and lower(trim(p.prenom)) = lower(trim(:prenom))")
+    List<Patient> memeNomPrenom(@org.springframework.data.repository.query.Param("nom") String nom,
+                                @org.springframework.data.repository.query.Param("prenom") String prenom);
 }

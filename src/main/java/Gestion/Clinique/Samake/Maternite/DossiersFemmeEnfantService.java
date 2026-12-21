@@ -80,14 +80,16 @@ public class DossiersFemmeEnfantService {
                 grossesses.stream().anyMatch(g -> g.statut() == Grossesse.Statut.EN_COURS));
     }
 
-    @Transactional(readOnly = true)
+    // Pas en lecture seule : la première consultation du carnet crée le calendrier vaccinal de la structure.
+    @Transactional
     public DossierEnfant enfant(Long nouveauNeId) {
         NouveauNe n = nouveauNes.findById(nouveauNeId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Enfant introuvable."));
         return construire(n);
     }
 
     /** Dossier de naissance à partir du dossier patient de l'enfant (lien depuis le carnet de vaccination ou la fiche patient). */
-    @Transactional(readOnly = true)
+    // Pas en lecture seule : la première consultation du carnet crée le calendrier vaccinal de la structure.
+    @Transactional
     public DossierEnfant enfantDuPatient(Long patientId) {
         return construire(nouveauNes.findFirstByPatient_Id(patientId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cet enfant n'est pas né dans la structure.")));

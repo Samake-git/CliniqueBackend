@@ -1,11 +1,11 @@
 package Gestion.Clinique.Samake;
 
 import Gestion.Clinique.Samake.Repository.RoleRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -288,6 +288,16 @@ class MatriceRolesTest {
         JsonNode recu = json.readTree(envoyer(caissier, post("/api/caisse/patients/" + patient + "/encaissements"),
             "{\"mode\":\"MOBILE_MONEY\",\"modePaiementId\":" + om.get("id").asLong() + ",\"referenceExterne\":\"PP2512.1234\",\"reference\":\"" + java.util.UUID.randomUUID() + "\",\"lignes\":" + lignes + "}"));
         assertEquals("Orange Money", recu.get("modeLibelle").asText(), recu.toString());
+        // Le caissier voit le détail avant de payer, et le reçu le reprend (désignation, quantité, prix unitaire).
+        assertEquals("Consultation", du.get("elements").get(0).get("libelle").asText(), du.toString());
+        assertEquals(1, du.get("elements").get(0).get("quantite").asInt());
+        JsonNode detail = recu.get("lignes").get(0).get("details").get(0);
+        assertEquals("Consultation", detail.get("libelle").asText(), recu.toString());
+        assertEquals(5000, detail.get("prixUnitaire").asLong());
+        assertEquals(5000, recu.get("lignes").get(0).get("totalPrestation").asLong());
+        JsonNode relu = json.readTree(mvc.perform(get("/api/caisse/recus/" + recu.get("id").asLong()).header("Authorization", caissier))
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals(5000, relu.get("lignes").get(0).get("details").get(0).get("montant").asLong(), relu.toString());
         JsonNode jour = json.readTree(mvc.perform(get("/api/caisse/recus").header("Authorization", caissier))
             .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertEquals(5000, jour.get("totaux").get("parMoyen").get("Orange Money").asLong(), jour.toString());

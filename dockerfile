@@ -1,5 +1,5 @@
-# Utiliser une image de base Python
-FROM openjdk:22-jdk-slim
+# Image Java 21 maintenue (openjdk:22 n’est plus publiée)
+FROM eclipse-temurin:21-jre
 
 # Définir le répertoire de travail dans le conteneur
 WORKDIR /samake

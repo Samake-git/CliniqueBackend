@@ -1,13 +1,13 @@
 package Gestion.Clinique.Samake;
 
 import Gestion.Clinique.Samake.Repository.RoleRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mail.SimpleMailMessage;
@@ -36,12 +36,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 @org.springframework.test.context.TestExecutionListeners({org.springframework.test.context.support.DependencyInjectionTestExecutionListener.class,
-    org.springframework.boot.test.mock.mockito.MockitoTestExecutionListener.class})
+    org.springframework.test.context.bean.override.BeanOverrideTestExecutionListener.class,
+    org.springframework.test.context.bean.override.mockito.MockitoResetTestExecutionListener.class})
 class MotDePasseParLienTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoleRepository roles;
-    @MockBean JavaMailSender courrier;
+    @MockitoBean JavaMailSender courrier;
 
     @DynamicPropertySource
     static void plateforme(DynamicPropertyRegistry p) {

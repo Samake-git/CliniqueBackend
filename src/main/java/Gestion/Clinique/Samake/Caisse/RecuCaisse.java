@@ -58,6 +58,12 @@ public class RecuCaisse extends StructureEntity {
     @CollectionTable(name = "recu_caisse_ligne", joinColumns = @JoinColumn(name = "recu_id"))
     @OrderColumn(name = "position")
     private List<Ligne> lignes = new ArrayList<>();
+    /** Détail de chaque ligne (actes, analyses, médicaments…), figé au moment du paiement. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "recu_caisse_detail", joinColumns = @JoinColumn(name = "recu_id"))
+    @OrderColumn(name = "position")
+    @org.hibernate.annotations.Fetch(org.hibernate.annotations.FetchMode.SUBSELECT)
+    private List<Detail> details = new ArrayList<>();
 
     public RecuCaisse(Patient patient, String referenceSaisie, ReglementFacture.Mode mode, String referenceExterne, Long remis,
                       Long caissierId, String caissierNom) {
@@ -74,6 +80,10 @@ public class RecuCaisse extends StructureEntity {
     public void ajouter(Ligne ligne) {
         lignes.add(ligne);
         total += ligne.getMontant();
+    }
+
+    public void detailler(Detail detail) {
+        if (details.size() < 500) details.add(detail);
     }
 
     public void annuler(Long caissierId, String motif) {
@@ -101,14 +111,47 @@ public class RecuCaisse extends StructureEntity {
         private String libelle;
         private long montant;
         private long resteApres;
+        /** Montant total de la prestation, part de l'assurance et déjà payé avant ce reçu (null sur les anciens reçus). */
+        private Long totalPrestation;
+        private Long partAssureur;
+        private Long dejaPaye;
 
         public Ligne(SourceDu source, Long sourceId, Long reglementId, String libelle, long montant, long resteApres) {
+            this(source, sourceId, reglementId, libelle, montant, resteApres, null, null, null);
+        }
+
+        public Ligne(SourceDu source, Long sourceId, Long reglementId, String libelle, long montant, long resteApres,
+                     Long totalPrestation, Long partAssureur, Long dejaPaye) {
             this.source = source;
             this.sourceId = sourceId;
             this.reglementId = reglementId;
             this.libelle = libelle;
             this.montant = montant;
             this.resteApres = resteApres;
+            this.totalPrestation = totalPrestation;
+            this.partAssureur = partAssureur;
+            this.dejaPaye = dejaPaye;
+        }
+    }
+
+    @Embeddable
+    @Getter
+    @NoArgsConstructor(access = AccessLevel.PROTECTED)
+    public static class Detail {
+        /** Position de la ligne du reçu à laquelle ce détail appartient. */
+        private int ligne;
+        @Column(nullable = false, length = 200)
+        private String libelle;
+        private Integer quantite;
+        private Long prixUnitaire;
+        private long montant;
+
+        public Detail(int ligne, String libelle, Integer quantite, Long prixUnitaire, long montant) {
+            this.ligne = ligne;
+            this.libelle = libelle == null ? "—" : libelle.length() > 200 ? libelle.substring(0, 200) : libelle;
+            this.quantite = quantite;
+            this.prixUnitaire = prixUnitaire;
+            this.montant = montant;
         }
     }
 }

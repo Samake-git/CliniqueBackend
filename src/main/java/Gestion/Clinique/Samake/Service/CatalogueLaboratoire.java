@@ -2,8 +2,8 @@ package Gestion.Clinique.Samake.Service;
 
 import Gestion.Clinique.Samake.Model.ReferenceLaboratoire;
 import Gestion.Clinique.Samake.Model.ReferenceLaboratoire.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -31,7 +31,7 @@ public class CatalogueLaboratoire {
     private final List<Bilan> bilans = new ArrayList<>();
 
     public CatalogueLaboratoire() {
-        var lecteur = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        var lecteur = JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
         try (InputStream flux = new ClassPathResource("laboratoire/catalogue-reference.json").getInputStream()) {
             Fichier fichier = lecteur.readValue(flux, Fichier.class);
             version = fichier.version();

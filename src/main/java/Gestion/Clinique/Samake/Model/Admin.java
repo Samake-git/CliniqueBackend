@@ -8,9 +8,7 @@ import lombok.Data;
 @Data
 @Entity
 public class Admin extends Utilisateur {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    // L'identifiant est celui d'Utilisateur (héritage JOINED) : le redéclarer ici laissait celui du parent vide.
 
 
 

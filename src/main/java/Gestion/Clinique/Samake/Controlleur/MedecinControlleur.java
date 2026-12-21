@@ -56,6 +56,8 @@ public class MedecinControlleur {
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
+    @Autowired
+    private Gestion.Clinique.Samake.Repository.PatientRepository patientsDoublons;
 
     @Autowired
     private FileInfoService fileInfoService;
@@ -169,6 +171,8 @@ public class MedecinControlleur {
         try {
             MotifConsultation createdMotif = motifConsultationService.ajouterMotifConsultation(motif);
             return new ResponseEntity<>(createdMotif, HttpStatus.CREATED);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
         }
@@ -181,6 +185,8 @@ public class MedecinControlleur {
         try {
             MotifConsultation updatedMotif = motifConsultationService.modifierMotifConsultation(id, motifDetails);
             return new ResponseEntity<>(updatedMotif, HttpStatus.OK);
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
@@ -193,6 +199,8 @@ public class MedecinControlleur {
         try {
             motifConsultationService.deleteMotif(id);
             return new ResponseEntity<>(HttpStatus.NO_CONTENT);  // Retourne un statut 204 (No Content) en cas de succès
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);  // Retourne un statut 404 si le motif n'est pas trouvé
         }
@@ -575,7 +583,23 @@ public class MedecinControlleur {
             @ModelAttribute IdentiteClinique identite,
             @RequestParam(value = "poids", required = false) String poids,
             @RequestParam(value = "photos", required = false) MultipartFile photos,
-            @RequestParam(value = "ethenie", required = false) String ethenie) {
+            @RequestParam(value = "ethenie", required = false) String ethenie,
+            @RequestParam(value = "confirmerDoublon", required = false, defaultValue = "false") boolean confirmerDoublon) {
+        // Même nom, même prénom et même téléphone ou même date de naissance : sans doute une fiche qui existe déjà.
+        if (!confirmerDoublon) {
+            String chiffres = phone == null ? "" : phone.replaceAll("\\D", "");
+            String tel = chiffres.length() > 8 ? chiffres.substring(chiffres.length() - 8) : chiffres;
+            var existant = patientsDoublons.memeNomPrenom(nom, prenom).stream().filter(p -> {
+                String autre = p.getPhone() == null ? "" : p.getPhone().replaceAll("\\D", "");
+                autre = autre.length() > 8 ? autre.substring(autre.length() - 8) : autre;
+                return (!tel.isEmpty() && tel.equals(autre))
+                        || (identite.dateNaissance() != null && identite.dateNaissance().equals(p.getDateNaissance()));
+            }).findFirst();
+            if (existant.isPresent())
+                return ResponseEntity.status(HttpStatus.CONFLICT).body("DOUBLON|Ce patient semble déjà enregistré : " + existant.get().getPrenom() + " "
+                        + existant.get().getNom() + (existant.get().getNumeroDossier() != null ? " (dossier " + existant.get().getNumeroDossier() + ")" : "")
+                        + ". Ouvrez sa fiche, ou confirmez s'il s'agit bien d'une autre personne.");
+        }
         // L'e-mail est facultatif (beaucoup de patients n'en ont pas) ; l'identifiant par défaut est le téléphone.
         email = email == null || email.isBlank() ? null : email.trim();
         username = username == null || username.isBlank() ? null : username.trim();

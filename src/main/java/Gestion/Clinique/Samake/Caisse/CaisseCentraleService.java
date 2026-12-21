@@ -147,7 +147,8 @@ public class CaisseCentraleService {
                     "Visite nº " + ticket.getId() + " · " + motif + (analyses > 0 ? " + " + analyses + " analyse" + (analyses > 1 ? "s" : "") : ""),
                     du.lignes().stream().map(l -> l.libelle() + " : " + fcfa(l.montant())).toList(),
                     ticket.getDateCreation() == null ? null : ticket.getDateCreation().toInstant(),
-                    du.total(), du.partAssureur(), du.encaisse(), du.reste(), du.reste(), ticket.getPatient().getId()));
+                    du.total(), du.partAssureur(), du.encaisse(), du.reste(), du.reste(), ticket.getPatient().getId(),
+                    du.lignes().stream().map(l -> Detail.de(l.libelle(), l.quantite(), l.prixUnitaire())).toList()));
         }
         if (structure.moduleActif(ModuleStructure.PHARMACIE)) {
             Instant debut = LocalDate.now(BAMAKO).minusDays(JOURS_PHARMACIE).atStartOfDay(BAMAKO).toInstant();
@@ -160,7 +161,8 @@ public class CaisseCentraleService {
                         .map(PharmacieService.Mouvement::horodatage).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
                 dus.add(new Du(SourceDu.PHARMACIE, (long) id, SourceDu.PHARMACIE.service(), "Médicaments servis · ordonnance nº " + id,
                         ordonnance.lignes().stream().filter(l -> l.montant() > 0).map(l -> l.produit() + " (" + l.remise() + ") : " + fcfa(l.montant())).toList(),
-                        premiere, f.total(), f.partAssureur(), f.encaisse(), f.reste(), f.reste(), ordonnance.patientId()));
+                        premiere, f.total(), f.partAssureur(), f.encaisse(), f.reste(), f.reste(), ordonnance.patientId(),
+                        ordonnance.lignes().stream().filter(l -> l.montant() > 0).map(CaisseCentraleService::detailMedicament).toList()));
             }
         }
         if (structure.moduleActif(ModuleStructure.HOSPITALISATION)) {
@@ -175,7 +177,8 @@ public class CaisseCentraleService {
                 dus.add(new Du(SourceDu.SEJOUR, id, SourceDu.SEJOUR.service(),
                         "Séjour · " + sejour.unite() + ", chambre " + sejour.chambre() + ", lit " + sejour.lit() + (sejour.enCours() ? " (en cours)" : ""),
                         List.of("Nuitées : " + fcfa(f.nuitees()), "Actes et soins : " + fcfa(f.actes())),
-                        sejour.entreeLe(), f.total(), f.partAssureur(), f.encaisse(), f.reste(), f.reste(), sejour.patientId()));
+                        sejour.entreeLe(), f.total(), f.partAssureur(), f.encaisse(), f.reste(), f.reste(), sejour.patientId(),
+                        detailsSejour(sejour)));
             }
         }
         if (structure.moduleActif(ModuleStructure.REEDUCATION)) {
@@ -187,7 +190,9 @@ public class CaisseCentraleService {
                         "Kinésithérapie · " + (dossier.indication() == null ? dossier.specialiteLibelle() : dossier.indication()),
                         List.of(dossier.compteurs().realisees() + " séance(s) réalisée(s) sur " + dossier.compteurs().prevues(),
                                 f.mode() == null ? "" : (f.forfait() != null ? "Forfait : " + fcfa(f.forfait()) : "Tarif de la séance : " + fcfa(f.tarifSeance()))),
-                        dossier.creeLe(), f.du(), 0, f.encaisse(), f.reste(), Math.max(f.reste(), f.encaissable()), resume.patient().id()));
+                        dossier.creeLe(), f.du(), 0, f.encaisse(), f.reste(), Math.max(f.reste(), f.encaissable()), resume.patient().id(),
+                        f.forfait() != null ? List.of(Detail.de("Forfait de rééducation (" + dossier.compteurs().prevues() + " séances prévues)", 1, f.forfait()))
+                                : List.of(Detail.de("Séance de kinésithérapie réalisée", dossier.compteurs().realisees(), f.tarifSeance()))));
             }
         }
         for (PrestationCaisse p : prestations.aRegler()) {
@@ -196,7 +201,8 @@ public class CaisseCentraleService {
             var vue = prestations.vue(p);
             String service = p.getActe().module() == ModuleStructure.MATERNITE ? "Maternité" : SourceDu.PRESTATION.service();
             dus.add(new Du(SourceDu.PRESTATION, p.getId(), service, p.getLibelle(), List.of(), p.getCreeLe(),
-                    vue.montant(), 0, vue.encaisse(), vue.reste(), vue.reste(), p.getPatient().getId()));
+                    vue.montant(), 0, vue.encaisse(), vue.reste(), vue.reste(), p.getPatient().getId(),
+                    List.of(Detail.de(p.getActe().libelle(), 1, vue.montant()))));
         }
         return dus;
     }
@@ -276,7 +282,12 @@ public class CaisseCentraleService {
                 case PRESTATION -> prestations.encaisser(ligne.id(), encaissement, caissierId).getId();
             };
             recu.ajouter(new RecuCaisse.Ligne(ligne.source(), ligne.id(), reglement, du.libelle().length() > 160 ? du.libelle().substring(0, 160) : du.libelle(),
-                    montant, Math.max(0, du.reste() - montant)));
+                    montant, Math.max(0, du.reste() - montant), du.total(), du.partAssureur(), du.encaisse()));
+            // Le détail est figé au moment du paiement : le reçu ne change plus, même si la facture évolue ensuite.
+            int index = recu.getLignes().size() - 1;
+            for (Detail d : du.elements()) {
+                recu.detailler(new RecuCaisse.Detail(index, d.libelle(), d.quantite(), d.prixUnitaire(), d.montant()));
+            }
         }
         return vue(recus.saveAndFlush(recu));
     }
@@ -340,8 +351,14 @@ public class CaisseCentraleService {
         Patient p = r.getPatient();
         return new VueRecu(r.getId(), r.numero(), vuePatient(p), r.getEmisLe(), r.getMode(), r.getReferenceExterne(), r.getTotal(),
                 r.getRemis(), r.getRemis() == null ? null : r.getRemis() - r.getTotal(), r.getCaissierNom(),
-                r.getLignes().stream().map(l -> new VueLigneRecu(l.getSource(), service(l.getSource()), l.getSourceId(), l.getLibelle(),
-                        l.getMontant(), l.getResteApres())).toList(),
+                java.util.stream.IntStream.range(0, r.getLignes().size()).mapToObj(i -> {
+                    RecuCaisse.Ligne l = r.getLignes().get(i);
+                    List<Detail> details = r.getDetails().stream().filter(d -> d.getLigne() == i)
+                            .map(d -> new Detail(d.getLibelle(), d.getQuantite(), d.getPrixUnitaire(), d.getMontant())).toList();
+                    return new VueLigneRecu(l.getSource(), service(l.getSource()), l.getSourceId(), l.getLibelle(), l.getMontant(), l.getResteApres(),
+                            details, l.getTotalPrestation() == null ? l.getMontant() + l.getResteApres() : l.getTotalPrestation(),
+                            l.getPartAssureur() == null ? 0 : l.getPartAssureur(), l.getDejaPaye() == null ? 0 : l.getDejaPaye());
+                }).toList(),
                 r.getAnnuleLe(), r.getMotifAnnulation(),
                 r.getModeLibelle() != null ? r.getModeLibelle() : ModesPaiementService.libelleFamille(r.getMode()));
     }
@@ -362,6 +379,26 @@ public class CaisseCentraleService {
 
     private static String normaliser(String texte) {
         return Normalizer.normalize(texte.strip().toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+    }
+
+    /** Médicament servi : quantité remise et prix unitaire du lot (un seul prix si tous les lots ont le même). */
+    private static Detail detailMedicament(PharmacieService.Ligne l) {
+        String nom = l.produit() + (l.dosage() == null || l.dosage().isBlank() ? "" : " " + l.dosage());
+        var prix = l.mouvements().stream().filter(m -> m.annuleLe() == null && m.prixUnitaire() != null)
+                .map(PharmacieService.Mouvement::prixUnitaire).distinct().toList();
+        Long unitaire = prix.size() == 1 ? prix.get(0) : (l.remise() > 0 && l.montant() % l.remise() == 0 ? l.montant() / l.remise() : null);
+        return new Detail(nom, l.remise() > 0 ? l.remise() : null, unitaire, l.montant());
+    }
+
+    private static List<Detail> detailsSejour(HospitalisationService.Dossier sejour) {
+        List<Detail> details = new ArrayList<>();
+        for (var p : sejour.placements()) {
+            details.add(Detail.de("Nuitée · " + p.unite() + ", chambre " + p.chambre() + ", lit " + p.lit(), p.nuits(), p.tarifNuitee()));
+        }
+        for (var a : sejour.actes()) {
+            if (a.annuleLe() == null) details.add(Detail.de(a.libelle(), a.quantite(), a.prixUnitaire()));
+        }
+        return details;
     }
 
     private static Long id(Supplier<Optional<Long>> lecture) {
@@ -387,7 +424,13 @@ public class CaisseCentraleService {
     public record VuePatient(Long id, String nom, String numeroDossier, String sexe, String age, String telephone) {}
     /** {@code maximum} : ce que la caisse peut encaisser (le reste dû, ou plus pour une avance sur des séances prévues). */
     public record Du(SourceDu source, Long id, String service, String libelle, List<String> details, Instant depuis, long total,
-                     long partAssureur, long encaisse, long reste, long maximum, Long patientId) {}
+                     long partAssureur, long encaisse, long reste, long maximum, Long patientId, List<Detail> elements) {}
+    /** Un élément facturé (acte, analyse, médicament, nuitée, séance…) : ce que le patient paie, en clair, sur l'écran et le reçu. */
+    public record Detail(String libelle, Integer quantite, Long prixUnitaire, long montant) {
+        static Detail de(String libelle, long quantite, long prixUnitaire) {
+            return new Detail(libelle, (int) quantite, prixUnitaire, quantite * prixUnitaire);
+        }
+    }
     public record PatientDu(VuePatient patient, long total, Instant depuis, List<String> services, List<Du> dettes) {}
     public record File(List<PatientDu> patients, long totalDu, Totaux aujourdhui) {}
     public record Situation(VuePatient patient, long totalDu, List<Du> dettes, List<VueRecu> recus) {}
@@ -398,7 +441,8 @@ public class CaisseCentraleService {
             this(mode, reference, referenceExterne, remis, lignes, null);
         }
     }
-    public record VueLigneRecu(SourceDu source, String service, Long sourceId, String libelle, long montant, long resteApres) {}
+    public record VueLigneRecu(SourceDu source, String service, Long sourceId, String libelle, long montant, long resteApres,
+                               List<Detail> details, long totalPrestation, long partAssureur, long dejaPaye) {}
     public record VueRecu(Long id, String numero, VuePatient patient, Instant emisLe, Mode mode, String referenceExterne, long total,
                           Long remis, Long monnaie, String caissier, List<VueLigneRecu> lignes, Instant annuleLe, String motifAnnulation,
                           String modeLibelle) {}

@@ -43,7 +43,10 @@ class TenantIsolationTest {
         var current = factory.createEntityManager();
         try {
             assertEquals(0L, current.createQuery("select count(d) from Departement d", Long.class).getSingleResult());
-            assertThrows(RuntimeException.class, () -> current.find(Departement.class, id));
+            // L'enregistrement d'une autre structure reste invisible : refus (Hibernate 6) ou absence (Hibernate 7).
+            Object trouve;
+            try { trouve = current.find(Departement.class, id); } catch (RuntimeException refuse) { trouve = null; }
+            org.junit.jupiter.api.Assertions.assertNull(trouve);
         } finally { current.close(); StructureContext.clear(); }
         StructureContext.set(1);
         var writes = factory.createEntityManager();

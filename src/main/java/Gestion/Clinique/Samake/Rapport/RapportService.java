@@ -6,7 +6,7 @@ import Gestion.Clinique.Samake.Model.Structure;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.StructureAccess;
 import Gestion.Clinique.Samake.Vaccination.VaccinationService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.http.HttpStatus;

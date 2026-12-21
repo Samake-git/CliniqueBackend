@@ -26,7 +26,13 @@ public class StructureSchemaMigration {
     static BeanFactoryPostProcessor migrationBeforeHibernate() {
         return factory -> {
             if (factory.containsBeanDefinition("entityManagerFactory")) {
-                factory.getBeanDefinition("entityManagerFactory").setDependsOn("structureSchemaMigrationRunner");
+                // Ajoute sans remplacer : Flyway s'est aussi inscrit comme dépendance d'Hibernate.
+                var definition = factory.getBeanDefinition("entityManagerFactory");
+                var existants = definition.getDependsOn() == null ? new String[0] : definition.getDependsOn();
+                if (Arrays.asList(existants).contains("structureSchemaMigrationRunner")) return;
+                var tous = Arrays.copyOf(existants, existants.length + 1);
+                tous[existants.length] = "structureSchemaMigrationRunner";
+                definition.setDependsOn(tous);
             }
         };
     }

@@ -1,8 +1,8 @@
 package Gestion.Clinique.Samake.Abonnement;
 
 import Gestion.Clinique.Samake.config.Acces;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -48,15 +48,15 @@ public class NotificationPaiementController {
         if (signature == null || !MessageDigest.isEqual(signer(corps), signature.trim().toLowerCase().getBytes(StandardCharsets.US_ASCII)))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         JsonNode notification = json.readTree(corps);
-        String reference = notification.path("referenceInterne").asText("");
+        String reference = notification.path("referenceInterne").asString("");
         PaiementAbonnement paiement = depot.findByReferenceInterne(reference)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        String statut = notification.path("statut").asText("");
-        String referenceOperateur = notification.path("referenceOperateur").asText(null);
+        String statut = notification.path("statut").asString("");
+        String referenceOperateur = notification.path("referenceOperateur").asString(null);
         switch (statut) {
             case "REUSSI" -> paiements.confirmer(paiement.getId(), referenceOperateur,
                 notification.hasNonNull("montant") ? notification.get("montant").asLong() : null, "notification de l’opérateur");
-            case "ECHOUE" -> paiements.echouer(paiement.getId(), notification.path("message").asText(null));
+            case "ECHOUE" -> paiements.echouer(paiement.getId(), notification.path("message").asString(null));
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         return ResponseEntity.noContent().build();

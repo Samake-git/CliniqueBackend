@@ -7,9 +7,7 @@ import lombok.Data;
 @Data
 @Entity
 public class TechnicienLaboratoire extends Utilisateur {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    // L'identifiant est celui d'Utilisateur (héritage JOINED) : le redéclarer ici laissait celui du parent vide.
     @ManyToOne
     @JoinColumn(name = "admin_id")
     private Admin admin;

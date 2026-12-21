@@ -11,10 +11,10 @@ import Gestion.Clinique.Samake.Repository.PatientRepository;
 import Gestion.Clinique.Samake.Repository.TypeAnalyseRepository;
 import Gestion.Clinique.Samake.Repository.ResultatExamenRepository;
 import Gestion.Clinique.Samake.Repository.RoleRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -58,6 +58,7 @@ class SamakeApplicationTests {
     @Autowired private TypeAnalyseRepository typesAnalyses;
     @Autowired private ResultatExamenRepository resultatsExamen;
     @Autowired private PasswordEncoder motsDePasse;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     void creerUnPatientSansPhotoDepuisLeFormulaire() throws Exception {
@@ -70,6 +71,56 @@ class SamakeApplicationTests {
                 .param("age", "32").param("poids", "").param("ethenie", "")
                 .header(HttpHeaders.AUTHORIZATION, admin))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.nom").value("Traoré"));
+    }
+
+    @Test
+    void unDoublonEstSignaleALaCreationPuisLesDeuxFichesSontFusionnees() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        long garder = json.readTree(mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Keita").param("prenom", "Oumou").param("phone", "+223 66 77 88 99")
+                .param("sexe", "Femme").param("adresse", "").param("dateNaissance", "1988-04-02")
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asLong();
+        // Même nom et même téléphone (écrit autrement) : l'accueil est prévenu.
+        mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "KEITA ").param("prenom", "oumou").param("phone", "66778899")
+                .param("sexe", "Femme").param("adresse", "Sikasso").param("age", "38")
+                .header(HttpHeaders.AUTHORIZATION, admin))
+            .andExpect(status().isConflict()).andExpect(content().string(org.hamcrest.Matchers.startsWith("DOUBLON|")));
+        // Créée quand même (fiche en double) ; on lui rattache un ticket.
+        long doublon = json.readTree(mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "KEITA ").param("prenom", "oumou").param("phone", "66778899")
+                .param("sexe", "Femme").param("adresse", "Sikasso").param("age", "38").param("confirmerDoublon", "true")
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asLong();
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation fusion");
+        motif.setPrix(2000);
+        motif = motifs.save(motif);
+        envoyer(admin, "/api/receptionniste/ticket/Creer", Map.of("description", "Toux", "tel", "66778899",
+                "motifConsultation", Map.of("id", motif.getId()), "patientId", doublon, "etat", "En attente"), 201);
+
+        String chemin = "/api/medecin/patients/" + doublon + "/fusion-vers/" + garder;
+        mvc.perform(get(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.aDeplacer[?(@.libelle == 'Tickets')].nombre").value(1))
+                .andExpect(jsonPath("$.completes[0]").value("adresse"));
+        mvc.perform(delete(chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isBadRequest());
+        mvc.perform(delete("/api/medecin/patients/" + garder + "/fusion-vers/" + garder).param("motif", "x")
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isBadRequest());
+        // Un compte sans droit de suppression des patients ne peut pas fusionner.
+        String accueil = compteRole("fusion-accueil", "RECEPTIONNISTE");
+        mvc.perform(delete(chemin).param("motif", "Doublon").header(HttpHeaders.AUTHORIZATION, accueil)).andExpect(status().isForbidden());
+
+        mvc.perform(delete(chemin).param("motif", "Inscrite deux fois à l'accueil").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.elementsDeplaces").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.patient.adresse").value("Sikasso"));
+        org.junit.jupiter.api.Assertions.assertTrue(patients.findById(doublon).isEmpty());
+        mvc.perform(get("/api/receptionniste/ticket/page").param("q", "Toux").param("page", "0").param("taille", "50")
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk());
+        org.junit.jupiter.api.Assertions.assertEquals(1L, ((Number) jdbc.queryForObject(
+                "select count(*) from ticket where patient_id = ?", Long.class, garder)).longValue());
+        mvc.perform(get("/api/journal").param("page", "0").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("FUSION")));
     }
 
     @Test
@@ -607,7 +658,7 @@ class SamakeApplicationTests {
         mvc.perform(post(demande + "/saisir").header(HttpHeaders.AUTHORIZATION, admin)
                         .contentType(MediaType.APPLICATION_JSON).content(mesures))
                 .andExpect(status().isConflict());
-        var rectification = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(mesures.replace("\"valeur\":\"5,2\"", "\"valeur\":\"8\""));
+        var rectification = (tools.jackson.databind.node.ObjectNode) json.readTree(mesures.replace("\"valeur\":\"5,2\"", "\"valeur\":\"8\""));
         rectification.put("revision", 1);
         rectification.put("motif", "Rectification fictive");
         mvc.perform(post(demande + "/rectifier").header(HttpHeaders.AUTHORIZATION, biologiste())
@@ -1327,7 +1378,8 @@ class SamakeApplicationTests {
         // Accouchement : jumeaux dont un mort-né, hémorragie ; dossier patient ouvert pour l'enfant vivant.
         var vivant = new java.util.HashMap<String, Object>(Map.of("sexe", "F", "poids", 2300, "taille", 46.5, "apgar1", 6, "apgar5", 8,
                 "allaitementPrecoce", true, "vitamineK", true, "creerDossier", true, "prenom", "Fanta"));
-        var accouchement = new java.util.HashMap<String, Object>(Map.of("survenuLe", java.time.Instant.now().minusSeconds(3600).toString(),
+        var survenuLe = java.time.Instant.now().minusSeconds(3600);
+        var accouchement = new java.util.HashMap<String, Object>(Map.of("survenuLe", survenuLe.toString(),
                 "mode", "VOIE_BASSE", "delivrance", "DIRIGEE", "perteSanguine", 650, "perinee", "DECHIRURE_SIMPLE", "accoucheur", "Sage-femme Koné",
                 "enfants", java.util.List.of(vivant, Map.of("sexe", "M", "issue", "MORT_NE_FRAIS", "poids", 1900, "apgar5", 3))));
         envoyer(admin, base + "/accouchement", Map.of("mode", "VOIE_BASSE", "enfants", java.util.List.of()), 400);
@@ -1342,7 +1394,7 @@ class SamakeApplicationTests {
         Patient enfant = patients.findById(enfantId).orElseThrow();
         org.junit.jupiter.api.Assertions.assertEquals("Diarra", enfant.getNom());
         org.junit.jupiter.api.Assertions.assertEquals("Femme", enfant.getSexe());
-        org.junit.jupiter.api.Assertions.assertEquals(aujourdHui, enfant.getDateNaissance());
+        org.junit.jupiter.api.Assertions.assertEquals(survenuLe.atZone(java.time.ZoneId.of("Africa/Bamako")).toLocalDate(), enfant.getDateNaissance());
         String alertes = dossier.get("alertes").toString();
         org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("Hémorragie"), alertes);
         org.junit.jupiter.api.Assertions.assertTrue(alertes.contains("mort-né"), alertes);
@@ -1410,7 +1462,7 @@ class SamakeApplicationTests {
 
         // Identité + procréateur rhésus positif → alerte anti-D ; mesures incohérentes refusées.
         var corps = new java.util.HashMap<String, Object>();
-        vue.get("fiche").fields().forEachRemaining(e -> corps.put(e.getKey(), json.convertValue(e.getValue(), Object.class)));
+        vue.get("fiche").properties().forEach(e -> corps.put(e.getKey(), json.convertValue(e.getValue(), Object.class)));
         corps.putAll(Map.of("etatMatrimonial", "MARIEE_POLYGAME", "nombreCoepouses", 1, "nationalite", "Malienne", "pereNom", "Sidibé",
                 "pereRhesus", "POSITIF", "electrophorese", "as", "rhesus", "NEGATIF"));
         vue = json.readTree(appeler(HttpMethod.PUT, admin, fiche + "?etape=IDENTITE", corps, 200));
@@ -2464,7 +2516,7 @@ class SamakeApplicationTests {
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps))).andExpect(status().isOk());
     }
 
-    private java.util.List<Map<String, Object>> mesuresLabo(com.fasterxml.jackson.databind.JsonNode contexte, Map<String, String> valeurs) {
+    private java.util.List<Map<String, Object>> mesuresLabo(tools.jackson.databind.JsonNode contexte, Map<String, String> valeurs) {
         var lignes = new java.util.ArrayList<Map<String, Object>>();
         for (var norme : contexte.get("normes")) {
             String valeur = valeurs.get(norme.get("code").asText());
@@ -2473,13 +2525,17 @@ class SamakeApplicationTests {
         return lignes;
     }
 
-    private com.fasterxml.jackson.databind.JsonNode mesureLabo(com.fasterxml.jackson.databind.JsonNode mesures, String code) {
+    private tools.jackson.databind.JsonNode mesureLabo(tools.jackson.databind.JsonNode mesures, String code) {
         for (var mesure : mesures) if (code.equals(mesure.get("reference").get("code").asText())) return mesure;
         throw new AssertionError("Paramètre absent : " + code);
     }
 
-    private com.fasterxml.jackson.databind.JsonNode trouver(com.fasterxml.jackson.databind.JsonNode liste, String champ, String valeur) {
-        for (var element : liste) if (valeur.equals(element.get(champ).asText())) return element;
+    private tools.jackson.databind.JsonNode trouver(tools.jackson.databind.JsonNode liste, String champ, String valeur) {
+        for (var element : liste) {
+            var noeud = element.get(champ);
+            // Jackson 3 lit un null JSON comme "" : on garde "null" pour le comparer.
+            if (valeur.equals(noeud == null || noeud.isNull() ? "null" : noeud.asString())) return element;
+        }
         throw new AssertionError("Introuvable : " + champ + " = " + valeur);
     }
 

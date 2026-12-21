@@ -2,7 +2,7 @@ package Gestion.Clinique.Samake.config;
 
 import Gestion.Clinique.Samake.SecurityConfig.StructureContext;
 import org.hibernate.context.spi.CurrentTenantIdentifierResolver;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.context.annotation.Configuration;
 import java.util.Map;
 
