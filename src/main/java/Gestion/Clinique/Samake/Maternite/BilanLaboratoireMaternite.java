@@ -3,7 +3,9 @@ package Gestion.Clinique.Samake.Maternite;
 import Gestion.Clinique.Samake.Model.Consultation;
 import Gestion.Clinique.Samake.Repository.ConsultationRepository;
 import Gestion.Clinique.Samake.Repository.TicketRepository;
+import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.ConsultationService;
+import Gestion.Clinique.Samake.Service.LaboratoireService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,9 +27,11 @@ public class BilanLaboratoireMaternite {
     private final ConsultationRepository consultations;
     private final TicketRepository tickets;
     private final ConsultationService consultationService;
+    private final LaboratoireService labo;
 
     public BilanLaboratoireMaternite(GrossesseRepository grossesses, ConsultationRepository consultations, TicketRepository tickets,
-                                     ConsultationService consultationService) {
+                                     ConsultationService consultationService, LaboratoireService labo) {
+        this.labo = labo;
         this.grossesses = grossesses;
         this.consultations = consultations;
         this.tickets = tickets;
@@ -35,6 +39,16 @@ public class BilanLaboratoireMaternite {
     }
 
     public record Liaison(int consultationId, Long ticketId, boolean creee) {}
+
+    /** Où en sont les analyses de la patiente : chacun n'y voit que ce que le laboratoire l'autorise à suivre. */
+    @Transactional(readOnly = true)
+    public List<LaboratoireService.Vue> demandes(Long grossesseId, Utilisateur lecteur) {
+        Grossesse grossesse = grossesses.findById(grossesseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Grossesse introuvable."));
+        Instant debut = grossesse.debut().atStartOfDay(java.time.ZoneId.of("Africa/Bamako")).toInstant();
+        return labo.duPatient(grossesse.getPatient().getId(), lecteur).stream()
+                .filter(v -> v.demandeLe() == null || !v.demandeLe().isBefore(debut)).toList();
+    }
 
     @Transactional
     public Liaison consultationDuJour(Long grossesseId) {
@@ -48,7 +62,7 @@ public class BilanLaboratoireMaternite {
                 return new Liaison(consultation.getId(), consultation.getTicket().getId(), false);
             }
         }
-        List<Long> ouvertes = tickets.visitesOuvertes(patientId, depuis);
+        List<Long> ouvertes = tickets.visitesOuvertes(patientId, depuis, Gestion.Clinique.Samake.HorsLigne.VisiteSeparee.finDeVisite());
         if (ouvertes.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Aucune visite ouverte aujourd’hui pour cette patiente : prenez-lui d’abord un ticket à l’accueil, puis prescrivez le bilan.");

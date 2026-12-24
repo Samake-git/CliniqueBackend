@@ -107,7 +107,7 @@ public class ConsultationPrenatale extends StructureEntity {
         this.ageGestationnel = grossesse.ageGestationnel(faiteLe);
         this.auteur = auteur;
         this.auteurNom = auteurNom;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     void dater(LocalDate faiteLe) {

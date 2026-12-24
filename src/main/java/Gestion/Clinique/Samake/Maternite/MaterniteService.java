@@ -146,19 +146,27 @@ public class MaterniteService {
             return new PageGrossesses(resumes(res.getContent(), aujourdHui), res.getTotalElements(), numero, t, res.getTotalPages());
         }
         List<Resume> retenus = new ArrayList<>();
-        int lot = 0;
-        while (true) {
-            org.springframework.data.domain.Page<Grossesse> res = grossesses.pageEnCours(null, q, PageRequest.of(lot++, LOT));
-            for (Resume r : resumes(res.getContent(), aujourdHui)) {
-                boolean garde = f == FiltreListe.RISQUE ? r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)
-                        : r.prochainRendezVous() != null && r.prochainRendezVous().isBefore(aujourdHui);
-                if (garde) retenus.add(r);
-            }
-            if (!res.hasNext()) break;
-        }
+        enCours(q, aujourdHui, r -> {
+            boolean garde = f == FiltreListe.RISQUE ? r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)
+                    : r.prochainRendezVous() != null && r.prochainRendezVous().isBefore(aujourdHui);
+            if (garde) retenus.add(r);
+        });
         int de = Math.min(numero * t, retenus.size());
         return new PageGrossesses(retenus.subList(de, Math.min(de + t, retenus.size())), retenus.size(), numero, t,
                 (retenus.size() + t - 1) / t);
+    }
+
+    /** Passe en revue toutes les grossesses en cours, du terme le plus proche au plus lointain, sans tout garder en mémoire. */
+    private void enCours(String recherche, LocalDate aujourdHui, java.util.function.Consumer<Resume> pour) {
+        LocalDate terme = LocalDate.of(1, 1, 1);
+        Long id = 0L;
+        while (true) {
+            List<Grossesse> lot = grossesses.enCoursApres(terme, id, recherche == null ? "" : recherche, PageRequest.of(0, LOT));
+            resumes(lot, aujourdHui).forEach(pour);
+            if (lot.size() < LOT) return;
+            terme = lot.getLast().getTermePrevu();
+            id = lot.getLast().getId();
+        }
     }
 
     /** Résumés d'un lot de grossesses, avec toutes les données liées chargées en quelques requêtes groupées. */
@@ -181,34 +189,15 @@ public class MaterniteService {
         }).toList();
     }
 
-    /** Tableau de la maternité : grossesses en cours, issues récentes, rendez-vous PF et chiffres du mois. */
+    /** Tableau de la maternité : chiffres du mois et rendez-vous PF. Les grossesses elles-mêmes arrivent page par page ({@link #liste}). */
     public Tableau tableau() {
         LocalDate aujourdHui = LocalDate.now(ZONE);
-        List<Grossesse> enCours = grossesses.enCours(PageRequest.of(0, 1000));
-        List<Grossesse> terminees = grossesses.termineesDepuis(aujourdHui.minusDays(60), PageRequest.of(0, 200));
-        List<Long> ids = new ArrayList<>();
-        enCours.forEach(g -> ids.add(g.getId()));
-        terminees.forEach(g -> ids.add(g.getId()));
-        Map<Long, List<ConsultationPrenatale>> cpn = ids.isEmpty() ? Map.of() : prenatales.desGrossesses(ids).stream()
-                .collect(Collectors.groupingBy(c -> c.getGrossesse().getId()));
-        Map<Long, List<ExamenPrenatal>> bilans = ids.isEmpty() ? Map.of() : examens.findByGrossesse_IdIn(ids).stream()
-                .sorted(Comparator.comparing(ExamenPrenatal::getFaitLe).thenComparing(ExamenPrenatal::getId))
-                .collect(Collectors.groupingBy(e -> e.getGrossesse().getId()));
-        Map<Long, SuiviPtme> suivis = ids.isEmpty() ? Map.of() : ptmes.findByGrossesse_IdIn(ids).stream()
-                .collect(Collectors.toMap(s -> s.getGrossesse().getId(), Function.identity()));
-        Map<Long, Accouchement> parGrossesse = ids.isEmpty() ? Map.of() : accouchements.findByGrossesse_IdIn(ids).stream()
-                .collect(Collectors.toMap(a -> a.getGrossesse().getId(), Function.identity()));
-        Map<Long, List<NouveauNe>> enfants = parGrossesse.isEmpty() ? Map.of() : nouveauNes.findByAccouchement_IdIn(
-                        parGrossesse.values().stream().map(Accouchement::getId).toList()).stream()
-                .collect(Collectors.groupingBy(n -> n.getAccouchement().getId()));
-
-        List<Resume> resumesEnCours = enCours.stream().map(g -> resume(g, cpn.getOrDefault(g.getId(), List.of()),
-                bilans.getOrDefault(g.getId(), List.of()), suivis.get(g.getId()), null, List.of(), aujourdHui)).toList();
-        List<Resume> resumesTerminees = terminees.stream().map(g -> {
-            Accouchement a = parGrossesse.get(g.getId());
-            return resume(g, cpn.getOrDefault(g.getId(), List.of()), bilans.getOrDefault(g.getId(), List.of()), suivis.get(g.getId()), a,
-                    a == null ? List.of() : enfants.getOrDefault(a.getId(), List.of()), aujourdHui);
-        }).toList();
+        int[] chiffres = new int[2]; // à risque, rendez-vous du jour : les alertes se calculent dossier par dossier, donc sur toutes les grossesses
+        enCours(null, aujourdHui, r -> {
+            if (r.alertes().stream().anyMatch(x -> x.niveau() == Niveau.DANGER)) chiffres[0]++;
+            if (aujourdHui.equals(r.prochainRendezVous())) chiffres[1]++;
+        });
+        int aRisque = chiffres[0], rdvDuJour = chiffres[1];
 
         LocalDate debutMois = aujourdHui.withDayOfMonth(1);
         List<Accouchement> duMois = accouchements.entre(debutMois.atStartOfDay(ZONE).toInstant(), aujourdHui.plusDays(1).atStartOfDay(ZONE).toInstant());
@@ -216,24 +205,11 @@ public class MaterniteService {
                 : nouveauNes.findByAccouchement_IdIn(duMois.stream().map(Accouchement::getId).toList());
         List<RendezVousPf> pf = rendezVousPf(aujourdHui);
         long totalEnCours = grossesses.countByStatut(Statut.EN_COURS);
-        int aRisque = (int) resumesEnCours.stream().filter(r -> r.alertes().stream().anyMatch(a -> a.niveau() == Niveau.DANGER)).count();
-        int rdvDuJour = (int) resumesEnCours.stream().filter(r -> aujourdHui.equals(r.prochainRendezVous())).count();
-        if (totalEnCours > enCours.size()) {
-            // Au-delà du premier millier, les alertes sont calculées lot par lot pour que les chiffres restent exacts.
-            for (int lot = 2; ; lot++) { // lots de 500 à partir du 1 001e dossier (les 1 000 premiers sont déjà comptés)
-                org.springframework.data.domain.Page<Grossesse> res = grossesses.pageEnCours(null, null, PageRequest.of(lot, 500));
-                for (Resume r : resumes(res.getContent(), aujourdHui)) {
-                    if (r.alertes().stream().anyMatch(x -> x.niveau() == Niveau.DANGER)) aRisque++;
-                    if (aujourdHui.equals(r.prochainRendezVous())) rdvDuJour++;
-                }
-                if (!res.hasNext()) break;
-            }
-        }
         Indicateurs indicateurs = new Indicateurs((int) totalEnCours, (int) grossesses.termeAvant(aujourdHui.plusDays(14)), aRisque, rdvDuJour,
                 duMois.size(), (int) naissances.stream().filter(NouveauNe::vivant).count(),
                 (int) duMois.stream().filter(a -> a.getMode() == Mode.CESARIENNE).count(),
                 (int) pfs.depuis(debutMois), (int) pf.stream().filter(r -> r.prochainRendezVous().isBefore(aujourdHui)).count());
-        return new Tableau(aujourdHui, indicateurs, resumesEnCours, resumesTerminees, pf);
+        return new Tableau(aujourdHui, indicateurs, pf);
     }
 
     /** Dernière consultation PF de chaque cliente, quand son rendez-vous est dépassé ou dans les sept jours. */
@@ -273,6 +249,7 @@ public class MaterniteService {
     @Transactional
     public Dossier ouvrir(FicheGrossesse fiche, Utilisateur auteur) {
         if (fiche.patientId() == null) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez la patiente.");
+        patients.findForUpdateById(fiche.patientId()); // deux postes en même temps : le second attend, puis voit la grossesse du premier
         Patient patient = patiente(fiche.patientId());
         if (grossesses.existsByPatient_IdAndStatut(patient.getId(), Statut.EN_COURS)) {
             throw erreur(HttpStatus.CONFLICT, "Cette patiente a déjà une grossesse en cours : ouvrez-la depuis la liste.");
@@ -602,7 +579,7 @@ public class MaterniteService {
         List<FicheNouveauNe> enfants = fiche.enfants() == null ? List.of() : fiche.enfants();
         if (enfants.isEmpty() || enfants.size() > 4) throw erreur(HttpStatus.BAD_REQUEST, "Indiquez de un à quatre enfants.");
         for (FicheNouveauNe e : enfants) requis(e.sexe(), "Indiquez le sexe de chaque enfant.");
-        Instant survenu = fiche.survenuLe() == null ? Instant.now() : fiche.survenuLe();
+        Instant survenu = fiche.survenuLe() == null ? Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant() : fiche.survenuLe();
         int age = ageAccouchement(grossesse, survenu);
         Mode mode = requis(fiche.mode(), "Indiquez le mode d’accouchement.");
         Accouchement accouchement = new Accouchement(grossesse, survenu, age, mode, fiche.etatMere() == null ? EtatMere.BON : fiche.etatMere(), auteur.getId());
@@ -768,7 +745,7 @@ public class MaterniteService {
             admission = new AdmissionTravail(grossesse, auteur.getId(), nom(auteur));
         }
         Instant maintenant = Instant.now().plus(Duration.ofMinutes(5));
-        Instant admise = fiche.admiseLe() == null ? Instant.now() : fiche.admiseLe();
+        Instant admise = fiche.admiseLe() == null ? Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant() : fiche.admiseLe();
         if (admise.isAfter(maintenant)) throw erreur(HttpStatus.BAD_REQUEST, "L’heure d’entrée est dans le futur.");
         int age = grossesse.ageGestationnel(LocalDate.ofInstant(admise, ZONE));
         if (age < 22 * SEMAINE) throw erreur(HttpStatus.BAD_REQUEST, "Avant 22 semaines d’aménorrhée, il ne s’agit pas d’un accouchement.");
@@ -824,7 +801,7 @@ public class MaterniteService {
     private void appliquer(SuiviTravail s, Grossesse grossesse, FicheSuiviTravail fiche) {
         AdmissionTravail admission = admissions.findByGrossesse_Id(grossesse.getId())
                 .orElseThrow(() -> erreur(HttpStatus.CONFLICT, "Enregistrez d’abord l’admission en salle de naissance."));
-        Instant quand = fiche.faiteLe() == null ? Instant.now() : fiche.faiteLe();
+        Instant quand = fiche.faiteLe() == null ? Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant() : fiche.faiteLe();
         if (quand.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "L’heure du contrôle est dans le futur.");
         if (quand.isBefore(admission.getAdmiseLe().minus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "Le contrôle précède l’admission.");
         accouchements.findByGrossesse_Id(grossesse.getId()).ifPresent(a -> {
@@ -878,7 +855,7 @@ public class MaterniteService {
     private void appliquer(SurveillancePostPartum s, Grossesse grossesse, FicheSurveillance fiche) {
         Accouchement a = accouchements.findByGrossesse_Id(grossesse.getId())
                 .orElseThrow(() -> erreur(HttpStatus.CONFLICT, "Enregistrez d’abord l’accouchement."));
-        Instant quand = fiche.faiteLe() == null ? Instant.now() : fiche.faiteLe();
+        Instant quand = fiche.faiteLe() == null ? Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant() : fiche.faiteLe();
         if (quand.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) throw erreur(HttpStatus.BAD_REQUEST, "L’heure de la surveillance est dans le futur.");
         long minutes = ChronoUnit.MINUTES.between(a.getSurvenuLe(), quand);
         if (minutes < 0 || minutes > SurveillancePostPartum.DUREE_MINUTES) {
@@ -1259,7 +1236,7 @@ public class MaterniteService {
     public record RendezVousPf(Long patientId, String patiente, String numeroDossier, String telephone, ConsultationPf.Methode methode,
                                String methodeLibelle, LocalDate derniereVisite, LocalDate prochainRendezVous, int joursDeRetard) { }
 
-    public record Tableau(LocalDate jour, Indicateurs indicateurs, List<Resume> enCours, List<Resume> recentes, List<RendezVousPf> pf) { }
+    public record Tableau(LocalDate jour, Indicateurs indicateurs, List<RendezVousPf> pf) { }
 
     public record Calendrier(int cpnFaites, int cpnAttendues, Integer prochainContactSa, int tpiDonnees, int vatRecues, int vatAvantGrossesse,
                              List<String> bilansManquants) { }

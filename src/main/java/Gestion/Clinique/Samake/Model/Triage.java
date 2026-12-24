@@ -64,7 +64,7 @@ public class Triage extends StructureEntity  {
         this.soins = soins;
         this.motifCorrection = motifCorrection;
         this.auteurId = auteurId;
-        this.dateSaisie = Instant.now();
+        this.dateSaisie = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     /** Mensurations et constantes complémentaires, facultatives. */

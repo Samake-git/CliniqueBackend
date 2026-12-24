@@ -75,7 +75,7 @@ class RoutesModulesTest {
             Map.entry("GET /api/laboratoire/demandes", RegleAcces.modules(LABORATOIRE)),
             Map.entry("POST /api/pharmacie/lots", RegleAcces.modules(PHARMACIE)),
             Map.entry("POST /api/medecin/Consultation/ajouter", RegleAcces.modules(CONSULTATIONS)),
-            Map.entry("GET /api/medecin/rendezvous/afficherTous", RegleAcces.modules(RENDEZ_VOUS)),
+            Map.entry("GET /api/agenda", RegleAcces.modules(RENDEZ_VOUS)),
             Map.entry("PUT /api/medecin/ticket/traiter/{id}", RegleAcces.modules(ACCUEIL)),
             Map.entry("POST /api/triage/tickets/{ticketId}", RegleAcces.modules(ACCUEIL)),
             Map.entry("GET /api/tableau-de-bord/caisse", RegleAcces.modules(ACCUEIL)),

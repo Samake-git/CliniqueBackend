@@ -84,7 +84,8 @@ class StructureAccessTest {
         mvc.perform(get("/api/structure").param("structure_id", seconde.getId().toString()).with(user(compte)))
             .andExpect(status().isOk()).andExpect(jsonPath("nom").value("Centre A"));
         String modification = """
-            {"version":0,"nom":"Centre A modifié","devise":"XOF","fuseauHoraire":"Africa/Bamako"}
+            {"version":0,"nom":"Centre A modifié","devise":"XOF","fuseauHoraire":"Africa/Bamako",
+             "agrement":"0123/MS","nif":"NIF-TEST-1","rccm":"RCCM-TEST-1","compteBancaire":"Banque Test 001","responsable":"Dr Test, directeur"}
             """;
         mvc.perform(put("/api/structure").with(user(compte)).contentType(MediaType.APPLICATION_JSON)
             .content(modification)).andExpect(status().isForbidden());
@@ -92,7 +93,15 @@ class StructureAccessTest {
             java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
         mvc.perform(put("/api/structure").with(authentication(admin))
             .contentType(MediaType.APPLICATION_JSON).content(modification))
-            .andExpect(status().isOk()).andExpect(jsonPath("nom").value("Centre A modifié"));
+            .andExpect(status().isOk()).andExpect(jsonPath("nom").value("Centre A modifié"))
+            .andExpect(jsonPath("nif").value("NIF-TEST-1")).andExpect(jsonPath("rccm").value("RCCM-TEST-1"))
+            .andExpect(jsonPath("compteBancaire").value("Banque Test 001")).andExpect(jsonPath("responsable").value("Dr Test, directeur"))
+            .andExpect(jsonPath("mentionsLegales").doesNotExist());
+        org.assertj.core.api.Assertions.assertThat(structures.findById(1L).orElseThrow().mentionsLegales())
+            .isEqualTo("Agrément 0123/MS · NIF NIF-TEST-1 · RCCM RCCM-TEST-1");
+        mvc.perform(put("/api/structure").with(authentication(admin)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":1,\"nom\":\"Centre A\",\"devise\":\"XOF\",\"fuseauHoraire\":\"Africa/Bamako\",\"nif\":\"" + "9".repeat(61) + "\"}"))
+            .andExpect(status().isBadRequest());
         mvc.perform(put("/api/structure").with(authentication(admin))
             .contentType(MediaType.APPLICATION_JSON).content(modification)).andExpect(status().isConflict());
     }

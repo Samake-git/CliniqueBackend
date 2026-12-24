@@ -18,6 +18,10 @@ public interface SessionCaisseRepository extends JpaRepository<SessionCaisse, Lo
     @Query("select s from SessionCaisse s where s.caissierId = :caissier and s.statut = 'OUVERTE' order by s.id desc")
     List<SessionCaisse> ouvertes(@Param("caissier") Long caissier);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from SessionCaisse s where s.id = :id")
+    Optional<SessionCaisse> verrouiller(@Param("id") Long id);
+
     Optional<SessionCaisse> findFirstByCaissierIdAndStatutNotOrderByIdDesc(Long caissierId, SessionCaisse.Statut statut);
 
     @Query("select s from SessionCaisse s where s.ouverteLe >= :debut and s.ouverteLe < :fin and (:caissier is null or s.caissierId = :caissier) order by s.id desc")

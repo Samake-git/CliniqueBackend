@@ -18,10 +18,10 @@ public interface PrestationCaisseRepository extends JpaRepository<PrestationCais
 
     /** Prestations non annulées qui ne sont pas encore entièrement réglées. */
     @Query("""
-            select p from PrestationCaisse p join fetch p.patient where p.annuleLe is null and p.montant >
+            select p from PrestationCaisse p where p.annuleLe is null and (:patient is null or p.patient.id = :patient) and p.montant >
               (select coalesce(sum(r.montant), 0) from ReglementPrestation r where r.prestation = p and r.annuleLe is null)
             order by p.creeLe asc""")
-    List<PrestationCaisse> aRegler();
+    List<PrestationCaisse> aRegler(@Param("patient") Long patient);
 
     List<PrestationCaisse> findByPatient_IdOrderByCreeLeDesc(Long patientId);
 }

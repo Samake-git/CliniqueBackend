@@ -33,7 +33,10 @@ public class MotifConsultationService {
         if (nom.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indiquez le nom du motif.");
         if (nom.length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le nom du motif est trop long (120 caractères au plus).");
         if (motif.getPrix() < 0 || Float.isNaN(motif.getPrix())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le tarif ne peut pas être négatif.");
-        boolean doublon = motifConsultationRepository.findAll().stream()
+        // Deux motifs anciens peuvent déjà porter le même nom : on doit pouvoir changer leur tarif sans changer le nom.
+        boolean memeNom = idModifie != null && motifConsultationRepository.findById(idModifie)
+                .map(m -> m.getNom() != null && m.getNom().trim().replaceAll("\\s+", " ").equalsIgnoreCase(nom)).orElse(false);
+        boolean doublon = !memeNom && motifConsultationRepository.findAll().stream()
                 .anyMatch(m -> (idModifie == null || m.getId() != idModifie) && m.getNom() != null
                         && m.getNom().trim().replaceAll("\\s+", " ").equalsIgnoreCase(nom));
         if (doublon) throw new ResponseStatusException(HttpStatus.CONFLICT, "Le motif « " + nom + " » existe déjà.");
@@ -67,7 +70,7 @@ public class MotifConsultationService {
     // Méthode pour récupérer un motif par ID
     public MotifConsultation getMotifById(int id) throws Exception {
         return motifConsultationRepository.findById(id)
-                .orElseThrow(() -> new Exception("Motif non trouvé avec l'ID : " + id));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Motif introuvable."));
     }
 
 }

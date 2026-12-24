@@ -27,6 +27,7 @@ public class ParcoursDecisionDepense implements Parcours {
     enum Decision { VALIDER, REJETER, PAYER }
 
     private static final int PROPOSITIONS_MAX = 10;
+    private final Gestion.Clinique.Samake.Numerotation.Numeros numeros;
     private final DepenseService depenses;
 
     @Override public Intention intention() { return Intention.DECIDE_DEPENSE; }
@@ -130,7 +131,7 @@ public class ParcoursDecisionDepense implements Parcours {
             else if (plat.matches(".*\\b(valid\\w*|approuv\\w*|accept\\w*|autoris\\w*)\\b.*")) s.valeurs.put("decision", Decision.VALIDER);
         }
         if (s.valeur("depenseId") == null && e != null && e.depenseId() != null) {
-            try { retenir(s, depenses.detail(e.depenseId())); } catch (RuntimeException introuvable) { s.valeurs.put("introuvable", true); }
+            try { retenir(s, depenses.detail(numeros.depense(e.depenseId(), e.depenseAnnee()))); } catch (RuntimeException introuvable) { s.valeurs.put("introuvable", true); }
         }
         if (s.valeur("mode") == null) {
             if (plat.matches(".*\\b(espece\\w*|cash|liquide)\\b.*")) s.valeurs.put("mode", ModePaiement.ESPECES);

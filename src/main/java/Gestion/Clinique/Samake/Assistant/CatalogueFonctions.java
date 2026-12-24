@@ -50,7 +50,7 @@ public class CatalogueFonctions {
         f("TICKET", "Créer un ticket de consultation", "/tickets", ModuleStructure.ACCUEIL, "ACCUEIL.CREATE",
             "Menu « Accueil et tickets » : cherchez le patient (nom, téléphone ou n° de dossier), choisissez le motif puis enregistrez. "
             + "Je peux aussi le faire pour vous : dites « Crée une consultation pour … ».",
-            "créer un ticket", "enregistrer une consultation à l'accueil", "faire passer un patient chez le médecin", "accueil des patients", "un malade arrive", "nouveau ticket", "tickets du jour", "liste des tickets", "file d'attente de l'accueil"),
+            "créer un ticket", "enregistrer une consultation à l'accueil", "faire passer un patient chez le médecin", "accueil des patients", "un malade arrive", "nouveau ticket", "tickets du jour", "liste des tickets", "file d'attente de l'accueil", "combien de tickets aujourd'hui", "qui attend à l'accueil", "qui est en salle d'attente"),
         f("PATIENT_NOUVEAU", "Enregistrer un nouveau patient", "/patient", null, "PATIENTS.CREATE",
             "Menu « Patients » : bouton d'ajout, puis nom, prénom, sexe, âge ou date de naissance, téléphone et adresse. Un numéro de dossier "
             + "KY-… est attribué automatiquement. Je peux aussi le faire : dites « Enregistre le patient … ».",
@@ -91,8 +91,14 @@ public class CatalogueFonctions {
             + "Le menu « Prescriptions » liste toutes les ordonnances.",
             "prescrire des médicaments", "imprimer une ordonnance", "ordonnance", "liste des prescriptions"),
         f("RENDEZ_VOUS", "Prendre un rendez-vous", "/emplois", ModuleStructure.RENDEZ_VOUS, "RENDEZ_VOUS.READ",
-            "Menu « Rendez-vous et planning » : choisissez le médecin et le créneau libre, puis le patient.",
-            "prendre un rendez-vous", "planning des médecins", "programmer une visite", "agenda", "rendez vous pour demain", "programmer un rendez-vous", "rendez-vous de contrôle", "revoir le patient dans une semaine", "donner une date au patient"),
+            "Menu « Rendez-vous et planning » : dans la journée du médecin, touchez une heure « Libre », puis choisissez le patient. "
+            + "L'onglet « À confirmer » montre les demandes faites par les patients ; « Publier des heures » ouvre le planning d'un médecin.",
+            "prendre un rendez-vous", "planning des médecins", "programmer une visite", "agenda", "rendez vous pour demain", "programmer un rendez-vous", "rendez-vous de contrôle", "revoir le patient dans une semaine", "donner une date au patient",
+            "publier un créneau", "publier des heures de consultation", "créneaux du médecin", "ouvrir des plages horaires"),
+        f("CERTIFICAT", "Faire un certificat médical ou une lettre", "/consultation", ModuleStructure.CONSULTATIONS, "CONSULTATIONS.CREATE",
+            "Dans « Consultations », bouton « Certificat » sur la ligne du patient : certificat médical, repos, aptitude, attestation de présence "
+            + "ou lettre de référence. Le médecin relit le texte, signe et imprime.",
+            "certificat médical", "arrêt de travail", "repos médical", "attestation de présence", "lettre de référence", "certificat d'aptitude"),
         // ---------------------------------------------------------------- laboratoire
         f("LABO_DEMANDE", "Suivre les demandes d'analyses", "/laboratoire", ModuleStructure.LABORATOIRE, "LABORATOIRE.READ",
             "Menu « Laboratoire » : 1 prélèvement et étiquettes, 2 réception des échantillons, 3 saisie des résultats, 4 validation, 5 impression.",

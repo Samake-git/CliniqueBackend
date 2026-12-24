@@ -20,10 +20,14 @@ import java.util.List;
 @Table(name = "recu_caisse", uniqueConstraints = @UniqueConstraint(columnNames = {"tenant_id", "reference_saisie"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class RecuCaisse extends StructureEntity {
+public class RecuCaisse extends StructureEntity implements Gestion.Clinique.Samake.Numerotation.NumeroAnnuel {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.RECU)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "patient_id", nullable = false)
     private Patient patient;
@@ -74,7 +78,7 @@ public class RecuCaisse extends StructureEntity {
         this.remis = remis;
         this.caissierId = caissierId;
         this.caissierNom = caissierNom;
-        this.emisLe = Instant.now();
+        this.emisLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     public void ajouter(Ligne ligne) {
@@ -92,8 +96,11 @@ public class RecuCaisse extends StructureEntity {
         this.motifAnnulation = motif;
     }
 
+    @Override
+    public int anneeNumero() { return emisLe.atZone(java.time.ZoneId.of("Africa/Bamako")).getYear(); }
+
     public String numero() {
-        return "RC-" + emisLe.atZone(java.time.ZoneId.of("Africa/Bamako")).getYear() + "-" + String.format("%05d", id);
+        return "RC-" + anneeNumero() + "-" + String.format("%05d", numero);
     }
 
     @Embeddable
@@ -145,13 +152,17 @@ public class RecuCaisse extends StructureEntity {
         private Integer quantite;
         private Long prixUnitaire;
         private long montant;
+        /** Part de cet élément qui restait à payer au moment du reçu : 0 s'il était déjà réglé (null sur les anciens reçus). */
+        @Column(name = "a_payer")
+        private Long aPayer;
 
-        public Detail(int ligne, String libelle, Integer quantite, Long prixUnitaire, long montant) {
+        public Detail(int ligne, String libelle, Integer quantite, Long prixUnitaire, long montant, Long aPayer) {
             this.ligne = ligne;
             this.libelle = libelle == null ? "—" : libelle.length() > 200 ? libelle.substring(0, 200) : libelle;
             this.quantite = quantite;
             this.prixUnitaire = prixUnitaire;
             this.montant = montant;
+            this.aPayer = aPayer;
         }
     }
 }

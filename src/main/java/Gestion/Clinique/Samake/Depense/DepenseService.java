@@ -69,7 +69,7 @@ public class DepenseService {
     public record VueRecurrente(Long id, String libelle, Long categorieId, String categorie, Long fournisseurId, String fournisseur, long montant,
                                 String service, int jour, boolean actif, String dernierePeriode, boolean aEnregistrer) {}
     public record Pagee(List<VueDepense> elements, long total, int page, int pages, long montantTotal) {}
-    public record Parametres(long seuilValidation) {}
+    public record Parametres(Long seuilValidation) {}
 
     public record DemandeCategorie(String libelle, String compte, Groupe groupe, Long budgetMensuel, Boolean actif) {}
     public record DemandeFournisseur(String nom, String telephone, String adresse, String nif, String comptePaiement, String note, Boolean actif) {}
@@ -93,7 +93,8 @@ public class DepenseService {
     public Parametres parametres() { return new Parametres(parametre().getSeuilValidation()); }
 
     public Parametres fixerParametres(Parametres demande) {
-        long seuil = demande == null ? 0 : demande.seuilValidation();
+        if (demande == null || demande.seuilValidation() == null) throw requete("Indiquez le seuil de validation (0 : toutes les dépenses sont à valider).");
+        long seuil = demande.seuilValidation();
         if (seuil < 0 || seuil > MONTANT_MAX) throw requete("Seuil invalide.");
         parametre().fixer(seuil);
         return new Parametres(seuil);
@@ -239,7 +240,7 @@ public class DepenseService {
     }
 
     public VueDepense modifier(Long id, DemandeDepense d, Utilisateur auteur, boolean direction) {
-        Depense depense = depense(id);
+        Depense depense = aModifier(id);
         boolean modifiable = depense.getStatut() == Statut.A_VALIDER || depense.getStatut() == Statut.REJETEE
             || (depense.getStatut() == Statut.VALIDEE && direction);
         if (!modifiable) throw conflit("Une dépense payée ou annulée ne se modifie plus.");
@@ -257,7 +258,7 @@ public class DepenseService {
     }
 
     public VueDepense valider(Long id, Utilisateur auteur) {
-        Depense d = depense(id);
+        Depense d = aModifier(id);
         if (d.getStatut() != Statut.A_VALIDER) throw conflit("Cette dépense n'est pas en attente de validation.");
         controlerSeparation(d, auteur, "valider");
         d.valider(auteur.getId(), nom(auteur));
@@ -265,7 +266,7 @@ public class DepenseService {
     }
 
     public VueDepense rejeter(Long id, Motif motif, Utilisateur auteur) {
-        Depense d = depense(id);
+        Depense d = aModifier(id);
         if (d.getStatut() != Statut.A_VALIDER && d.getStatut() != Statut.VALIDEE) throw conflit("Cette dépense ne peut plus être rejetée.");
         controlerSeparation(d, auteur, "rejeter");
         d.rejeter(auteur.getId(), nom(auteur), texte(motif == null ? null : motif.motif(), 300, "Indiquez le motif du rejet.", true));
@@ -273,7 +274,7 @@ public class DepenseService {
     }
 
     public VueDepense payer(Long id, DemandePaiement demande, Utilisateur auteur) {
-        Depense d = depense(id);
+        Depense d = aModifier(id);
         if (d.getStatut() == Statut.A_VALIDER) throw conflit("Cette dépense doit d'abord être validée par la direction.");
         if (d.getStatut() != Statut.VALIDEE) throw conflit("Cette dépense n'est pas à payer.");
         if (demande == null || demande.mode() == null) throw requete("Choisissez le mode de paiement.");
@@ -285,7 +286,7 @@ public class DepenseService {
     }
 
     public VueDepense annuler(Long id, Motif motif, boolean admin) {
-        Depense d = depense(id);
+        Depense d = aModifier(id);
         if (d.getStatut() == Statut.ANNULEE) throw conflit("Cette dépense est déjà annulée.");
         if (d.getStatut() == Statut.PAYEE && !admin) throw interdit("Seul l'administrateur annule une dépense déjà payée.");
         d.annuler(texte(motif == null ? null : motif.motif(), 300, "Indiquez le motif de l'annulation.", true));
@@ -319,7 +320,7 @@ public class DepenseService {
     // ---------- Pièce justificative ----------
 
     public VueDepense joindre(Long id, MultipartFile fichier, Utilisateur auteur, boolean direction) {
-        Depense d = depense(id);
+        Depense d = aModifier(id);
         if (d.getStatut() == Statut.ANNULEE) throw conflit("Cette dépense est annulée.");
         if (!direction && !Objects.equals(d.getDemandeurId(), auteur.getId()) && d.getStatut() != Statut.VALIDEE && d.getStatut() != Statut.PAYEE)
             throw interdit("Seul le demandeur ou la direction peut joindre la pièce.");
@@ -393,7 +394,7 @@ public class DepenseService {
 
     /** Enregistre la charge du mois en cours (une seule fois par mois) : elle suit ensuite le circuit normal. */
     public VueDepense enregistrerRecurrente(Long id, Utilisateur auteur) {
-        DepenseRecurrente r = recurrentes.findById(id).orElseThrow(() -> introuvable("Charge introuvable."));
+        DepenseRecurrente r = recurrentes.verrouiller(id).orElseThrow(() -> introuvable("Charge introuvable."));
         if (!r.isActif()) throw conflit("Cette charge est suspendue.");
         YearMonth mois = YearMonth.now(Recettes.BAMAKO);
         String periode = mois.toString();
@@ -475,6 +476,9 @@ public class DepenseService {
     // ---------- Outils ----------
 
     private Depense depense(Long id) { return depenses.findById(id).orElseThrow(() -> introuvable("Dépense introuvable.")); }
+
+    /** Une dépense change une décision à la fois : validée, rejetée ou payée, jamais deux fois au même instant. */
+    private Depense aModifier(Long id) { return depenses.verrouiller(id).orElseThrow(() -> introuvable("Dépense introuvable.")); }
 
     private CategorieDepense categorie(Long id) { return categories.findById(id).orElseThrow(() -> introuvable("Catégorie introuvable.")); }
 

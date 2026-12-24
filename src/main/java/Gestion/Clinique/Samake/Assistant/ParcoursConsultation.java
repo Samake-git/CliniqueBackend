@@ -95,10 +95,11 @@ public class ParcoursConsultation implements Parcours {
                 s.valeur("patientId"), null));
             Map<String, Object> resultat = new LinkedHashMap<>();
             resultat.put("ticketId", ticket.getId());
+            resultat.put("ticketNumero", ticket.getNumero());
             resultat.put("patient", s.valeur("patientLibelle"));
             resultat.put("motif", s.valeur("motifLibelle"));
             return new Reponse(Etat.TERMINE, intention(), null,
-                "Ticket n° " + ticket.getId() + " créé pour " + s.valeur("patientLibelle") + ". Le patient peut passer à la caisse.",
+                "Ticket n° " + ticket.getNumero() + " créé pour " + s.valeur("patientLibelle") + ". Le patient peut passer à la caisse.",
                 List.of(), null, resultat, "/caisse/" + ticket.getId());
         } catch (Exception ex) {
             throw new IllegalStateException("La création du ticket a échoué.", ex);

@@ -19,6 +19,8 @@ public class TypeAnalyseService {
     // Créer un nouveau TypeAnalyse
     public TypeAnalyse createTypeAnalyse(TypeAnalyse typeAnalyse) {
         typeAnalyse.setId(0);
+        typeAnalyse.setNom(NomObligatoire.verifier(typeAnalyse.getNom(), "de l’analyse"));
+        verifierPrix(typeAnalyse);
         typeAnalyse.setDiscipline(texte(typeAnalyse.getDiscipline(), 60));
         typeAnalyse.setEchantillon(texte(typeAnalyse.getEchantillon(), 120));
         aide.categorie(typeAnalyse.getDiscipline());
@@ -40,7 +42,8 @@ public class TypeAnalyseService {
         Optional<TypeAnalyse> existingTypeAnalyse = typeAnalyseRepository.findById(id);
         if (existingTypeAnalyse.isPresent()) {
             TypeAnalyse typeAnalyse = existingTypeAnalyse.get();
-            typeAnalyse.setNom(updatedTypeAnalyse.getNom());
+            typeAnalyse.setNom(NomObligatoire.verifier(updatedTypeAnalyse.getNom(), "de l’analyse"));
+            verifierPrix(updatedTypeAnalyse);
             typeAnalyse.setPrix(updatedTypeAnalyse.getPrix());
             // Discipline et échantillon : seulement s’ils sont envoyés (l’ancien formulaire ne les connaît pas).
             if (updatedTypeAnalyse.getDiscipline() != null) {
@@ -50,8 +53,13 @@ public class TypeAnalyseService {
             if (updatedTypeAnalyse.getEchantillon() != null) typeAnalyse.setEchantillon(texte(updatedTypeAnalyse.getEchantillon(), 120));
             return typeAnalyseRepository.save(typeAnalyse);
         } else {
-            throw new RuntimeException("Type d'analyse introuvable avec ID: " + id);
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Type d’analyse introuvable.");
         }
+    }
+
+    private static void verifierPrix(TypeAnalyse type) {
+        if (type.getPrix() < 0 || type.getPrix() != type.getPrix())
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Le tarif ne peut pas être négatif.");
     }
 
     private static String texte(String valeur, int limite) {

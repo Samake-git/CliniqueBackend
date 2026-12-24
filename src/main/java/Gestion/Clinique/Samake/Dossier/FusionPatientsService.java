@@ -186,7 +186,7 @@ public class FusionPatientsService {
 
     private static final Map<String, String> LIBELLES = Map.ofEntries(
             Map.entry("ticket", "Tickets"), Map.entry("analyse", "Analyses"), Map.entry("consultation", "Consultations"), Map.entry("\"Analyse\"", "Analyses"),
-            Map.entry("prescription", "Ordonnances"), Map.entry("prestation_caisse", "Actes facturés"), Map.entry("recu_caisse", "Reçus de caisse"),
+            Map.entry("prescription", "Ordonnances"), Map.entry("document_medical", "Certificats et courriers"), Map.entry("prestation_caisse", "Actes facturés"), Map.entry("recu_caisse", "Reçus de caisse"),
             Map.entry("sejour_hospitalisation", "Séjours d'hospitalisation"), Map.entry("grossesse", "Grossesses"),
             Map.entry("grossesse_anterieure", "Grossesses antérieures"), Map.entry("consultation_pf", "Consultations de planification familiale"),
             Map.entry("dose_vaccin", "Vaccins"), Map.entry("relance_vaccination", "Relances de vaccination"), Map.entry("dossier_allergie", "Allergies"),

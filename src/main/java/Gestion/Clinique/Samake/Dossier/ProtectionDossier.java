@@ -2,6 +2,7 @@ package Gestion.Clinique.Samake.Dossier;
 
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Repository.PatientRepository;
+import Gestion.Clinique.Samake.Repository.TicketRepository;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import Gestion.Clinique.Samake.SecurityConfig.Permission;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +37,11 @@ public class ProtectionDossier {
     private final PatientRepository patients;
     private final PasswordEncoder encodeur;
     private final SecretKeySpec cle;
+    /** Historique des prises en charge, pour aider à choisir le bon médecin. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TicketRepository tickets;
+    @org.springframework.beans.factory.annotation.Autowired
+    private Gestion.Clinique.Samake.SecurityConfig.ConnexionLimiteur limiteur;
 
     public ProtectionDossier(AccesDossierRepository acces, JournalAccesDossierRepository journal,
                              UtilisateurRepository utilisateurs, PatientRepository patients,
@@ -49,7 +55,9 @@ public class ProtectionDossier {
     }
 
     public record Ouverture(String jeton, Instant expireLe, boolean proprietaire) {}
-    public record Membre(Long id, String nom, String role, boolean proprietaire, Instant depuis) {}
+    /** visites : nombre de fois où ce médecin a pris le patient en charge (tickets) ; derniereVisite : la plus récente. */
+    public record Membre(Long id, String nom, String role, boolean proprietaire, Instant depuis,
+                         String specialite, String service, long visites, Instant derniereVisite) {}
     public record Acces(boolean proprietaire, List<Membre> membres, List<Membre> medecinsDisponibles) {}
 
     @Transactional
@@ -99,10 +107,15 @@ public class ProtectionDossier {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Vous n’avez pas accès à ce dossier."));
         List<AccesDossier> liste = acces.findByPatientIdOrderByProprietaireDescAjouteLeAsc(patientId);
         Set<Long> deja = new java.util.HashSet<>(liste.stream().map(AccesDossier::getUtilisateurId).toList());
-        List<Membre> membres = liste.stream().map(x -> membre(x.getUtilisateurId(), x.isProprietaire(), x.getAjouteLe())).toList();
+        java.util.Map<Long, Object[]> visites = new java.util.HashMap<>();
+        if (tickets != null) for (Object[] v : tickets.visitesParMedecin(patientId)) visites.put((Long) v[0], v);
+        List<Membre> membres = liste.stream().map(x -> membre(x.getUtilisateurId(), x.isProprietaire(), x.getAjouteLe(), visites)).toList();
+        // Les médecins qui ont déjà vu ce patient d'abord (les plus vus en tête), puis les autres par ordre alphabétique.
         List<Membre> disponibles = a.isProprietaire() ? utilisateurs.findAll().stream()
                 .filter(u -> medecinHabilite(u) && !deja.contains(u.getId()))
-                .map(u -> new Membre(u.getId(), nom(u), role(u), false, null)).toList() : List.of();
+                .map(u -> decrire(u, false, null, visites))
+                .sorted(java.util.Comparator.comparingLong(Membre::visites).reversed().thenComparing(Membre::nom, String.CASE_INSENSITIVE_ORDER))
+                .toList() : List.of();
         return new Acces(a.isProprietaire(), membres, disponibles);
     }
 
@@ -172,9 +185,19 @@ public class ProtectionDossier {
                 .findFirst().flatMap(a -> utilisateurs.findById(a.getUtilisateurId())).map(u -> "le Dr " + nom(u)).orElse("son médecin");
     }
 
-    private Membre membre(Long id, boolean proprietaire, Instant depuis) {
+    private Membre membre(Long id, boolean proprietaire, Instant depuis, java.util.Map<Long, Object[]> visites) {
         Utilisateur u = utilisateurs.findById(id).orElse(null);
-        return new Membre(id, u == null ? "Compte supprimé" : nom(u), u == null ? null : role(u), proprietaire, depuis);
+        if (u == null) return new Membre(id, "Compte supprimé", null, proprietaire, depuis, null, null, 0, null);
+        return decrire(u, proprietaire, depuis, visites);
+    }
+
+    private Membre decrire(Utilisateur u, boolean proprietaire, Instant depuis, java.util.Map<Long, Object[]> visites) {
+        Object[] v = visites.get(u.getId());
+        long nombre = v == null ? 0 : ((Number) v[1]).longValue();
+        Instant derniere = v == null || v[2] == null ? null : ((java.util.Date) v[2]).toInstant();
+        String service = u.getDepartement() == null ? null : u.getDepartement().getNom();
+        String specialite = u.getSpecialite() == null || u.getSpecialite().isBlank() ? null : u.getSpecialite().strip();
+        return new Membre(u.getId(), nom(u), role(u), proprietaire, depuis, specialite, service, nombre, derniere);
     }
 
     private void verrouiller(Long patientId) {
@@ -199,9 +222,13 @@ public class ProtectionDossier {
     }
 
     private void verifierMotDePasse(String motDePasse, Utilisateur moi) {
+        // Sur un poste laissé ouvert, on ne doit pas pouvoir deviner le mot de passe du médecin par essais répétés.
+        String compte = String.valueOf(moi.getId());
+        limiteur.verifier("dossier", compte, compte);
         if (motDePasse == null || motDePasse.isBlank() || moi.getPassword() == null || !encodeur.matches(motDePasse, moi.getPassword())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Mot de passe incorrect.");
         }
+        limiteur.reussite("dossier", compte, compte);
     }
 
     private void tracer(Long patientId, Utilisateur auteur, Long medecinId, String action) {

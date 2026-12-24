@@ -114,6 +114,15 @@ class OrdonnanceTest {
                 .andReturn().getResponse().getContentAsByteArray();
         Assertions.assertEquals("%PDF", new String(pdf, 0, 4));
 
+        // Corriger le commentaire n'efface ni le prescripteur, ni le patient, ni la date.
+        mvc.perform(put("/api/medecin/prescriptions/modifier/" + ordonnanceId).header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("commentaire", "Boire et se reposer."))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commentaire").value("Boire et se reposer."))
+                .andExpect(jsonPath("$.medecin.id").value(ordonnance.get("medecin").get("id").asInt()))
+                .andExpect(jsonPath("$.patient.id").value(id))
+                .andExpect(jsonPath("$.datePrescription").isNotEmpty());
+
         // Saisie abrégée écrite en toutes lettres, quantité à acheter calculée.
         String abregee = envoyer(admin, "/api/medecin/prescriptions/complete", Map.of("patientId", id, "poids", 16.5,
                 "lignes", List.of(Map.of("nomMedicament", "Amoxicilline 500 mg", "forme", "Gélule",

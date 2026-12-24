@@ -100,7 +100,12 @@ public class LaboratoireService {
         } else {
             demandes = analyses.findByEtapeIsNotNullOrderByIdDesc(pagination);
         }
-        return demandes.map(this::vue);
+        return vues(demandes);
+    }
+
+    private Slice<Vue> vues(Slice<Analyse> demandes) {
+        var reglees = reglement.reglees(demandes.getContent());
+        return demandes.map(a -> new Vue(a, reglees.contains(a.getId())));
     }
 
     /** Vue avec l'état du règlement à la caisse, pour que le laborantin sache s'il peut prélever. */
@@ -127,7 +132,13 @@ public class LaboratoireService {
         Long prescripteur = prescripteurSeul(lecteur);
         if (prescripteur == null) return lister(consultation, etape, urgentes, file, page);
         if (page < 0 || page > 100_000) throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
-        return analyses.demandesDe(prescripteur, consultation, etape, urgentes, PageRequest.of(page, 30)).map(this::vue);
+        return vues(analyses.demandesDe(prescripteur, consultation, etape, urgentes, PageRequest.of(page, 30)));
+    }
+
+    /** Dernières demandes d'un patient que ce lecteur a le droit de suivre (la sage-femme : les siennes), résultat masqué tant qu'il n'est pas rendu. */
+    public List<Vue> duPatient(Long patientId, Utilisateur lecteur) {
+        return analyses.findTop50ByPatient_IdAndEtapeIsNotNullOrderByIdDesc(patientId).stream().filter(a -> peutLireAnalyse(a, lecteur))
+                .map(this::vue).map(v -> pourLecteur(v, lecteur)).toList();
     }
 
     /**
@@ -150,8 +161,9 @@ public class LaboratoireService {
     public boolean consultationVisible(int consultationId, Utilisateur lecteur) {
         Long prescripteur = prescripteurSeul(lecteur);
         if (prescripteur == null) return true;
-        return analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(consultationId).stream()
-                .anyMatch(a -> a.getUser() != null && prescripteur.equals(a.getUser().getId()));
+        var demandes = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(consultationId);
+        // Aucune analyse : rien à cacher, le compte rendu répond « aucune analyse demandée » et non « un autre médecin ».
+        return demandes.isEmpty() || demandes.stream().anyMatch(a -> a.getUser() != null && prescripteur.equals(a.getUser().getId()));
     }
 
     /** Refuse la fiche d'une demande faite par un autre médecin. */
@@ -177,11 +189,17 @@ public class LaboratoireService {
     @Transactional
     public Vue demander(int consultationId, int typeId, Analyse.Priorite priorite, String renseignements, String bilan,
                         Utilisateur auteur) {
-        if (!auteur.permissionsEffectives().contains(Permission.CONSULTATIONS_READ.code())) {
+        var droits = auteur.permissionsEffectives();
+        boolean consultations = droits.contains(Permission.CONSULTATIONS_READ.code());
+        if (!consultations && !droits.contains(Permission.MATERNITE_CREATE.code())) {
             throw erreur(HttpStatus.FORBIDDEN, "La consultation doit être accessible à votre compte.");
         }
-        Consultation consultation = consultations.findById(consultationId)
+        Consultation consultation = this.consultations.findById(consultationId)
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Consultation introuvable."));
+        // La sage-femme n'ouvre pas les consultations : elle demande des analyses seulement pour une grossesse en cours.
+        if (!consultations && !grossesses.existsByPatient_IdAndStatut(consultation.getPatient().getId(), Grossesse.Statut.EN_COURS)) {
+            throw erreur(HttpStatus.FORBIDDEN, "Vous pouvez demander des analyses seulement pour une patiente dont la grossesse est suivie ici.");
+        }
         if (consultation.getTicket() == null) {
             throw erreur(HttpStatus.CONFLICT, "La consultation doit être reliée à un ticket.");
         }
@@ -199,12 +217,12 @@ public class LaboratoireService {
         analyse.setCategorieAnalyse(aide.categorie(type.getDiscipline()));
         analyse.setUser(utilisateurs.getReferenceById(auteur.getId()));
         analyse.setTarifVisite(tarif);
-        analyse.setDateAnalyse(new Date());
+        analyse.setDateAnalyse(Date.from(Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant()));
         analyse.setEtat("En Attente");
         analyse.setEtape(Etape.DEMANDEE);
         Analyse.Priorite niveau = priorite == null ? Analyse.Priorite.ROUTINE : priorite;
         analyse.setPriorite(niveau);
-        analyse.setDemandeLe(Instant.now());
+        analyse.setDemandeLe(Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant());
         analyse.setDelaiMinutes(delai(type, niveau));
         analyse.setBilan(texteFacultatif(bilan, 120));
         analyse.setRenseignements(texteFacultatif(renseignements, 300));
@@ -236,9 +254,9 @@ public class LaboratoireService {
     }
 
     /** Code d’échantillon proposé : L + date + numéro de la demande (unique dans la structure). */
-    public static String codeEchantillon(int analyseId) {
+    public static String codeEchantillon(long numeroAnalyse) {
         return "L" + java.time.format.DateTimeFormatter.ofPattern("yyMMdd").withZone(java.time.ZoneId.of("Africa/Bamako"))
-                .format(Instant.now()) + "-" + String.format("%05d", analyseId);
+                .format(Instant.now()) + "-" + String.format("%05d", numeroAnalyse);
     }
 
     @Transactional
@@ -259,7 +277,7 @@ public class LaboratoireService {
         if (!suivi && analyse.getTypeAnalyse().getReferences().stream().anyMatch(r -> r.typeReference() != null)) {
             throw erreur(HttpStatus.BAD_REQUEST, "Les analyses structurées exigent un échantillon identifié.");
         }
-        if (suivi && (code == null || code.isBlank())) code = codeEchantillon(analyse.getId());
+        if (suivi && (code == null || code.isBlank())) code = codeEchantillon(analyse.getNumero());
         analyse.setCodeEchantillon(suivi ? texte(code, 60, "Indiquez le code de l’échantillon.") : null);
         analyse.setNatureEchantillon(suivi ? texte(nature, 120, "Indiquez la nature de l’échantillon.") : null);
         historiser(analyse, "PRELEVEMENT", auteurId, suivi ? analyse.getCodeEchantillon() + " · " + analyse.getNatureEchantillon() : null);
@@ -426,13 +444,16 @@ public class LaboratoireService {
         return new Vue(analyse);
     }
 
-    public long suivisEnAttente() {
-        return suivis.compterEnAttente();
+    /** Celui qui a seulement demandé des analyses ne voit que les valeurs critiques de ses propres patients. */
+    public long suivisEnAttente(Utilisateur lecteur) {
+        Long prescripteur = prescripteurSeul(lecteur);
+        return suivis.compterEnAttente(prescripteur == null, prescripteur == null ? 0 : prescripteur);
     }
 
-    public Slice<Alerte> alertes(boolean historique, int page) {
+    public Slice<Alerte> alertes(boolean historique, int page, Utilisateur lecteur) {
+        Long prescripteur = prescripteurSeul(lecteur);
         if (page < 0 || page > 100_000) throw erreur(HttpStatus.BAD_REQUEST, "Page invalide.");
-        return suivis.file(historique, PageRequest.of(page, 20)).map(suivi -> {
+        return suivis.file(historique, prescripteur == null, prescripteur == null ? 0 : prescripteur, PageRequest.of(page, 20)).map(suivi -> {
             Analyse analyse = analyses.findById(suivi.getAnalyseId())
                     .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Demande introuvable."));
             return alerte(suivi, analyse);
@@ -707,9 +728,13 @@ public class LaboratoireService {
             if (analyse.getConsultation() != null) demandes.putIfAbsent(analyse.getConsultation().getId(), analyse.getConsultation());
         }
         List<CompteRenduAImprimer> lignes = new ArrayList<>();
+        if (demandes.isEmpty()) return lignes;
+        // Tous les examens de la journée sont lus ensemble, avec leur règlement : la liste s'ouvre vite même un jour chargé.
+        Map<Integer, List<Analyse>> parConsultation = analyses.findByConsultation_IdInAndEtapeIsNotNullOrderByIdAsc(demandes.keySet()).stream()
+                .filter(a -> a.getEtape() != Etape.ANNULEE).collect(java.util.stream.Collectors.groupingBy(a -> a.getConsultation().getId()));
+        var reglees = reglement.reglees(parConsultation.values().stream().flatMap(List::stream).toList());
         for (Consultation consultation : demandes.values()) {
-            List<Analyse> examens = analyses.findByConsultation_IdAndEtapeIsNotNullOrderByIdDesc(consultation.getId(), PageRequest.of(0, 60))
-                    .getContent().stream().filter(a -> a.getEtape() != Etape.ANNULEE).sorted(Comparator.comparingInt(Analyse::getId)).toList();
+            List<Analyse> examens = parConsultation.getOrDefault(consultation.getId(), List.of());
             List<Analyse> validees = examens.stream().filter(a -> a.getEtape() == Etape.VALIDEE).toList();
             Instant derniere = validees.stream().map(Analyse::getTermineLe).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
             Instant imprime = validees.stream().flatMap(a -> a.getJournal().stream())
@@ -721,7 +746,7 @@ public class LaboratoireService {
                     patient.getNumeroDossier(), validees.stream().map(a -> a.getTypeAnalyse().getNom()).toList(),
                     examens.size() - validees.size(), derniere,
                     imprime != null && derniere != null && !imprime.isBefore(derniere) ? imprime : null,
-                    validees.stream().allMatch(reglement::regle)));
+                    validees.stream().allMatch(a -> reglees.contains(a.getId()))));
         }
         lignes.sort(Comparator.comparing(CompteRenduAImprimer::derniereValidation, Comparator.nullsLast(Comparator.reverseOrder())));
         return lignes;
@@ -1041,7 +1066,7 @@ public class LaboratoireService {
                 && analyse.getEcheance() != null && Instant.now().isAfter(analyse.getEcheance());
     }
 
-    public record Vue(int id, int consultationId, Long ticketId, String patient, String examen, int typeId, Etape etape,
+    public record Vue(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.ANALYSE) int id, int consultationId, Long ticketId, String patient, String examen, int typeId, Etape etape,
                       Long tarif, Instant preleveLe, Long prelevePar, Instant saisiLe, Long saisiPar,
                       String resultat, List<MesureLaboratoire> mesures, Instant termineLe, Long terminePar,
                       String motifAnnulation, String codeEchantillon, String natureEchantillon, Instant recuLe,

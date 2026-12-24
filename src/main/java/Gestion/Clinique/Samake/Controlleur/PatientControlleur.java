@@ -6,9 +6,11 @@ import Gestion.Clinique.Samake.Model.ModuleStructure;
 
 import Gestion.Clinique.Samake.DTO.DemandeRendezVousRequest;
 import Gestion.Clinique.Samake.DTO.RendezVousModifierDTO;
+import Gestion.Clinique.Samake.DTO.RendezVousPatient;
 import Gestion.Clinique.Samake.Model.*;
 import Gestion.Clinique.Samake.Repository.UtilisateurRepository;
 import Gestion.Clinique.Samake.Service.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -37,7 +39,7 @@ public class PatientControlleur {
     private AnalyseService analyseService;
 
     @Autowired
-    private RendezVousService rendezVousService;
+    private Gestion.Clinique.Samake.Agenda.AgendaService agenda;
 
     @Autowired
     private ResultatExamenService resultatExamenService;
@@ -47,9 +49,6 @@ public class PatientControlleur {
 
     @Autowired
     private UtilisateurRepository utilisateurRepository;
-
-    @Autowired
-    private EmploiDuTempsService emploiDuTempsService;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -72,6 +71,8 @@ public class PatientControlleur {
         try {
             List<Prescription> prescriptions = prescriptionService.getPrescriptionsByConnectedPatient();
             return new ResponseEntity<>(prescriptions, HttpStatus.OK);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.FORBIDDEN); // 403 Forbidden si ce n'est pas un patient
         }
@@ -84,6 +85,8 @@ public class PatientControlleur {
         try {
             List<ResultatExamen> resultats = resultatExamenService.getResultatsByConnectedPatient();
             return new ResponseEntity<>(resultats, HttpStatus.OK);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.FORBIDDEN); // 403 Forbidden si ce n'est pas un patient
         }
@@ -99,6 +102,8 @@ public class PatientControlleur {
         try {
             List<Analyse> analyses = analyseService.getAnalysesByConnectedPatient();
             return new ResponseEntity<>(analyses, HttpStatus.OK);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.FORBIDDEN); // 403 Forbidden si ce n'est pas un patient
         }
@@ -116,6 +121,8 @@ public class PatientControlleur {
             return new ResponseEntity<>(consultations, HttpStatus.OK); // 200 OK
         } catch (NoSuchElementException e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND); // 404 Not Found
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             // Log l'erreur ici si nécessaire
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR); // 500 Internal Server Error
@@ -124,99 +131,59 @@ public class PatientControlleur {
 
     // Le changement de mot de passe passe par PUT /api/auth/mot-de-passe, qui renvoie une nouvelle session.
 
-// Endpoint pour rendezVOUS
+// Rendez-vous du patient connecté : le service vérifie l'heure, les conflits et que le rendez-vous est bien le sien.
 
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PostMapping("/rendezvous/demander")
-    public ResponseEntity<?> demanderRendezVous(@RequestBody DemandeRendezVousRequest request) {
-        try {
-            RendezVous rendezVous = rendezVousService.demanderRendezVous(
-                    request.getEmploiDuTempsId(),
-                    request.getDescription(),
-                    request.getHeureDebut(),
-                    request.getHeureFin()
-            );
-            return ResponseEntity.status(HttpStatus.CREATED).body(rendezVous);
-        } catch (Exception e) {
-            // Log de l'exception pour en savoir plus
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Erreur : " + e.getMessage());
-        }
+    @ResponseStatus(HttpStatus.CREATED)
+    public RendezVousPatient demanderRendezVous(@RequestBody DemandeRendezVousRequest request, @AuthenticationPrincipal Utilisateur moi) {
+        return RendezVousPatient.de(agenda.demander(patient(moi), request.getEmploiDuTempsId(), request.getHeureDebut(),
+                request.getHeureFin(), request.getDescription()));
     }
 
-
-    // Endpoint pour obtenir les rendez-vous du patient connecté
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping({"/rendezvous/mes-rendezvous", "/rendezvous/afficher/patient"})
-    public ResponseEntity<List<RendezVous>> getRendezVousParPatientConnecte() {
-        try {
-            List<RendezVous> rendezVousList = rendezVousService.obtenirRendezVousParPatientConnecte();
-            return ResponseEntity.ok(rendezVousList);
-        } catch (Exception e) {
-            return ResponseEntity.status(404).body(null);
-        }
+    public List<RendezVousPatient> mesRendezVous(@AuthenticationPrincipal Utilisateur moi) {
+        return agenda.mesRendezVous(patient(moi)).stream().map(RendezVousPatient::de).toList();
     }
 
-    // Endpoint pour modifier un rendez-vous
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @PutMapping("/rendezvous/modifier/{id}")
-    public ResponseEntity<RendezVous> modifierRendezVous(
-            @PathVariable Long id,
-            @RequestBody RendezVousModifierDTO dto) {
-        try {
-            RendezVous rendezVous = rendezVousService.modifierRendezVous(id, dto.getDescription(), dto.getHeureDebut(), dto.getHeureFin());
-            return ResponseEntity.ok(rendezVous);
-        } catch (ResponseStatusException e) {
-            throw e;
-        } catch (Exception e) {
-            return ResponseEntity.status(400).body(null);
-        }
+    public RendezVousPatient modifierRendezVous(@PathVariable int id, @RequestBody RendezVousModifierDTO dto, @AuthenticationPrincipal Utilisateur moi) {
+        return RendezVousPatient.de(agenda.modifierParPatient(patient(moi), id, dto.getHeureDebut(), dto.getHeureFin(), dto.getDescription()));
     }
 
-    // Endpoint pour supprimer un rendez-vous
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @DeleteMapping("/rendezvous/supprimer/{id}")
-    public ResponseEntity<String> supprimerRendezVous(@PathVariable Long id) {
-        try {
-            rendezVousService.supprimerRendezVous(id);
-            return ResponseEntity.ok("Rendez-vous supprimé avec succès.");
-        } catch (ResponseStatusException e) {
-            throw e;
-        } catch (Exception e) {
-            return ResponseEntity.status(400).body("Erreur lors de la suppression du rendez-vous.");
-        }
+    public String supprimerRendezVous(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi) {
+        agenda.retirerParPatient(patient(moi), id);
+        return "Rendez-vous supprimé avec succès.";
     }
-
 
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/rendezvous/afficher/{id}")
-    public ResponseEntity<RendezVous> obtenirRendezVousParId(@PathVariable Long id) {
-        return ResponseEntity.ok(rendezVousService.obtenirRendezVousParId(id));
+    public RendezVousPatient rendezVous(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi) {
+        return RendezVousPatient.de(agenda.duPatient(patient(moi), id));
     }
-
- // Endpoint Emplois du temps
 
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/afficher")
-    public List<EmploiDuTemps> afficherDisponibilites() {
-        return emploiDuTempsService.afficherDisponibilites();
-    }
+    public List<RendezVousPatient.Creneau> disponibilites() { return creneaux(null, null, null); }
 
     @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
     @GetMapping("/EmploisDuTemps/filter")
-    public ResponseEntity<List<EmploiDuTemps>> filterDisponibilites(
-            @RequestParam(required = false) String statut,
-            @RequestParam(required = false) String specialite,
-            @RequestParam(required = false) LocalDate jour) {
-        List<EmploiDuTemps> disponibilites = emploiDuTempsService.afficherDisponibilites(statut, specialite, jour);
-        return ResponseEntity.ok(disponibilites);
+    public List<RendezVousPatient.Creneau> filtrerDisponibilites(@RequestParam(required = false) String statut,
+            @RequestParam(required = false) String specialite, @RequestParam(required = false) LocalDate jour) {
+        return creneaux(statut, specialite, jour);
     }
 
+    private List<RendezVousPatient.Creneau> creneaux(String statut, String specialite, LocalDate jour) {
+        return agenda.plagesOuvertes(jour, specialite).stream().map(p -> RendezVousPatient.Creneau.de(p, agenda.complete(p)))
+                .filter(c -> statut == null || statut.isBlank() || statut.equalsIgnoreCase(c.status())).toList();
+    }
 
-
-
+    private static Patient patient(Utilisateur moi) {
+        if (moi instanceof Patient p) return p;
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cet espace est réservé aux patients.");
+    }
 }
-
-
-
-

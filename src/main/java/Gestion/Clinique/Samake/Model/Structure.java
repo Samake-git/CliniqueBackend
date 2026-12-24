@@ -35,10 +35,31 @@ public class Structure {
     private String telephone;
     private String email;
     private String agrement;
+    /** Numéro d'identification fiscale. */
+    @Column(length = 60)
+    private String nif;
+    /** Registre du commerce et du crédit mobilier. */
+    @Column(length = 80)
+    private String rccm;
+    /** Banque et numéro de compte où les organismes paient leurs bordereaux. */
+    private String compteBancaire;
+    /** Nom et fonction de la personne qui signe les documents officiels. */
+    @Column(length = 160)
+    private String responsable;
     @Column(nullable = false, length = 3)
     private String devise = "XOF";
     @Column(nullable = false)
     private String fuseauHoraire = "Africa/Bamako";
     @Column(length = 1000)
     private String piedDePage;
+
+    /** Agrément, NIF et RCCM sur une ligne, comme ils s'impriment ; vide si rien n'est renseigné. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String mentionsLegales() {
+        var mentions = new java.util.ArrayList<String>();
+        if (agrement != null && !agrement.isBlank()) mentions.add("Agrément " + agrement.strip());
+        if (nif != null && !nif.isBlank()) mentions.add("NIF " + nif.strip());
+        if (rccm != null && !rccm.isBlank()) mentions.add("RCCM " + rccm.strip());
+        return String.join(" · ", mentions);
+    }
 }

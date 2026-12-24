@@ -27,6 +27,11 @@ public class SessionCaisse extends StructureEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.SESSION_CAISSE)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
     @Column(name = "caissier_id", nullable = false)
     private Long caissierId;
     @Column(length = 120)
@@ -66,7 +71,6 @@ public class SessionCaisse extends StructureEntity {
     private String justification;
     /** Fond gardé dans le tiroir pour la session suivante ; le reste est remis (versement). */
     private long fondLaisse;
-    @Lob
     @Column(columnDefinition = "TEXT")
     private String signatureCaissier;
 

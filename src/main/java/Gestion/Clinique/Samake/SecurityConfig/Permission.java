@@ -64,7 +64,9 @@ public enum Permission {
                     PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, CAISSE_READ, CAISSE_CREATE,
                     HOSPITALISATION_READ, HOSPITALISATION_CREATE,
                     ASSURANCES_READ, ASSURANCES_CREATE,
-                    REEDUCATION_READ, VACCINATION_READ);
+                    REEDUCATION_READ, VACCINATION_READ,
+                    // L'accueil tient l'agenda des médecins : prendre, déplacer, annuler, rappeler, noter l'arrivée.
+                    RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE);
             // Le médecin : ce qui lui est propre (consulter, prescrire, demander des analyses, hospitaliser, ses rendez-vous),
             // sans créer de motif de consultation (ACCUEIL.MOTIFS) ni saisir de résultat (LABORATOIRE.UPDATE), sauf accord de la direction.
             // Il lit le résultat de ses demandes une fois validé par le laboratoire et payé à la caisse.
@@ -96,6 +98,9 @@ public enum Permission {
                     HOSPITALISATION_READ, HOSPITALISATION_CREATE,
                     SOINS_READ, SOINS_CREATE,
                     MATERNITE_READ, MATERNITE_CREATE, MATERNITE_UPDATE,
+                    // Elle demande elle-même le bilan prénatal et ne suit que ses propres demandes.
+                    LABORATOIRE_READ, LABORATOIRE_CREATE,
+                    RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE,
                     VACCINATION_READ, VACCINATION_CREATE, VACCINATION_UPDATE);
             case "KINESITHERAPEUTE" -> EnumSet.of(
                     ACCUEIL_READ, PATIENTS_READ, PATIENTS_CREATE,

@@ -35,7 +35,12 @@ public class WorkflowStateMachine {
     /** Question pratique sur l'application ; « où en est… » reste une demande de suivi. */
     private static final java.util.regex.Pattern QUESTION_PRATIQUE = java.util.regex.Pattern.compile(
         "^(comment|ou(?! en (est|sont))|a quoi|c est quoi|explique\\w*|montre\\w*|je ne trouve pas|je trouve pas)\\b|\\bc est ou\\b"
-        + "|^(que|qu est ce que?|qu est ce qu) (peut|peuvent|doit|doivent) (faire|voir)\\b|\\bquels? (sont les )?roles?\\b|\\bdifference entre\\b");
+        + "|^(que|qu est ce que?|qu est ce qu) (peut|peuvent|doit|doivent) (faire|voir)\\b|\\bquels? (sont les )?roles?\\b|\\bdifference entre\\b"
+        // « Combien de tickets aujourd'hui ? » demande un chiffre, pas la création d'un ticket.
+        + "|^combien (de|d|y a)\\b(?!.*\\b(doit|doivent|reste)\\b)");
+    /** Débuts de phrase qui ne sont jamais un nom, un montant ni un motif : la personne pose une nouvelle question. */
+    private static final java.util.regex.Pattern NOUVELLE_QUESTION = java.util.regex.Pattern.compile(
+        "^(comment|pourquoi|combien (de|d|y a)|ou (est|sont|trouver|en est|en sont)|que (dois|puis|faut)|quels?|quelles?|qu est ce|qui (est|sont|doit))\\b.*\\s.+");
 
     /** « Fais-le pour moi », « tu peux le faire ? » : demande d'agir sur le sujet dont on vient de parler. */
     /**
@@ -175,6 +180,9 @@ public class WorkflowStateMachine {
     private boolean changeDeSujet(Session s, String texte, Entites e) {
         if (e.choix() != null || e.reponse() != null || e.suspect()) return false;
         if (s.etape == Etape.CHOIX && "intention".equals(s.champChoix)) return false;
+        // « Quel patient ? » « Comment publier un créneau ? » : on ne cherche pas un patient nommé « Comment publier ».
+        // (Un signalement, lui, se raconte librement : « comment faire quand la page bloque » en fait partie.)
+        if (s.intention != Intention.REPORT_FEEDBACK && NOUVELLE_QUESTION.matcher(TexteNormalise.plat(texte)).matches()) return true;
         Classification c = classifieur.classifier(texte);
         if (c.intention() == Intention.UNKNOWN || c.intention() == s.intention || c.ambigu()) return false;
         if (c.confiance() < c.seuil() + MARGE_CHANGEMENT) return false;

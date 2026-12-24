@@ -18,6 +18,7 @@ public class PrescriptionDetail extends StructureEntity  {
     private String dosage;
     private String frequence;
     private String duree;
+    @Column(length = 500)
     private String instructions;
     /** Forme galénique : comprimé, sirop, injectable… */
     @Column(length = 40)

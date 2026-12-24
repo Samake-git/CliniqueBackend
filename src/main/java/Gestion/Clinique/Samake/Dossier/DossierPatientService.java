@@ -67,6 +67,10 @@ public class DossierPatientService {
         patient.setNumeroDossier(String.format("%s-%d-%05d", PREFIXE, annee, compteur.suivant()));
     }
 
+    /** Tient le compteur de la structure jusqu'à la fin de la transaction : deux postes n'inscrivent pas le même patient au même instant. */
+    @Transactional
+    public void uneInscriptionALaFois() { compteurs.findByAnnee(LocalDate.now(FUSEAU).getYear()); }
+
     // ---------------------------------------------------------------- lecture
 
     @Transactional

@@ -94,7 +94,7 @@ public class ParcoursRetour implements Parcours {
         try {
             RetourService.Vue v = retours.deposer(new RetourService.Demande(s.valeur("type"), s.valeur("module"), titre(description), description,
                 s.valeur("urgence"), "/assistant"), auteur);
-            return new Reponse(Etat.TERMINE, intention(), null, "Merci. Votre retour nº " + v.id() + " est transmis à l'équipe Keneyaso. "
+            return new Reponse(Etat.TERMINE, intention(), null, "Merci. Votre retour est transmis à l'équipe Keneyaso. "
                 + "Vous verrez sa réponse dans « Signaler un problème ou une idée ».", List.of(), null, Map.of("retour", v.id()), "/retours");
         } catch (ResponseStatusException ex) {
             return Reponse.simple(Etat.REFUSE, intention(), ex.getReason() == null ? "Retour refusé." : ex.getReason());

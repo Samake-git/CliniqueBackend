@@ -17,6 +17,7 @@ public class CategorieAnalyseService {
     // Add a new CategorieAnalyse
     public CategorieAnalyse addCategorieAnalyse(CategorieAnalyse categorieAnalyse) {
         categorieAnalyse.setId(0);
+        categorieAnalyse.setNom(NomObligatoire.verifier(categorieAnalyse.getNom(), "de la catégorie"));
         return categorieAnalyseRepository.save(categorieAnalyse);
     }
 
@@ -35,11 +36,11 @@ public class CategorieAnalyseService {
         Optional<CategorieAnalyse> existingCategorie = categorieAnalyseRepository.findById(id);
         if (existingCategorie.isPresent()) {
             CategorieAnalyse categorie = existingCategorie.get();
-            categorie.setNom(updatedCategorie.getNom());
+            categorie.setNom(NomObligatoire.verifier(updatedCategorie.getNom(), "de la catégorie"));
             // Set other fields as necessary
             return categorieAnalyseRepository.save(categorie);
         } else {
-            throw new Exception("ID " + id + " n'existe pas dans le repository.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Catégorie introuvable.");
         }
     }
 
@@ -49,7 +50,7 @@ public class CategorieAnalyseService {
         if (existingCategorie.isPresent()) {
             categorieAnalyseRepository.deleteById(id);
         } else {
-            throw new Exception("ID " + id + " n'existe pas dans le repository.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Catégorie introuvable.");
         }
     }
 }

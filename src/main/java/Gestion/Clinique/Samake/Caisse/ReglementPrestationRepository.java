@@ -9,6 +9,7 @@ import java.util.Optional;
 
 public interface ReglementPrestationRepository extends JpaRepository<ReglementPrestation, Long> {
     List<ReglementPrestation> findByPrestation_IdOrderByIdAsc(Long prestationId);
+    List<ReglementPrestation> findByPrestation_IdInAndAnnuleLeIsNull(java.util.Collection<Long> ids);
 
     Optional<ReglementPrestation> findFirstByReferenceSaisie(String referenceSaisie);
 

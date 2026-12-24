@@ -20,8 +20,10 @@ import java.util.List;
 public class HospitalisationController {
     private final HospitalisationService hospitalisation;
     private final AdministrationRepository administrations;
+    private final CompteRenduSortie comptesRendus;
 
-    public HospitalisationController(HospitalisationService hospitalisation, AdministrationRepository administrations) {
+    public HospitalisationController(HospitalisationService hospitalisation, AdministrationRepository administrations, CompteRenduSortie comptesRendus) {
+        this.comptesRendus = comptesRendus;
         this.hospitalisation = hospitalisation;
         this.administrations = administrations;
     }
@@ -72,6 +74,14 @@ public class HospitalisationController {
     @ResponseStatus(HttpStatus.CREATED)
     public Dossier admettre(@RequestBody Admission demande, @AuthenticationPrincipal Utilisateur auteur) {
         return hospitalisation.admettre(demande, auteur.getId());
+    }
+
+    @PutMapping("/sejours/{id}")
+    public Dossier corriger(@PathVariable Long id, @RequestBody CorrectionSejour demande) { return hospitalisation.corriger(id, demande); }
+
+    @GetMapping("/sejours/{id}/compte-rendu")
+    public ResponseEntity<byte[]> compteRendu(@PathVariable Long id) {
+        return Gestion.Clinique.Samake.Documents.DocumentsMedicauxController.reponse(comptesRendus.pdf(id), "hospitalisation-" + id + ".pdf");
     }
 
     @PostMapping("/sejours/{id}/transfert")

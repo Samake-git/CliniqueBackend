@@ -87,7 +87,7 @@ public class LigneTraitement extends StructureEntity {
         this.instructions = instructions;
         this.prescripteur = prescripteur;
         this.creePar = creePar;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     public List<LocalTime> listeHoraires() {
@@ -109,7 +109,7 @@ public class LigneTraitement extends StructureEntity {
     public boolean fourniParStructure() { return type == Type.MEDICAMENT && provenance == Provenance.STRUCTURE; }
 
     void arreter(Long auteur, String motif) {
-        this.arreteLe = Instant.now();
+        this.arreteLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
         this.arretePar = auteur;
         this.motifArret = motif;
     }

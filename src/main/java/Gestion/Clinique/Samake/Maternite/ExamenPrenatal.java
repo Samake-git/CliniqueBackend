@@ -70,7 +70,7 @@ public class ExamenPrenatal extends StructureEntity {
         this.grossesse = grossesse;
         this.auteur = auteur;
         this.auteurNom = auteurNom;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     void renseigner(Code code, LocalDate faitLe, String resultat, Interpretation interpretation, String commentaire) {

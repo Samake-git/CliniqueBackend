@@ -62,7 +62,7 @@ public class AdmissionTravail extends StructureEntity {
         this.grossesse = grossesse;
         this.auteur = auteur;
         this.agentAccueil = agentAccueil;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     void entree(Instant admiseLe, String motif, Instant debutTravail, Boolean induit, Instant rupture, Instant phaseActive, Boolean hemorragie,

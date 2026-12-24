@@ -51,7 +51,7 @@ public class EntityExtractor {
     public enum Reponse { OUI, NON, NE_SAIT_PAS }
 
     /** Valeurs validées. Les champs absents sont {@code null} ; {@link #types()} sert au journal (jamais les valeurs). */
-    public record Entites(List<LocalDate> dates, String numeroDossier, String telephone, Long ticketId, Long depenseId,
+    public record Entites(List<LocalDate> dates, String numeroDossier, String telephone, Long ticketId, Long depenseId, Integer depenseAnnee,
                           String nomPersonne, Integer choix, Reponse reponse, boolean annulation, boolean suspect) {
         public Set<String> types() {
             Set<String> t = new TreeSet<>();
@@ -102,8 +102,9 @@ public class EntityExtractor {
         if (m.find()) { dossier = "KY-" + m.group(1) + "-" + m.group(2); effacer(reste, m); }
 
         Long depense = null;
+        Integer anneeDepense = null;
         m = DEPENSE.matcher(reste.toString());
-        if (m.find()) { depense = entierPositif(m.group(2)); effacer(reste, m); }
+        if (m.find()) { depense = entierPositif(m.group(2)); anneeDepense = Integer.valueOf(m.group(1)); effacer(reste, m); }
 
         Long ticket = null;
         m = TICKET.matcher(reste.toString());
@@ -136,7 +137,7 @@ public class EntityExtractor {
         m = CHOIX.matcher(texte);
         if (m.matches()) { int n = Integer.parseInt(m.group(1)); if (n >= 1 && n <= 20) choix = n; }
 
-        return new Entites(List.copyOf(dates), dossier, telephone, ticket, depense, suspect ? null : nom(reste.toString()),
+        return new Entites(List.copyOf(dates), dossier, telephone, ticket, depense, anneeDepense, suspect ? null : nom(reste.toString()),
             choix, reponse(plat), estAnnulation(plat), suspect);
     }
 

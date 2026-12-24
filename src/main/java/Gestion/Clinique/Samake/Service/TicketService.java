@@ -55,11 +55,22 @@ public class TicketService {
     @Autowired
     private Gestion.Clinique.Samake.Assistant.InscriptionPatient inscription;
 
+    @Autowired
+    private Gestion.Clinique.Samake.Personnel.MedecinsService medecins;
+
+    @Autowired
+    private Gestion.Clinique.Samake.HorsLigne.VisiteSeparee visites;
+
     public List<PatientAccueil> rechercherPatients(String recherche) {
         String terme = recherche.strip().toLowerCase(Locale.ROOT);
         if (terme.length() < 2) return List.of();
         if (terme.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recherche trop longue.");
         return patientRepository.rechercherPourAccueil(terme, PageRequest.of(0, 12));
+    }
+
+    /** Patients les plus récents d'abord, 20 000 au plus : de quoi retrouver un patient à l'accueil pendant une coupure. */
+    public List<PatientAccueil> repertoireAccueil() {
+        return patientRepository.repertoireAccueil(PageRequest.of(0, 20_000));
     }
 
     // Méthode pour récupérer l'utilisateur connecté
@@ -69,18 +80,19 @@ public class TicketService {
                 .orElseThrow(() -> new Exception("Utilisateur non trouvé"));
     }
 
+    /** Les 500 tickets les plus récents : une clinique ancienne en a des dizaines de milliers (la liste complète se lit page par page). */
     public List<Ticket> getAllTickets() {
-        return ticketRepository.findAll();
+        return ticketRepository.findAll(PageRequest.of(0, 500, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"))).getContent();
     }
 
     public Ticket getTicketById(Long id) {
         return ticketRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Ticket non trouvé"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Ticket introuvable."));
     }
 
     private Ticket getTicketForUpdate(Long id) {
         return ticketRepository.findForUpdateById(id)
-                .orElseThrow(() -> new RuntimeException("Ticket non trouvé"));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Ticket introuvable."));
     }
 
     /**
@@ -91,16 +103,31 @@ public class TicketService {
     public Ticket ajouterTicketRapide(Gestion.Clinique.Samake.DTO.TicketRapideRequest demande) throws Exception {
         if (demande == null || demande.motifConsultationId() == null || demande.motifConsultationId() <= 0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choisissez le motif de consultation.");
-        String tel = demande.tel() == null ? "" : demande.tel().strip();
-        if (tel.replaceAll("\\D", "").length() < 6 || tel.length() > 30)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indiquez le numéro de téléphone du patient.");
+        String tel = telephone(demande.tel());
         String description = demande.description() == null ? "" : demande.description().strip();
         if (description.length() > 255) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Description trop longue (255 caractères au plus).");
         MotifConsultation motif = motifConsultationRepository.findById(demande.motifConsultationId().intValue())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Motif de consultation introuvable."));
         String[] nom = separerNom(demande.nomComplet());
         Patient patient = inscription.inscrireRapide(nom[0], nom[1], tel);
-        return ajouterTicket(new TicketRequest(description, tel, motif, patient.getId(), null));
+        return ajouterTicket(new TicketRequest(description, tel, motif, patient.getId(), null, demande.medecinId()));
+    }
+
+    /** Nouveau patient reçu par un soignant pendant une coupure : sa fiche seule. Le ticket reste l'affaire de l'accueil. */
+    @Transactional
+    public PatientAccueil inscrireRapide(Gestion.Clinique.Samake.DTO.PatientRapideRequest demande) {
+        String tel = telephone(demande == null ? null : demande.tel());
+        String[] nom = separerNom(demande.nomComplet());
+        if (nom[0].isBlank() || nom[1].startsWith("À COMPLÉTER"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indiquez le prénom et le nom du patient.");
+        return PatientAccueil.de(inscription.inscrireRapide(nom[0], nom[1], tel), tel);
+    }
+
+    private static String telephone(String saisi) {
+        String tel = saisi == null ? "" : saisi.strip();
+        if (tel.replaceAll("\\D", "").length() < 6 || tel.length() > 30)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indiquez le numéro de téléphone du patient.");
+        return tel;
     }
 
     /** « Awa Diarra » → prénom Awa, nom DIARRA ; « DIARRA Awa » → idem ; vide → « Patient » « À COMPLÉTER ». */
@@ -123,12 +150,19 @@ public class TicketService {
         appliquerInformations(ticket, demande);
         // Récupérer l'utilisateur connecté
         Utilisateur utilisateur = getUtilisateurConnecte(); // Utiliser la méthode déjà décrite
+        Ticket notee = visites.dejaNotee(ticket.getPatient(), ticket.getMotifConsultation(), utilisateur).orElse(null);
+        if (notee != null) {
+            // Ce que ce poste avait écrit de plus que l'autre n'est pas perdu.
+            if (notee.getDescription() == null || notee.getDescription().isBlank()) notee.setDescription(ticket.getDescription());
+            if (notee.getMedecinDemande() == null) notee.setMedecinDemande(ticket.getMedecinDemande());
+            return notee;
+        }
 
         // Assigner l'utilisateur authentifié au ticket
         ticket.setId(null);
         ticket.setUser(utilisateur);
         ticket.setMedecin(null);
-        ticket.setDateCreation(new Date());
+        ticket.setDateCreation(Date.from(Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant()));
         ticket.setEtat("En Attente");
         ticket.setEstPaye(false);
         ticket.setDatePaiement(null);
@@ -142,7 +176,8 @@ public class TicketService {
         journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.TICKET, cree.getId(), "CREATION", "Ticket créé · motif : " + cree.getMotifConsultation().getNom()
                 + (cree.getPatient() == null ? "" : " · patient : " + cree.getPatient().getPrenom() + " " + cree.getPatient().getNom()));
         if (cree.getPatient() != null)
-            journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.PATIENT, cree.getPatient().getId(), "TICKET", "Ticket nº " + cree.getId() + " créé (" + cree.getMotifConsultation().getNom() + ")");
+            journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.PATIENT, cree.getPatient().getId(), "TICKET", "Ticket nº " + cree.getNumero() + " créé (" + cree.getMotifConsultation().getNom() + ")");
+        visites.rattacher(cree);
         return cree;
     }
 
@@ -169,18 +204,20 @@ public class TicketService {
     }
 
     /**
-     * « Patient suivant » : le médecin prend le ticket qui attend depuis le plus longtemps aujourd'hui. Si un autre
-     * médecin le prend au même instant, on passe au suivant.
+     * « Patient suivant » : le médecin prend le ticket qui attend depuis le plus longtemps aujourd'hui, parmi ceux qui
+     * l'ont demandé et ceux qui n'ont demandé personne. Si un autre médecin le prend au même instant, on passe au suivant.
      */
     @Transactional
     public Ticket prendreSuivant() throws Exception {
         var bamako = java.time.ZoneId.of("Africa/Bamako");
         Date depuis = Date.from(java.time.LocalDate.now(bamako).atStartOfDay(bamako).toInstant());
-        for (Long id : ticketRepository.enAttenteDepuis(EtatTicket.EN_ATTENTE, depuis, org.springframework.data.domain.PageRequest.of(0, 20))) {
+        for (Long id : ticketRepository.enAttentePour(getUtilisateurConnecte().getId(), EtatTicket.EN_ATTENTE, depuis, org.springframework.data.domain.PageRequest.of(0, 20))) {
             Ticket t = getTicketForUpdate(id);
             if (EtatTicket.enAttente(t.getEtat())) return prendreEnChargeTicket(id);
         }
-        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Aucun patient n'attend pour le moment.");
+        long autres = ticketRepository.countByEtatAndPatientIsNotNullAndDateCreationGreaterThanEqual(EtatTicket.EN_ATTENTE, depuis);
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, autres == 0 ? "Aucun patient n'attend pour le moment."
+                : "Personne n'attend pour vous. " + autres + (autres > 1 ? " patients attendent" : " patient attend") + " un autre médecin.");
     }
 
     /** Rendre le ticket à la file (erreur de patient, absence) : par le médecin qui l'a pris ou la direction, avant toute consultation. */
@@ -249,6 +286,7 @@ public class TicketService {
         f.put("Description", t.getDescription());
         f.put("Téléphone", t.getTel());
         f.put("Patient", t.getPatient() == null ? null : t.getPatient().getPrenom() + " " + t.getPatient().getNom());
+        f.put("Médecin demandé", t.getMedecinSouhaite() == null ? null : t.getMedecinSouhaite().nom());
         f.put("État", t.getEtat());
         return f;
     }
@@ -266,6 +304,11 @@ public class TicketService {
         }
         if (demande.description() != null) ticket.setDescription(demande.description());
         if (demande.tel() != null) ticket.setTel(demande.tel());
+        if (demande.medecinId() != null) {
+            Long actuel = ticket.getMedecinDemande() == null ? 0L : ticket.getMedecinDemande().getId();
+            if (!demande.medecinId().equals(actuel))
+                ticket.setMedecinDemande(demande.medecinId() == 0 ? null : medecins.choisi(demande.medecinId(), false));
+        }
         if (demande.motifConsultation() != null
                 && (ticket.getMotifConsultation() == null || demande.motifConsultation().getId() != ticket.getMotifConsultation().getId())) {
             if (ticket.isEstPaye() || (ticket.getId() != null && factureRepository.existsByTicket_Id(ticket.getId()))) {

@@ -15,16 +15,21 @@ import java.util.Optional;
 
 public interface PrescriptionRepository extends JpaRepository<Prescription, Integer> {
     List<Prescription> findByPatient(Patient patient);
+    @Query("select p from Prescription p left join fetch p.patient where p.id in :ids order by p.id")
+    List<Prescription> avecPatient(java.util.Collection<Integer> ids);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Prescription> findForUpdateById(Integer id);
 
     /** Prescriptions de la structure, une page à la fois, filtrées par patient, commentaire ou numéro. */
     @Query("""
-        select pr from Prescription pr left join pr.patient p where :motif = '%%'
+        select pr from Prescription pr left join pr.patient p left join pr.medecin m where (:motif = '%%'
           or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(pr.commentaire, ''), ' ',
-                          cast(pr.id as string))) like :motif escape '\\'
+                          cast(pr.numero as string))) like :motif escape '\\')
+          and (m.id = :lecteurId
+            or :soignant = true and not exists (select a.id from AccesDossier a where a.patientId = p.id)
+            or exists (select a.id from AccesDossier a where a.patientId = p.id and a.utilisateurId = :lecteurId))
         """)
-    Page<Prescription> rechercher(String motif, Pageable page);
+    Page<Prescription> rechercher(String motif, Long lecteurId, boolean soignant, Pageable page);
 
     /** Ordonnances récentes qui ont des médicaments et dont rien n’a encore été délivré : la file de la pharmacie. */
     @Query("""

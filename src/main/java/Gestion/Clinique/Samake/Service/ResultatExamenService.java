@@ -42,12 +42,14 @@ public class ResultatExamenService {
     // Créer un nouveau résultat d'examen
     @Transactional
     public ResultatExamen createResultatExamen(ResultatExamen resultatExamen) throws Exception {
+        if (resultatExamen.getAnalyse() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choisissez l’analyse concernée.");
         // Vérifier si l'analyse existe
         Optional<Analyse> analyseOpt = analyseRepository.findForUpdateById(resultatExamen.getAnalyse().getId());
 
         if (!analyseOpt.isPresent()) {
             // Lever une exception si l'analyse n'existe pas
-            throw new IllegalArgumentException("Analyse introuvable avec l'ID: " + resultatExamen.getAnalyse().getId());
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Analyse introuvable.");
         }
         verifierCircuitHistorique(analyseOpt.get());
 
@@ -92,7 +94,7 @@ public class ResultatExamenService {
             existingResultat.setAnalyse(destination);
             return resultatExamenRepository.save(existingResultat);
         } else {
-            throw new RuntimeException("Résultat d'examen introuvable avec ID: " + id);
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Résultat introuvable.");
         }
     }
 
@@ -119,7 +121,7 @@ public class ResultatExamenService {
 
         // Vérifier si l'utilisateur est un patient
         if (!(utilisateur instanceof Patient)) {
-            throw new Exception("L'utilisateur connecté n'est pas un patient.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Réservé au patient connecté.");
         }
 
         // Récupérer le patient

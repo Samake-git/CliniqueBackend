@@ -2,6 +2,7 @@ package Gestion.Clinique.Samake.SecurityConfig;
 
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +26,8 @@ public class JwtUtile {
 
     private final SecretKey cle;
     private final SessionsRevoquees sessions;
+    /** Un seul lecteur de jetons pour toute l'application : il ne garde aucun état et sert à chaque demande. */
+    private final JwtParser lecteur;
 
     public JwtUtile(@Value("${keneyaso.jwt.secret}") String secret, SessionsRevoquees sessions) {
         byte[] keyBytes;
@@ -38,6 +41,7 @@ public class JwtUtile {
         }
         this.cle = new SecretKeySpec(keyBytes, "HmacSHA256");
         this.sessions = sessions;
+        this.lecteur = Jwts.parser().verifyWith(cle).build();
     }
 
     public String generateToken(Utilisateur compte) {
@@ -59,20 +63,13 @@ public class JwtUtile {
         return compte instanceof PlatformPrincipal ? Duration.ofMinutes(30) : Duration.ofHours(2);
     }
 
-    public String extractUsername(String token) {
-        return claims(token).getSubject();
+    /** Contenu d'un jeton dont la signature et la date sont bonnes ; une exception sinon. */
+    public Claims lire(String token) {
+        return lecteur.parseSignedClaims(token).getPayload();
     }
 
-    private Claims claims(String token) {
-        return Jwts.parser()
-                .verifyWith(cle)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-    }
-
-    public boolean isTokenValid(String token, Utilisateur compte) {
-        Claims claims = claims(token);
+    /** Le jeton déjà lu appartient-il toujours à ce compte (même structure, même mot de passe, session non fermée) ? */
+    public boolean isTokenValid(Claims claims, Utilisateur compte) {
         Number structure = claims.get("structure", Number.class);
         String version = claims.get("version", String.class);
         return claims.getId() != null && claims.getExpiration() != null
@@ -84,7 +81,7 @@ public class JwtUtile {
 
     @Transactional
     public void revoquer(String token) {
-        Claims claims = claims(token);
+        Claims claims = lire(token);
         sessions.purger(Instant.now());
         sessions.save(new SessionRevoquee(claims.getId(), claims.getExpiration().toInstant()));
     }

@@ -23,21 +23,22 @@ public class DepartementService {
     }
 
     public Departement saveDepartement(Departement departement) {
+        departement.setNom(NomObligatoire.verifier(departement.getNom(), "du département"));
         return departementRepository.save(departement);
     }
 
     public void modifierDepartement(Long id, Departement departementModifie) {
         // Vérifier si le département existe dans la base de données
         if (!departementRepository.existsById(id)) {
-            throw new RuntimeException("Le département avec l'ID " + id + " n'existe pas.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Département introuvable.");
         }
 
         // Modifier le département
         Departement departement = departementRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Le département n'a pas été trouvé."));
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Département introuvable."));
 
         // Copier les propriétés du nouveau département vers le département existant
-        departement.setNom(departementModifie.getNom());
+        departement.setNom(NomObligatoire.verifier(departementModifie.getNom(), "du département"));
         departement.setDescription(departementModifie.getDescription());
 
         // Sauvegarder les modifications
@@ -52,7 +53,7 @@ public class DepartementService {
             departementRepository.deleteById(id);
         } else {
             // Si le département n'existe pas, on lance une exception ou on renvoie un message
-            throw new Exception("Le département avec l'ID " + id + " n'existe pas.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Département introuvable.");
         }
     }
 

@@ -30,6 +30,12 @@ public class MaterniteController {
     @PostMapping("/grossesses/{id}/laboratoire")
     public BilanLaboratoireMaternite.Liaison laboratoire(@PathVariable Long id) { return bilanLabo.consultationDuJour(id); }
 
+    /** Les analyses demandées pour cette patiente et leur avancement. */
+    @GetMapping("/grossesses/{id}/laboratoire")
+    public List<Gestion.Clinique.Samake.Service.LaboratoireService.Vue> demandesLaboratoire(@PathVariable Long id, @AuthenticationPrincipal Utilisateur moi) {
+        return bilanLabo.demandes(id, moi);
+    }
+
     @GetMapping("/tableau")
     public Tableau tableau() { return maternite.tableau(); }
 

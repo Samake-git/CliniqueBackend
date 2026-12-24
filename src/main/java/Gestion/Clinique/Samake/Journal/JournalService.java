@@ -37,6 +37,7 @@ public class JournalService {
             journal.save(new JournalActivite(auteur == null ? null : auteur.getId(), nom(auteur),
                 auteur == null || auteur.getRoleType() == null ? null : auteur.getRoleType().getNom(), objet, objetId, action, detail));
         } catch (RuntimeException erreur) {
+            if (Gestion.Clinique.Samake.HorsLigne.BaseArretee.enCause(erreur)) throw erreur; // la saisie entière sera renvoyée par le poste
             LOG.warn("Journal d'activité non écrit ({} {} {})", objet, objetId, action, erreur);
         }
     }

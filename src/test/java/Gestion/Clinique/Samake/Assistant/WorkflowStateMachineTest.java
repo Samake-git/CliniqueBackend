@@ -183,6 +183,15 @@ class WorkflowStateMachineTest {
     }
 
     @Test
+    void uneQuestionNEstJamaisPrisePourUnNomDePatient() {
+        Issue i = envoyer(accueil, "Combien de tickets aujourd’hui ?");
+        assertNotEquals(Intention.CREATE_CONSULTATION, i.reponse().intention(), i.reponse().message());
+        envoyer(accueil, "créer une consultation");
+        i = envoyer(accueil, "Comment publier un créneau ?");
+        assertNotEquals(Intention.CREATE_CONSULTATION, i.reponse().intention(), i.reponse().message());
+    }
+
+    @Test
     void annulationEtExpiration() {
         envoyer(accueil, "créer une consultation");
         assertEquals(Etat.ANNULE, envoyer(accueil, "annuler").reponse().etat());

@@ -13,10 +13,13 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class InscriptionStructureController {
     private final StructureProvisioning provisioning;
+    private final Gestion.Clinique.Samake.SecurityConfig.ConnexionLimiteur limiteur;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Confirmation inscrire(@RequestBody Demande demande) {
+    public Confirmation inscrire(@RequestBody Demande demande, jakarta.servlet.http.HttpServletRequest requete) {
+        // Page ouverte à tous : sans limite, un robot remplirait la plateforme de fausses structures (8 par poste et par 5 minutes).
+        limiteur.verifier("inscription", requete.getRemoteAddr(), requete.getRemoteAddr());
         provisioning.creer(new PlateformeController.Creation(demande.nom(), demande.email(), demande.password(), Set.of(), null),
             new StructureProvisioning.Coordonnees(demande.typeStructure(), demande.telephone(), demande.adresse()));
         return new Confirmation("Votre espace est créé. Connectez-vous pour configurer votre structure. Les modules seront activés après validation de votre abonnement.");

@@ -13,5 +13,9 @@ import java.util.List;
 import java.util.Optional;
 
 interface DepenseRecurrenteRepository extends JpaRepository<DepenseRecurrente, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from DepenseRecurrente r where r.id = :id")
+    Optional<DepenseRecurrente> verrouiller(@Param("id") Long id);
+
     List<DepenseRecurrente> findAllByOrderByJourAscLibelleAsc();
 }

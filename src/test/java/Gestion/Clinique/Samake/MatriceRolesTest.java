@@ -195,6 +195,7 @@ class MatriceRolesTest {
         long service = json.readTree(envoyer(admin, post("/api/admin/departement/creer"), "{\"nom\":\"Consultation\"}")).get("id").asLong();
         String medecin = personnel(admin, service, "MEDECIN", "medecin-file", null);
         long motif = json.readTree(envoyer(admin, post("/api/medecin/motifconsultation/Creer"), "{\"nom\":\"Paludisme\",\"prix\":3000}")).get("id").asLong();
+        long[] numeros = new long[3];
         long[] tickets = new long[3];
         String[] noms = {"Diarra", "Coulibaly", "Traore"};
         for (int i = 0; i < 3; i++) {
@@ -202,18 +203,20 @@ class MatriceRolesTest {
                     .param("nom", noms[i]).param("prenom", "Awa").param("phone", "7000000" + i).param("email", "")
                     .param("sexe", "Femme").param("adresse", "Bamako").param("age", "30").header("Authorization", admin))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).get("id").asLong();
-            tickets[i] = json.readTree(envoyer(admin, post("/api/receptionniste/ticket/Creer"),
-                "{\"description\":\"\",\"tel\":\"7000000" + i + "\",\"patientId\":" + patient + ",\"motifConsultation\":{\"id\":" + motif + "}}")).get("id").asLong();
+            JsonNode cree = json.readTree(envoyer(admin, post("/api/receptionniste/ticket/Creer"),
+                "{\"description\":\"\",\"tel\":\"7000000" + i + "\",\"patientId\":" + patient + ",\"motifConsultation\":{\"id\":" + motif + "}}"));
+            tickets[i] = cree.get("id").asLong();
+            numeros[i] = cree.get("numero").asLong();
         }
         // Le plus récent d'abord ; recherche par nº de ticket (« nº 12 ») et par motif.
         JsonNode page = json.readTree(mvc.perform(get("/api/receptionniste/ticket/page").param("periode", "jour").header("Authorization", admin))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertEquals(tickets[2], page.get("contenu").get(0).get("id").asLong(), page.toString());
-        page = json.readTree(mvc.perform(get("/api/receptionniste/ticket/page").param("q", "nº " + tickets[1]).header("Authorization", admin))
+        page = json.readTree(mvc.perform(get("/api/receptionniste/ticket/page").param("q", "nº " + numeros[1]).header("Authorization", admin))
             .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertEquals(tickets[1], page.get("contenu").get(0).get("id").asLong(), page.toString());
         assertEquals(1, page.get("total").asLong(), page.toString());
-        page = json.readTree(mvc.perform(get("/api/receptionniste/ticket/page").param("q", String.valueOf(tickets[1])).header("Authorization", admin))
+        page = json.readTree(mvc.perform(get("/api/receptionniste/ticket/page").param("q", String.valueOf(numeros[1])).header("Authorization", admin))
             .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertEquals(tickets[1], page.get("contenu").get(0).get("id").asLong(), page.toString());
         page = json.readTree(mvc.perform(get("/api/receptionniste/ticket/page").param("q", "palud").header("Authorization", admin))
@@ -505,6 +508,10 @@ class MatriceRolesTest {
         assertEquals("VISEE", vise.get("statut").asText());
         mvc.perform(post("/api/caisse/recus/" + recus[0] + "/annuler").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
             .content("{\"motif\":\"Erreur constatée par la direction\"}")).andExpect(status().isOk());
+        // L'annulation est bien enregistrée : relue après coup, et la dette du patient réapparaît.
+        JsonNode annule = json.readTree(mvc.perform(get("/api/caisse/recus/" + recus[0]).header("Authorization", admin))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertFalse(annule.get("annuleLe").isNull(), annule.toString());
 
         // Prochaine ouverture : le fond laissé (2 000 F) est proposé.
         JsonNode suivante = json.readTree(mvc.perform(get("/api/caisse/sessions/courante").header("Authorization", caissier))
@@ -572,16 +579,19 @@ class MatriceRolesTest {
             .param("email", identifiant + "@matrice.test").param("phone", "70" + Math.abs(identifiant.hashCode() % 1_000_000))
             .param("sexe", "F").param("adresse", "Bamako").param("specialite", "")
             .param("roletypeId", roles.findByNom(role).orElseThrow().getId().toString())
-            .param("departementId", String.valueOf(service)).param("motDePasse", "mot-de-passe-" + identifiant);
+            .param("departementId", String.valueOf(service)).param("motDePasse", "depart-donne-a-" + identifiant);
         if (droits != null) requete.param("permissions", droits);
         mvc.perform(requete).andExpect(status().isCreated());
-        return connexion(identifiant + "@matrice.test", "mot-de-passe-" + identifiant);
+        return choisirMotDePasse(identifiant + "@matrice.test", "depart-donne-a-" + identifiant, "mot-de-passe-" + identifiant);
     }
 
-    private String patient(String identifiant, String provisoire) throws Exception {
+    private String patient(String identifiant, String provisoire) throws Exception { return choisirMotDePasse(identifiant, provisoire, "patiente-matrice-2026"); }
+
+    /** Première connexion : le mot de passe donné par la clinique ne sert qu'à choisir le sien. */
+    private String choisirMotDePasse(String identifiant, String provisoire, String choisi) throws Exception {
         String jeton = connexion(identifiant, provisoire);
         String r = mvc.perform(put("/api/auth/mot-de-passe").header("Authorization", jeton).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", "patiente-matrice-2026"))))
+                .content(json.writeValueAsString(Map.of("ancienMotDePasse", provisoire, "nouveauMotDePasse", choisi))))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return "Bearer " + json.readTree(r).get("token").asText();
     }

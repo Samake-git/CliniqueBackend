@@ -83,10 +83,16 @@ public class AdminService {
         Optional<Utilisateur> utilisateurOptional = utilisateurRepository.findById(patientId);
 
         if (utilisateurOptional.isPresent() && utilisateurOptional.get() instanceof Patient) {
-            utilisateurRepository.deleteById(patientId);
+            try {
+                utilisateurRepository.deleteById(patientId);
+                utilisateurRepository.flush();
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                        "Ce patient a déjà des visites, des examens ou des factures : sa fiche ne se supprime pas. Pour un doublon, utilisez la fusion de fiches.");
+            }
             return "Patient supprimé avec succès!";
         } else {
-            return "Aucun patient trouvé avec l'ID fourni.";
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Patient introuvable.");
         }
     }
 
@@ -130,7 +136,7 @@ public class AdminService {
 
     // Méthode pour obtenir le total des utilisateurs ayant le rôle PATIENT
     public long countPatients() {
-        return utilisateurRepository.countByRole("PATIENT");
+        return patientRepository.count();
     }
 
     public List<Utilisateur> listUtilisateursPatient() {

@@ -202,6 +202,55 @@ class DossierPatientTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.proprietaire").value(true));
     }
 
+    @Test
+    void consultationsEtOrdonnancesSuiventLaProtectionDuDossier() throws Exception {
+        String admin = login("admin-dossier@example.test", "test-admin-password");
+        String drC = medecin("drc", "Cheick"), drD = medecin("drd", "Djeneba");
+        long idD = utilisateurs.findByEmail("drd-dossier@example.test").orElseThrow().getId();
+        long id = creer(admin, "secret", Map.of("age", "41")).get("id").asLong();
+        long c = json.readTree(mvc.perform(post("/api/medecin/Consultation/ajouter").header(HttpHeaders.AUTHORIZATION, drC)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"patient\":{\"id\":" + id + "},\"description\":\"atcd\",\"note\":\"note-secrete-xyz\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.medecin.nom").value("Medecin"))
+                .andExpect(jsonPath("$.medecin.email").doesNotExist()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        int o = json.readTree(envoyer(drC, "/api/medecin/prescriptions/ajouter", Map.of("patient", Map.of("id", id), "commentaire", "ordo-secrete-xyz"), 200)).get("id").asInt();
+
+        // Dossier pas encore ouvert : les confrères voient la visite. Une fois protégé, seuls l'auteur et les associés.
+        voit(drD, "note-secrete-xyz", 1, "ordo-secrete-xyz", 1);
+        String jeton = ouvrir(drC, id, "mdp-drc");
+        voit(drD, "note-secrete-xyz", 0, "ordo-secrete-xyz", 0);
+        voit(drC, "note-secrete-xyz", 1, "ordo-secrete-xyz", 1);
+        for (String chemin : new String[] {"Consultation/afficher/" + c, "prescriptions/afficher/" + o,
+                "prescriptions/" + o + "/pdf", "prescriptionDetail/prescription/" + o})
+            mvc.perform(get("/api/medecin/" + chemin).header(HttpHeaders.AUTHORIZATION, drD)).andExpect(status().isForbidden());
+        for (String tous : new String[] {"Consultation/affichertous", "prescriptions/afficherTous"})
+            org.junit.jupiter.api.Assertions.assertFalse(mvc.perform(get("/api/medecin/" + tous).header(HttpHeaders.AUTHORIZATION, drD))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString().contains("secrete-xyz"));
+        mvc.perform(put("/api/medecin/Consultation/modifier/" + c).header(HttpHeaders.AUTHORIZATION, drD)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"falsifiee\"}")).andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/dossiers/" + id + "/acces").header(HttpHeaders.AUTHORIZATION, drC).header("X-Ouverture-Dossier", jeton)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"medecinId\":" + idD + "}")).andExpect(status().isOk());
+        voit(drD, "note-secrete-xyz", 1, "ordo-secrete-xyz", 1);
+
+        // L'administration gère l'établissement, elle ne lit pas les visites.
+        voit(admin, "note-secrete-xyz", 0, "ordo-secrete-xyz", 0);
+        for (String chemin : new String[] {"Consultation/afficher/" + c, "prescriptions/afficher/" + o, "prescriptions/" + o + "/pdf"})
+            mvc.perform(get("/api/medecin/" + chemin).header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isForbidden());
+
+        // Deviner le mot de passe d'un médecin sur son poste laissé ouvert : bloqué après quelques essais.
+        for (int i = 0; i < 8; i++) mvc.perform(post("/api/dossiers/" + id + "/ouvrir").header(HttpHeaders.AUTHORIZATION, drD)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"motDePasse\":\"faux\"}")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/dossiers/" + id + "/ouvrir").header(HttpHeaders.AUTHORIZATION, drD)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"motDePasse\":\"faux\"}")).andExpect(status().isTooManyRequests());
+    }
+
+    private void voit(String jeton, String note, int consultations, String commentaire, int ordonnances) throws Exception {
+        mvc.perform(get("/api/medecin/Consultation/page").param("q", note).header(HttpHeaders.AUTHORIZATION, jeton))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(consultations));
+        mvc.perform(get("/api/medecin/prescriptions/page").param("q", commentaire).header(HttpHeaders.AUTHORIZATION, jeton))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(ordonnances));
+    }
+
     private String medecin(String identifiant, String prenom) throws Exception {
         Utilisateur m = new Utilisateur();
         m.setNom("Medecin");

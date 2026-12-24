@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Hospitalisation;
 
+import Gestion.Clinique.Samake.Assurance.PriseEnCharge;
 import Gestion.Clinique.Samake.Assurance.PriseEnCharge.Source;
 import Gestion.Clinique.Samake.Assurance.TiersPayant;
 import Gestion.Clinique.Samake.Model.Patient;
@@ -41,10 +42,12 @@ public class HospitalisationService {
     private final ActeSejourRepository actes;
     private final ReglementSejourRepository reglements;
     private final TiersPayant tiersPayant;
+    private final Gestion.Clinique.Samake.Personnel.MedecinsService medecins;
 
     public HospitalisationService(UniteRepository unites, ChambreRepository chambres, LitRepository lits, SejourRepository sejours,
                                   PlacementRepository placements, ActeSejourRepository actes, ReglementSejourRepository reglements,
-                                  TiersPayant tiersPayant) {
+                                  TiersPayant tiersPayant, Gestion.Clinique.Samake.Personnel.MedecinsService medecins) {
+        this.medecins = medecins;
         this.tiersPayant = tiersPayant;
         this.unites = unites;
         this.chambres = chambres;
@@ -196,6 +199,43 @@ public class HospitalisationService {
         return (enCours ? sejours.enCours(terme, motif, pagination) : sejours.termines(terme, motif, pagination)).map(ResumeSejour::new);
     }
 
+    /** Plusieurs séjours lus ensemble : quelques lectures en tout, et non plusieurs par séjour. */
+    public List<Dossier> consulter(List<Sejour> liste) { return consulter(liste, true); }
+
+    /** Les mêmes sans le nom du patient ni son nº de dossier : la caisse ne lit que les fiches des patients qu'elle montre. */
+    public List<Dossier> sansNoms(List<Sejour> liste) { return consulter(liste, false); }
+
+    private List<Dossier> consulter(List<Sejour> liste, boolean noms) {
+        if (liste.isEmpty()) return List.of();
+        List<Long> ids = liste.stream().map(Sejour::getId).toList();
+        var lits = placements.desSejours(ids).stream().collect(Collectors.groupingBy(p -> p.getSejour().getId()));
+        var faits = actes.findBySejour_IdInOrderByIdAsc(ids).stream().collect(Collectors.groupingBy(a -> a.getSejour().getId()));
+        var regles = reglements.findBySejour_IdInOrderByIdAsc(ids).stream().collect(Collectors.groupingBy(r -> r.getSejour().getId()));
+        var prises = tiersPayant.parDocument(Source.SEJOUR, ids);
+        return liste.stream().map(s -> vue(s, lits.getOrDefault(s.getId(), List.of()), faits.getOrDefault(s.getId(), List.of()),
+                regles.getOrDefault(s.getId(), List.of()), prises.get(s.getId()), noms)).toList();
+    }
+
+    /**
+     * Séjours qui peuvent encore devoir de l'argent : ceux en cours, et les séjours finis dont le total dépasse ce qui a été
+     * encaissé, même anciens. Seules les sommes sont lues pour tous ; les dossiers ne le sont que pour ceux-là.
+     */
+    public List<Sejour> nonSoldes() {
+        Map<Long, List<Object[]>> places = sejours.placementsDesSejoursFinis().stream()
+                .collect(Collectors.groupingBy(l -> (Long) l[0], java.util.LinkedHashMap::new, Collectors.toList()));
+        Map<Long, Long> soldes = new java.util.HashMap<>();
+        for (Object[] l : sejours.actesDesSejoursFinis()) soldes.merge((Long) l[0], ((Number) l[1]).longValue(), Long::sum);
+        for (Object[] l : sejours.encaisseDesSejoursFinis()) soldes.merge((Long) l[0], -((Number) l[1]).longValue(), Long::sum);
+        List<Long> aPayer = new ArrayList<>();
+        places.forEach((id, liste) -> {
+            List<Long> nuits = nuitsParPeriode(liste.stream().map(l -> nuits((Instant) l[1], (Instant) (l[2] == null ? l[3] : l[2]))).toList());
+            long nuitees = 0;
+            for (int i = 0; i < nuits.size(); i++) nuitees += nuits.get(i) * ((Number) liste.get(i)[4]).longValue();
+            if (nuitees + soldes.getOrDefault(id, 0L) > 0) aPayer.add(id);
+        });
+        return sejours.enCoursEt(aPayer.isEmpty() ? List.of(-1L) : aPayer);
+    }
+
     public Dossier consulter(Long id) {
         return vue(sejours.findById(id).orElseThrow(HospitalisationService::sejourIntrouvable));
     }
@@ -214,12 +254,35 @@ public class HospitalisationService {
             throw erreur(HttpStatus.BAD_REQUEST, "La date de sortie prévue est déjà passée.");
         }
         Lit lit = litDisponible(demande.litId());
-        Sejour sejour = sejours.save(new Sejour(patient, lit, texte(demande.motif(), 300),
-                optionnel(demande.medecinReferent(), 160), demande.sortiePrevue(), auteur));
+        Sejour sejour = new Sejour(patient, lit, texte(demande.motif(), 300), optionnel(demande.medecinReferent(), 160),
+                demande.sortiePrevue(), auteur);
+        confier(sejour, demande.medecinId(), demande.medecinReferent());
+        sejours.save(sejour);
         placements.save(new Placement(sejour, lit, lit.getChambre().getTarifNuitee(), "Admission", auteur));
         lit.passer(Lit.Etat.OCCUPE);
         sejours.flush();
         return vue(sejour);
+    }
+
+    /** Corrige l'admission (motif, médecin référent, sortie prévue) tant que le patient est là. */
+    @Transactional
+    public Dossier corriger(Long id, CorrectionSejour demande) {
+        Sejour sejour = sejourEnCours(id);
+        // Une date déjà enregistrée peut rester, même dépassée ; une nouvelle date doit être à venir.
+        if (demande.sortiePrevue() != null && !demande.sortiePrevue().equals(sejour.getSortiePrevue())
+                && demande.sortiePrevue().isBefore(LocalDate.now(ZONE))) {
+            throw erreur(HttpStatus.BAD_REQUEST, "La date de sortie prévue est déjà passée.");
+        }
+        sejour.corriger(texte(demande.motif(), 300), sejour.getMedecinReferent(), sejour.getMedecinId(), demande.sortiePrevue());
+        if (!Objects.equals(demande.medecinId(), sejour.getMedecinId()) || demande.medecinId() == null) {
+            confier(sejour, demande.medecinId(), demande.medecinReferent());
+        }
+        return vue(sejour);
+    }
+
+    private void confier(Sejour sejour, Long medecinId, String libre) {
+        var medecin = medecins.choisi(medecinId, true);
+        sejour.confier(medecin == null ? optionnel(libre, 160) : Gestion.Clinique.Samake.Personnel.MedecinsService.nom(medecin), medecinId);
     }
 
     @Transactional
@@ -339,47 +402,57 @@ public class HospitalisationService {
 
     private Facturation facturation(Sejour sejour) {
         return facturation(placements.duSejour(sejour.getId()), actes.findBySejour_IdOrderByIdAsc(sejour.getId()),
-                reglements.findBySejour_IdOrderByIdAsc(sejour.getId()), sejour);
+                reglements.findBySejour_IdOrderByIdAsc(sejour.getId()), sejour, prise(sejour));
+    }
+
+    private PriseEnCharge prise(Sejour sejour) {
+        return tiersPayant.parDocument(Source.SEJOUR, List.of(sejour.getId())).get(sejour.getId());
     }
 
     private static List<Periode> periodes(List<Placement> liste, Sejour sejour) {
         Instant maintenant = Instant.now();
+        List<Long> nuits = nuitsParPeriode(liste.stream().map(p -> nuits(p.getDebut(),
+                p.getFin() != null ? p.getFin() : sejour.getSortieLe() != null ? sejour.getSortieLe() : maintenant)).toList());
         List<Periode> periodes = new ArrayList<>();
-        for (Placement p : liste) {
-            Instant fin = p.getFin() != null ? p.getFin() : sejour.getSortieLe() != null ? sejour.getSortieLe() : maintenant;
-            periodes.add(new Periode(p, nuits(p.getDebut(), fin)));
-        }
-        // Un séjour entamé compte au moins une nuitée, facturée au dernier lit occupé.
-        if (!periodes.isEmpty() && periodes.stream().mapToLong(Periode::nuits).sum() == 0) {
-            Periode derniere = periodes.remove(periodes.size() - 1);
-            periodes.add(new Periode(derniere.placement(), 1));
-        }
+        for (int i = 0; i < liste.size(); i++) periodes.add(new Periode(liste.get(i), nuits.get(i)));
         return periodes;
     }
 
-    private Facturation facturation(List<Placement> liste, List<ActeSejour> actes, List<ReglementSejour> paiements, Sejour sejour) {
+    /** Un séjour entamé compte au moins une nuitée, facturée au dernier lit occupé. */
+    private static List<Long> nuitsParPeriode(List<Long> nuits) {
+        if (nuits.isEmpty() || nuits.stream().mapToLong(Long::longValue).sum() > 0) return nuits;
+        List<Long> avecUne = new ArrayList<>(nuits);
+        avecUne.set(avecUne.size() - 1, 1L);
+        return avecUne;
+    }
+
+    private static Facturation facturation(List<Placement> liste, List<ActeSejour> actes, List<ReglementSejour> paiements, Sejour sejour,
+                                           PriseEnCharge prise) {
         long nuitees = periodes(liste, sejour).stream().mapToLong(p -> p.nuits() * p.placement().getTarifNuitee()).sum();
         long montantActes = actes.stream().mapToLong(ActeSejour::montant).sum();
         long encaisse = paiements.stream().filter(r -> r.getAnnuleLe() == null).mapToLong(ReglementSejour::getMontant).sum();
         long total = nuitees + montantActes;
-        long part = tiersPayant.part(Source.SEJOUR, sejour.getId(), total);
+        long part = prise == null ? 0 : prise.partPour(total);
         return new Facturation(nuitees, montantActes, total, encaisse, total - part - encaisse, paiements.stream().map(Recu::new).toList(),
-                part, tiersPayant.vue(Source.SEJOUR, sejour.getId(), total));
+                part, TiersPayant.vue(prise, total));
     }
 
     private Dossier vue(Sejour sejour) {
-        List<Placement> liste = placements.duSejour(sejour.getId());
-        List<ActeSejour> actesSejour = actes.findBySejour_IdOrderByIdAsc(sejour.getId());
-        List<ReglementSejour> paiements = reglements.findBySejour_IdOrderByIdAsc(sejour.getId());
+        return vue(sejour, placements.duSejour(sejour.getId()), actes.findBySejour_IdOrderByIdAsc(sejour.getId()),
+                reglements.findBySejour_IdOrderByIdAsc(sejour.getId()), prise(sejour), true);
+    }
+
+    private static Dossier vue(Sejour sejour, List<Placement> liste, List<ActeSejour> actesSejour, List<ReglementSejour> paiements,
+                               PriseEnCharge prise, boolean noms) {
         Patient patient = sejour.getPatient();
         Lit lit = sejour.getLit();
-        return new Dossier(sejour.getId(), patient.getId(), nomComplet(patient), patient.getNumeroDossier(),
+        return new Dossier(sejour.getId(), patient.getId(), noms ? nomComplet(patient) : null, noms ? patient.getNumeroDossier() : null,
                 lit.getId(), lit.getChambre().getUnite().getNom(), lit.getChambre().getNumero(), lit.getNumero(),
-                sejour.getMotif(), sejour.getMedecinReferent(), sejour.getEntreeLe(), sejour.getSortiePrevue(),
-                sejour.getSortieLe(), sejour.getModeSortie(), sejour.getResumeSortie(), sejour.enCours(),
+                sejour.getMotif(), sejour.getMedecinReferent(), sejour.getMedecinId(), sejour.getEntreeLe(), sejour.getSortiePrevue(),
+                sejour.sortieDepassee(LocalDate.now(ZONE)), sejour.getSortieLe(), sejour.getModeSortie(), sejour.getResumeSortie(), sejour.enCours(),
                 periodes(liste, sejour).stream().map(VuePlacement::new).toList(),
                 actesSejour.stream().map(VueActe::new).toList(),
-                facturation(liste, actesSejour, paiements, sejour));
+                facturation(liste, actesSejour, paiements, sejour, prise));
     }
 
     // ---------------------------------------------------------------- Contrôles
@@ -471,7 +544,8 @@ public class HospitalisationService {
                                Boolean actif) {}
     public record FicheLit(Long chambreId, String numero) {}
     public record ChangementEtat(Lit.Etat etat) {}
-    public record Admission(Long patientId, Long litId, String motif, String medecinReferent, LocalDate sortiePrevue) {}
+    public record Admission(Long patientId, Long litId, String motif, String medecinReferent, LocalDate sortiePrevue, Long medecinId) {}
+    public record CorrectionSejour(String motif, Long medecinId, String medecinReferent, LocalDate sortiePrevue) {}
     public record Transfert(Long litId, String motif) {}
     public record Sortie(Sejour.ModeSortie mode, String resume) {}
     public record NouvelActe(String libelle, BigDecimal quantite, BigDecimal prixUnitaire) {}
@@ -488,24 +562,25 @@ public class HospitalisationService {
         VueLit(Lit lit, Sejour sejour) {
             this(lit.getId(), lit.getNumero(), lit.getEtat(), sejour == null ? null : new Occupant(sejour.getId(),
                     sejour.getPatient().getId(), nomComplet(sejour.getPatient()), sejour.getPatient().getNumeroDossier(),
-                    sejour.getEntreeLe(), sejour.getSortiePrevue()));
+                    sejour.getEntreeLe(), sejour.getSortiePrevue(), sejour.sortieDepassee(LocalDate.now(ZONE)), sejour.getMedecinReferent()));
         }
     }
     public record Occupant(Long sejourId, Long patientId, String patient, String numeroDossier, Instant entreeLe,
-                           LocalDate sortiePrevue) {}
+                           LocalDate sortiePrevue, boolean sortieDepassee, String medecinReferent) {}
     public record ResumeSejour(Long id, Long patientId, String patient, String numeroDossier, String unite, String chambre, String lit,
                                String motif, Instant entreeLe, LocalDate sortiePrevue, Instant sortieLe, Sejour.ModeSortie modeSortie,
-                               long jours) {
+                               long jours, boolean sortieDepassee, String medecinReferent) {
         ResumeSejour(Sejour s) {
             this(s.getId(), s.getPatient().getId(), nomComplet(s.getPatient()), s.getPatient().getNumeroDossier(),
                     s.getLit().getChambre().getUnite().getNom(), s.getLit().getChambre().getNumero(), s.getLit().getNumero(),
                     s.getMotif(), s.getEntreeLe(), s.getSortiePrevue(), s.getSortieLe(), s.getModeSortie(),
-                    Math.max(1, nuits(s.getEntreeLe(), s.getSortieLe() == null ? Instant.now() : s.getSortieLe())));
+                    Math.max(1, nuits(s.getEntreeLe(), s.getSortieLe() == null ? Instant.now() : s.getSortieLe())),
+                    s.sortieDepassee(LocalDate.now(ZONE)), s.getMedecinReferent());
         }
     }
-    public record Dossier(Long id, Long patientId, String patient, String numeroDossier, Long litId, String unite, String chambre,
-                          String lit, String motif, String medecinReferent, Instant entreeLe, LocalDate sortiePrevue,
-                          Instant sortieLe, Sejour.ModeSortie modeSortie, String resumeSortie, boolean enCours,
+    public record Dossier(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.SEJOUR) Long id, Long patientId, String patient, String numeroDossier, Long litId, String unite, String chambre,
+                          String lit, String motif, String medecinReferent, Long medecinId, Instant entreeLe, LocalDate sortiePrevue,
+                          boolean sortieDepassee, Instant sortieLe, Sejour.ModeSortie modeSortie, String resumeSortie, boolean enCours,
                           List<VuePlacement> placements, List<VueActe> actes, Facturation facturation) {}
     private record Periode(Placement placement, long nuits) {}
     public record VuePlacement(Long id, String unite, String chambre, String lit, Instant debut, Instant fin, long tarifNuitee,

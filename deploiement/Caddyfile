@@ -1,0 +1,42 @@
+# Site Keneyaso : HTTPS automatique (Let's Encrypt), écrans servis directement, /api et /files transmis au serveur.
+{$KENEYASO_DOMAINE} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "same-origin"
+		Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
+		-Server
+	}
+
+	@serveur path /api/* /files/*
+	handle @serveur {
+		# Un téléphone en 2G met parfois une minute à envoyer une photo ou un message vocal. Le site attend d'avoir tout reçu
+		# avant de déranger l'application, qui reste libre pour les autres postes. Même chose pour les réponses.
+		reverse_proxy application:8080 {
+			request_buffers 16MB
+			response_buffers 16MB
+		}
+	}
+
+	# Un fichier absent (ancienne version après une mise à jour) répond « introuvable », jamais la page d'accueil :
+	# le navigateur la garderait à la place du programme.
+	# Fichiers au nom unique : gardés un an. Le reste (page, sw.js, coquille.json) est toujours revérifié.
+	@fichiers path_regexp \.(js|css|map|json|woff2?|ico|png|jpe?g|svg|webp|txt|xml|env|php)$
+	handle @fichiers {
+		root * /ecrans
+		@uniques path_regexp -[A-Za-z0-9_]{8}\.(js|css|woff2)$
+		header Cache-Control "no-cache"
+		header @uniques Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /ecrans
+		header Cache-Control "no-cache"
+		try_files {path} /index.csr.html /index.html
+		file_server
+	}
+}

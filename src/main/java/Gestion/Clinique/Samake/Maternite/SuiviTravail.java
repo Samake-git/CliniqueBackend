@@ -86,7 +86,7 @@ public class SuiviTravail extends StructureEntity {
         this.grossesse = grossesse;
         this.auteur = auteur;
         this.auteurNom = auteurNom;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     void soutien(Instant faiteLe, boolean deuxiemeStade, Boolean accompagnant, Boolean antiDouleur, Boolean liquidesOraux, Posture posture) {

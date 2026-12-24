@@ -29,10 +29,13 @@ public class SessionsCaisseService {
 
     private final SessionCaisseRepository sessions;
     private final JournalService journal;
+    private final Gestion.Clinique.Samake.Repository.UtilisateurRepository utilisateurs;
 
-    public SessionsCaisseService(SessionCaisseRepository sessions, JournalService journal) {
+    public SessionsCaisseService(SessionCaisseRepository sessions, JournalService journal,
+                                 Gestion.Clinique.Samake.Repository.UtilisateurRepository utilisateurs) {
         this.sessions = sessions;
         this.journal = journal;
+        this.utilisateurs = utilisateurs;
     }
 
     private static Map<String, Integer> coupures() {
@@ -47,7 +50,7 @@ public class SessionsCaisseService {
     public record Totaux(long especes, long mobile, long carte, long virement, long directs, long sorties, int recus, int annules) {
         public long total() { return especes + mobile + carte + virement; }
     }
-    public record VueSession(Long id, String statut, Long caissierId, String caissier, Instant ouverteLe, long fondInitial,
+    public record VueSession(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.SESSION_CAISSE) Long id, String statut, Long caissierId, String caissier, Instant ouverteLe, long fondInitial,
                              boolean ouvertureAutomatique, Totaux encaisse, long attenduEspeces,
                              Instant clotureLe, Map<String, Integer> billetage, long especesComptees, long mobileDeclare, long carteDeclare,
                              long virementDeclare, long ecartEspeces, long ecartElectronique, String justification, long fondLaisse,
@@ -77,6 +80,7 @@ public class SessionsCaisseService {
 
     @Transactional
     public SessionCaisse ouvrir(Utilisateur caissier, Ouverture demande) {
+        utilisateurs.verrouiller(caissier.getId());
         if (!sessions.ouvertesVerrou(caissier.getId()).isEmpty())
             throw erreur(HttpStatus.CONFLICT, "Votre caisse est déjà ouverte. Clôturez-la avant d’en ouvrir une nouvelle.");
         long fond = demande == null || demande.fondInitial() == null ? fondPropose(caissier.getId()) : montant(demande.fondInitial(), "Fond de caisse");
@@ -90,6 +94,10 @@ public class SessionsCaisseService {
     public SessionCaisse pourEncaisser(Utilisateur caissier) {
         if (caissier == null) return null;
         var ouvertes = sessions.ouvertesVerrou(caissier.getId());
+        if (ouvertes.isEmpty()) { // deux premiers encaissements au même instant n'ouvrent pas deux caisses
+            utilisateurs.verrouiller(caissier.getId());
+            ouvertes = sessions.ouvertesVerrou(caissier.getId());
+        }
         if (!ouvertes.isEmpty()) return ouvertes.get(0);
         SessionCaisse s = sessions.save(new SessionCaisse(caissier.getId(), JournalService.nom(caissier), fondPropose(caissier.getId()), true));
         journal.tracer("CAISSE", s.getId(), "CAISSE_OUVERTE", "Ouverture au premier encaissement, fond reporté : " + fcfa(s.getFondInitial()));
@@ -100,7 +108,7 @@ public class SessionsCaisseService {
 
     @Transactional
     public VueSession cloturer(Long id, Cloture demande, Utilisateur caissier, CaisseCentraleService centrale) {
-        SessionCaisse s = sessions.findById(id).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Session de caisse introuvable."));
+        SessionCaisse s = sessions.verrouiller(id).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Session de caisse introuvable."));
         if (!s.getCaissierId().equals(caissier.getId())) throw erreur(HttpStatus.FORBIDDEN, "Seul le caissier de cette session peut la clôturer.");
         if (s.getStatut() != SessionCaisse.Statut.OUVERTE) throw erreur(HttpStatus.CONFLICT, "Cette caisse est déjà clôturée.");
         if (demande == null || demande.billetage() == null) throw erreur(HttpStatus.BAD_REQUEST, "Comptez les billets et pièces du tiroir.");
@@ -158,7 +166,7 @@ public class SessionsCaisseService {
 
     @Transactional
     public VueSession viser(Long id, Visa demande, Utilisateur directeur, CaisseCentraleService centrale) {
-        SessionCaisse s = sessions.findById(id).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Session de caisse introuvable."));
+        SessionCaisse s = sessions.verrouiller(id).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Session de caisse introuvable."));
         if (s.getStatut() == SessionCaisse.Statut.OUVERTE) throw erreur(HttpStatus.CONFLICT, "La caisse n’est pas encore clôturée.");
         if (s.getStatut() == SessionCaisse.Statut.VISEE) throw erreur(HttpStatus.CONFLICT, "Cette clôture est déjà visée.");
         String commentaire = demande == null || demande.commentaire() == null ? "" : demande.commentaire().strip();

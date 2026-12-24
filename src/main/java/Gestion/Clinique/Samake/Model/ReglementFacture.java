@@ -16,6 +16,11 @@ public class ReglementFacture extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.REGLEMENT)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "facture_id", nullable = false)
     private Facture facture;
@@ -44,7 +49,7 @@ public class ReglementFacture extends StructureEntity  {
         this.montant = montant;
         this.mode = mode;
         this.caissierId = caissierId;
-        this.datePaiement = Instant.now();
+        this.datePaiement = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     public void annuler(Long caissierId, String motif) {

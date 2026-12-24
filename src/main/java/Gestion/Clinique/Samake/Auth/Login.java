@@ -163,12 +163,18 @@ public class Login {
     @GetMapping("/permissions")
     public PermissionsSession permissions(@AuthenticationPrincipal Utilisateur utilisateur) {
         if (utilisateur instanceof Gestion.Clinique.Samake.SecurityConfig.PlatformPrincipal) {
-            return new PermissionsSession(List.of(), utilisateur.getRoleType(), true, false);
+            return new PermissionsSession(List.of(), utilisateur.getRoleType(), true, false, null);
         }
         return new PermissionsSession(structures.permissions(utilisateur), utilisateur.getRoleType(),
-            false, utilisateur.doitChangerMotDePasse());
+            false, utilisateur.doitChangerMotDePasse(), new Identite(utilisateur));
     }
 
-    public record PermissionsSession(List<String> permissions, RoleType roleType, boolean plateforme, boolean changementMotDePasse) {
+    public record PermissionsSession(List<String> permissions, RoleType roleType, boolean plateforme, boolean changementMotDePasse,
+                                     Identite identite) {
+    }
+
+    /** Ce qui signe une ordonnance ou un reçu imprimé pendant une coupure. */
+    public record Identite(String nom, String prenom, String specialite, String numeroOrdre, String telephone) {
+        Identite(Utilisateur u) { this(u.getNom(), u.getPrenom(), u.getSpecialite(), u.getNumeroOrdre(), u.getPhone()); }
     }
 }

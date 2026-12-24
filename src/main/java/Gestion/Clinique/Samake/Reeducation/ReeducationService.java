@@ -158,8 +158,28 @@ public class ReeducationService {
 
     /** Pour la caisse : tous les patients qui doivent encore de l'argent, programme en cours ou terminé, plus gros montant d'abord. */
     public List<Resume> aRegler() {
-        return resumes(programmes.parStatuts(List.of(Statut.values())), LocalDateTime.now(ZONE)).stream()
+        return resumes(programmes.nonSoldes(null), LocalDateTime.now(ZONE)).stream()
                 .filter(r -> r.reste() > 0).sorted(Comparator.comparingLong(Resume::reste).reversed()).toList();
+    }
+
+    /**
+     * Ce que la caisse doit savoir de chaque programme non soldé (d'un patient, ou de tous si {@code patientId} est nul) :
+     * tout est lu ensemble, la file de la caisse reste rapide même avec des centaines de programmes à régler.
+     */
+    public List<ProgrammeDu> dus(Long patientId) {
+        List<ProgrammeReeducation> liste = programmes.nonSoldes(patientId);
+        if (liste.isEmpty()) return List.of();
+        List<Long> ids = liste.stream().map(ProgrammeReeducation::getId).toList();
+        Map<Long, List<SeanceReeducation>> parSeance = seances.desProgrammes(ids).stream().collect(Collectors.groupingBy(s -> s.getProgramme().getId()));
+        Map<Long, List<ReglementReeducation>> parReglement = reglements.desProgrammes(ids).stream()
+                .collect(Collectors.groupingBy(r -> r.getProgramme().getId()));
+        return liste.stream().map(p -> {
+            List<SeanceReeducation> s = parSeance.getOrDefault(p.getId(), List.of());
+            Caisse caisse = caisse(p, s, parReglement.getOrDefault(p.getId(), List.of()));
+            return new ProgrammeDu(p.getId(), p.getPatient().getId(), p.getIndication() == null ? p.getSpecialite().libelle : p.getIndication(),
+                    compteurs(p, s), p.facturationEffective(), p.tarif(), p.getMontantForfait(), caisse.du(), caisse.encaisse(), caisse.reste(),
+                    caisse.encaissable(), p.getCreeLe());
+        }).filter(d -> d.reste() > 0).toList();
     }
 
     public List<Resume> duPatient(Long patientId) {
@@ -901,7 +921,7 @@ public class ReeducationService {
                               Integer gas, Integer qualificatifAtteint, LocalDate evalueLe, String commentaire, boolean echu) {}
     public record VueSortie(ProgrammeReeducation.MotifSortie motif, String motifLibelle, ProgrammeReeducation.EtatSortie etat, String etatLibelle,
                             String recommandations, String programmeDomicile, String orientation) {}
-    public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, String referenceExterne,
+    public record Recu(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.RECU_KINE) Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, String referenceExterne,
                        Instant annuleLe, Long annulePar, String motifAnnulation) {
         Recu(ReglementReeducation r) {
             this(r.getId(), r.getMontant(), r.getMode(), r.getDatePaiement(), r.getCaissierId(), r.getReferenceExterne(),
@@ -910,7 +930,7 @@ public class ReeducationService {
     }
     public record VueFacturation(Facturation mode, long tarifSeance, Long forfait, long totalPrevu, long du, long encaisse, long reste,
                                  long avance, long encaissable, List<Recu> paiements) {}
-    public record Dossier(Long id, VuePatient patient, Specialite specialite, String specialiteLibelle, String indication, String zone,
+    public record Dossier(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.REEDUCATION) Long id, VuePatient patient, Specialite specialite, String specialiteLibelle, String indication, String zone,
                           String prescripteur, boolean prescriptionRecue, LocalDate datePrescription, Long therapeuteId, String therapeuteNom,
                           String objectifs, Integer seancesParSemaine, int dureeSeanceMinutes, Statut statut, LocalDate dateDebut,
                           LocalDate dateFin, String motifStatut, String conclusion, Compteurs compteurs, VueFacturation facturation,
@@ -918,6 +938,8 @@ public class ReeducationService {
                           String diagnosticCode, String diagnosticLibelle, ProgrammeReeducation.Cote cote, String coteLibelle, String precautions,
                           Long prescriptionId, VueSortie sortie, List<VueObjectif> objectifsSuivis, EvolutionReeducation.Evolution evolution,
                           Integer assiduite) {}
+    public record ProgrammeDu(Long id, Long patientId, String objet, Compteurs compteurs, Facturation mode, long tarifSeance, Long forfait,
+                              long du, long encaisse, long reste, long encaissable, Instant creeLe) {}
     public record Resume(Long id, VuePatient patient, Specialite specialite, String indication, String therapeuteNom, Statut statut,
                          LocalDate dateDebut, Compteurs compteurs, long reste, LocalDateTime prochaineSeance, Integer douleurInitiale,
                          Integer douleurActuelle, List<Alerte> alertes) {}

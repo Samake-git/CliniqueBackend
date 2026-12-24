@@ -74,6 +74,49 @@ class SamakeApplicationTests {
     }
 
     @Test
+    void ticketEtTriageSaisisPendantUneCoupureGardentLeurHeureEtNePartentQuUneFois() throws Exception {
+        String admin = login("admin@example.test", "test-admin-password");
+        long patient = json.readTree(mvc.perform(multipart("/api/medecin/patients/ajouter")
+                .param("nom", "Dembele").param("prenom", "Sali").param("phone", "65443322").param("sexe", "Femme").param("age", "30").param("adresse", "Bamako")
+                .header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asLong();
+        MotifConsultation motif = new MotifConsultation();
+        motif.setNom("Consultation coupure");
+        motif.setPrix(1500);
+        motif = motifs.save(motif);
+        java.time.Instant saisiLe = java.time.Instant.now().minus(java.time.Duration.ofHours(3)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        String cle = java.util.UUID.randomUUID().toString();
+        var corps = Map.of("description", "Fièvre", "tel", "65443322", "motifConsultation", Map.of("id", motif.getId()),
+                "patientId", patient, "etat", "En attente");
+        String premier = mvc.perform(post("/api/receptionniste/ticket/Creer").header(HttpHeaders.AUTHORIZATION, admin)
+                        .header("Idempotency-Key", cle).header("X-Saisi-Le", saisiLe.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long ticket = json.readTree(premier).get("id").asLong();
+        // Le réseau est retombé pendant la réponse : le même envoi revient, aucun second ticket.
+        mvc.perform(post("/api/receptionniste/ticket/Creer").header(HttpHeaders.AUTHORIZATION, admin)
+                        .header("Idempotency-Key", cle).header("X-Saisi-Le", saisiLe.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps)))
+                .andExpect(status().isCreated()).andExpect(header().string("Idempotent-Replay", "true"))
+                .andExpect(jsonPath("$.id").value(ticket));
+        org.junit.jupiter.api.Assertions.assertEquals(1L, jdbc.queryForObject("select count(*) from ticket where patient_id = ?", Long.class, patient));
+        java.sql.Timestamp cree = jdbc.queryForObject("select date_creation from ticket where id = ?", java.sql.Timestamp.class, ticket);
+        org.junit.jupiter.api.Assertions.assertTrue(Math.abs(cree.toInstant().getEpochSecond() - saisiLe.getEpochSecond()) < 2, cree + " / " + saisiLe);
+
+        mvc.perform(post("/api/triage/tickets/" + ticket).header(HttpHeaders.AUTHORIZATION, admin)
+                        .header("Idempotency-Key", java.util.UUID.randomUUID().toString()).header("X-Saisi-Le", saisiLe.plusSeconds(600).toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("priorite", "ROUTINE", "temperature", 38.2))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.dateSaisie").value(saisiLe.plusSeconds(600).toString()));
+
+        // Répertoire de l'accueil pour les coupures : identité seulement.
+        mvc.perform(get("/api/receptionniste/ticket/patients/repertoire").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$[?(@.id == " + patient + ")].phone").value("65443322"));
+        String labo = compteRole("coupure-labo", "LABORANTIN");
+        mvc.perform(get("/api/receptionniste/ticket/patients/repertoire").header(HttpHeaders.AUTHORIZATION, labo)).andExpect(status().isForbidden());
+    }
+
+    @Test
     void unDoublonEstSignaleALaCreationPuisLesDeuxFichesSontFusionnees() throws Exception {
         String admin = login("admin@example.test", "test-admin-password");
         long garder = json.readTree(mvc.perform(multipart("/api/medecin/patients/ajouter")
@@ -191,6 +234,8 @@ class SamakeApplicationTests {
                 "tel", patient.getPhone(), "motifConsultation", Map.of("id", motif.getId()), "patientId", patient.getId()), 201)).get("id").asLong();
         int consultation = json.readTree(envoyer(drA, "/api/medecin/Consultation/ajouter", Map.of("ticketId", ticketId,
                 "description", "Fièvre", "note", "Bilan"), 201)).get("id").asInt();
+        // Aucune analyse encore : « aucune analyse demandée », et non « demandées par un autre médecin ».
+        mvc.perform(get("/api/laboratoire/comptes-rendus/" + consultation).header(HttpHeaders.AUTHORIZATION, drA)).andExpect(status().isNotFound());
         int deA = json.readTree(envoyer(drA, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.getId()), 201)).get("id").asInt();
         int deAdmin = json.readTree(envoyer(admin, "/api/laboratoire/demandes", Map.of("consultationId", consultation, "typeId", type.getId()), 201)).get("id").asInt();
 
@@ -754,12 +799,18 @@ class SamakeApplicationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].disponible").value(11));
         mvc.perform(get("/api/patient/Prescription/afficher").header(HttpHeaders.AUTHORIZATION, portail))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(ordonnanceId));
-        String jour = java.time.LocalDate.now().plusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
-        String creneau = mvc.perform(post("/api/medecin/EmploisDuTemps/ajouter").header(HttpHeaders.AUTHORIZATION, admin)
-                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
-                                Map.of("jour", jour, "heureDebut", "09:00:00", "heureFin", "12:00:00"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("Disponible"))
-                .andReturn().getResponse().getContentAsString();
+        var medecinRdv = new Gestion.Clinique.Samake.Model.Utilisateur();
+        medecinRdv.setNom("Rendezvous");
+        medecinRdv.setEmail("medecin-rdv@example.test");
+        medecinRdv.setRoleType(roles.findByNom("MEDECIN").orElseThrow());
+        long medecinRdvId = utilisateursLabo.save(medecinRdv).getId();
+        mvc.perform(post("/api/agenda/plages").header(HttpHeaders.AUTHORIZATION, admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("medecinId", medecinRdvId,
+                                "jour", java.time.LocalDate.now().plusDays(1), "debut", "09:00", "fin", "12:00"))))
+                .andExpect(status().isCreated());
+        String creneau = json.readTree(mvc.perform(get("/api/patient/EmploisDuTemps/afficher").header(HttpHeaders.AUTHORIZATION, portail))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].status").value("Disponible"))
+                .andReturn().getResponse().getContentAsString()).get(0).toString();
         String rendezVous = mvc.perform(post("/api/patient/rendezvous/demander").header(HttpHeaders.AUTHORIZATION, portail)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
                                 "emploiDuTempsId", json.readTree(creneau).get("id").asLong(), "description", "Consultation de suivi",
@@ -767,8 +818,8 @@ class SamakeApplicationTests {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.statut").value("En attente"))
                 .andReturn().getResponse().getContentAsString();
         long rendezVousId = json.readTree(rendezVous).get("id").asLong();
-        mvc.perform(put("/api/medecin/rendezvous/valider/" + rendezVousId).header(HttpHeaders.AUTHORIZATION, admin))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("Valider"));
+        mvc.perform(put("/api/agenda/rendez-vous/" + rendezVousId + "/confirmer").header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("Confirmé"));
         mvc.perform(get("/api/patient/rendezvous/mes-rendezvous").header(HttpHeaders.AUTHORIZATION, portail))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value((int) rendezVousId));
     }
@@ -972,7 +1023,7 @@ class SamakeApplicationTests {
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
         long staffId = json.readTree(created).get("id").asLong();
-        String staff = login("accueil@example.test", "test-staff-password");
+        String staff = premiereConnexion("accueil@example.test", "test-staff-password");
         String edit = "/api/admin/utilisateurs/modifier/" + staffId;
 
         mvc.perform(get("/api/receptionniste/ticket/afficherTous")).andExpect(status().isUnauthorized());
@@ -1170,6 +1221,10 @@ class SamakeApplicationTests {
         org.junit.jupiter.api.Assertions.assertEquals(10000, bordereau.get("resume").get("montant").asLong());
         org.junit.jupiter.api.Assertions.assertTrue(bordereau.get("resume").get("numero").asText().startsWith("BRD-"));
         long ligne = bordereau.get("lignes").get(0).get("id").asLong();
+        // Ce qui s'imprime pour l'organisme : destinataire, qualité de l'assuré et convention.
+        org.junit.jupiter.api.Assertions.assertEquals("ASSURE_PRINCIPAL", bordereau.get("lignes").get(0).get("qualite").asText());
+        org.junit.jupiter.api.Assertions.assertFalse(bordereau.get("lignes").get(0).get("convention").asText().isBlank());
+        org.junit.jupiter.api.Assertions.assertTrue(bordereau.get("destinataire").get("delaiPaiementJours").asInt() > 0);
 
         // Une fois facturé, le document est verrouillé.
         envoyer(admin, chemin + "/actes/" + acte + "/annuler", Map.of("motif", "Erreur"), 409);
@@ -1778,7 +1833,7 @@ class SamakeApplicationTests {
                                 + "\"REEDUCATION.READ\",\"REEDUCATION.CREATE\",\"REEDUCATION.UPDATE\"]"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         long kineId = json.readTree(creation).get("id").asLong();
-        String kine = login("kine@example.test", "test-kine-password");
+        String kine = premiereConnexion("kine@example.test", "test-kine-password");
         mvc.perform(get("/api/reeducation/therapeutes").header(HttpHeaders.AUTHORIZATION, admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].role").value("KINESITHERAPEUTE")).andExpect(jsonPath("$[0].nom").value("Ibrahim Sangaré"));
         mvc.perform(get("/api/reeducation/references").header(HttpHeaders.AUTHORIZATION, kine)).andExpect(status().isOk())
@@ -2549,6 +2604,15 @@ class SamakeApplicationTests {
         return mvc.perform(post(chemin).header(HttpHeaders.AUTHORIZATION, jeton)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps)))
                 .andExpect(status().is(attendu)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    /** Le mot de passe donné par la direction ne sert qu'à choisir le sien : rien d'autre ne s'ouvre avant. */
+    private String premiereConnexion(String email, String depart) throws Exception {
+        String jeton = login(email, depart);
+        mvc.perform(get("/api/personnel/medecins").header(HttpHeaders.AUTHORIZATION, jeton)).andExpect(status().isForbidden());
+        return "Bearer " + json.readTree(mvc.perform(put("/api/auth/mot-de-passe").header(HttpHeaders.AUTHORIZATION, jeton).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("ancienMotDePasse", depart, "nouveauMotDePasse", depart + "-choisi"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
     }
 
     private String login(String email, String password) throws Exception {

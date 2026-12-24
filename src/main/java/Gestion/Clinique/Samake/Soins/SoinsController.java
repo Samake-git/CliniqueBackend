@@ -21,8 +21,12 @@ import java.util.List;
 @RequestMapping("/api/soins")
 public class SoinsController {
     private final SoinsService soins;
+    private final ConsignesSoinService consignes;
 
-    public SoinsController(SoinsService soins) { this.soins = soins; }
+    public SoinsController(SoinsService soins, ConsignesSoinService consignes) {
+        this.soins = soins;
+        this.consignes = consignes;
+    }
 
     @GetMapping("/tableau")
     public List<LigneTableau> tableau(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate jour) {
@@ -71,6 +75,55 @@ public class SoinsController {
     @ResponseStatus(HttpStatus.CREATED)
     public Fiche transmettre(@PathVariable Long id, @RequestBody FicheTransmission fiche, @AuthenticationPrincipal Utilisateur auteur) {
         return soins.transmettre(id, fiche, auteur);
+    }
+
+    // ------------------------------------------------------------ Consignes du médecin (vocales ou écrites)
+
+    @GetMapping("/consignes")
+    public List<ConsignesSoinService.VueConsigne> consignes() { return consignes.aSuivre(); }
+
+    @GetMapping("/consignes/patients/{id}")
+    public List<ConsignesSoinService.VueConsigne> consignesDuPatient(@PathVariable Long id) { return consignes.duPatient(id); }
+
+    @GetMapping("/consignes/{id}/audio")
+    public ConsignesSoinService.Son audio(@PathVariable Long id) { return consignes.audio(id); }
+
+    @GetMapping("/consignes/messages/{id}/audio")
+    public ConsignesSoinService.Son audioMessage(@PathVariable Long id) { return consignes.audioMessage(id); }
+
+    @PostMapping("/consignes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsignesSoinService.VueConsigne creerConsigne(@RequestBody ConsignesSoinService.NouvelleConsigne demande,
+                                                          @AuthenticationPrincipal Utilisateur auteur) {
+        return consignes.creer(demande, auteur);
+    }
+
+    @PostMapping("/consignes/{id}/annuler")
+    public ConsignesSoinService.VueConsigne annulerConsigne(@PathVariable Long id, @RequestBody Motif demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return consignes.annuler(id, demande.motif(), auteur);
+    }
+
+    @PostMapping("/consignes/{id}/reponse")
+    public ConsignesSoinService.VueConsigne repondreConsigne(@PathVariable Long id, @RequestBody ConsignesSoinService.Reponse demande,
+                                                             @AuthenticationPrincipal Utilisateur auteur) {
+        return consignes.repondre(id, demande, auteur);
+    }
+
+    /** Réponse vocale ou écrite, de l'équipe au médecin ou du médecin à l'équipe. */
+    @PostMapping("/consignes/{id}/messages")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsignesSoinService.VueConsigne discuterConsigne(@PathVariable Long id, @RequestBody ConsignesSoinService.Message demande,
+                                                             @AuthenticationPrincipal Utilisateur auteur) {
+        return consignes.discuter(id, demande, auteur);
+    }
+
+    @PostMapping("/consignes/{id}/lue")
+    public ConsignesSoinService.VueConsigne reponsesLues(@PathVariable Long id) { return consignes.lue(id); }
+
+    @PostMapping("/consignes/{id}/faite")
+    public ConsignesSoinService.VueConsigne faireConsigne(@PathVariable Long id, @RequestBody ConsignesSoinService.Message demande,
+                                                          @AuthenticationPrincipal Utilisateur auteur) {
+        return consignes.faire(id, demande, auteur);
     }
 
     @ExceptionHandler(ResponseStatusException.class)

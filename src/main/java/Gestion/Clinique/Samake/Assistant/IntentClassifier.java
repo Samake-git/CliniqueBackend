@@ -153,7 +153,7 @@ public class IntentClassifier {
             Pattern.compile("\\b(promoteur|guide\\w*|par ou commencer|demarr\\w*|prochaines? etapes?|checklist|mise en route|lancer (la|ma|le) (structure|clinique|centre|cabinet))\\b")));
     /** Règles qui écartent une intention voisine : « créer un motif de consultation » n'est pas « créer une consultation ». */
     private static final Map<Intention, Pattern> CONTRE_REGLES = Map.of(
-        Intention.CREATE_CONSULTATION, Pattern.compile("\\b(motifs?|tarifs?)\\b(?!.*\\bpour [a-z])|\\btypes? de consul\\w*|\\b(comptes?|utilisateurs?|personnel|employe\\w*)\\b"),
+        Intention.CREATE_CONSULTATION, Pattern.compile("^combien (de|d|y a)\\b|\\b(motifs?|tarifs?)\\b(?!.*\\bpour [a-z])|\\btypes? de consul\\w*|\\b(comptes?|utilisateurs?|personnel|employe\\w*)\\b"),
         Intention.CREATE_PATIENT, Pattern.compile("\\b(ticket|consult\\w*|motifs?|tarifs?|personnel|utilisateurs?|employe\\w*|caissier\\w*|infirmi\\w*|laborantin\\w*|comptable|receptionniste|pharmacien\\w*|sage femme)\\b"),
         Intention.CREATE_STAFF, Pattern.compile("\\b(patiente?s?|malades?|ticket|argent|salaires?|avance sur salaire|sortie d argent)\\b"),
         Intention.CHECK_STATUS, Pattern.compile("\\b(motifs?|tarifs?)\\b|" + DECISION

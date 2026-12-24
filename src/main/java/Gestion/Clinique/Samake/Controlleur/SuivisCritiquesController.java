@@ -24,13 +24,14 @@ public class SuivisCritiquesController {
 
     @GetMapping
     public ResponseEntity<List<Alerte>> lister(@RequestParam(defaultValue = "false") boolean historique,
-                                               @RequestParam(defaultValue = "0") int page) {
-        var resultat = laboratoire.alertes(historique, page);
+                                               @RequestParam(defaultValue = "0") int page,
+                                               @AuthenticationPrincipal Utilisateur lecteur) {
+        var resultat = laboratoire.alertes(historique, page, lecteur);
         return ResponseEntity.ok().header("X-Has-Next-Page", Boolean.toString(resultat.hasNext())).body(resultat.getContent());
     }
 
     @GetMapping("/total")
-    public long total() { return laboratoire.suivisEnAttente(); }
+    public long total(@AuthenticationPrincipal Utilisateur lecteur) { return laboratoire.suivisEnAttente(lecteur); }
 
     @PostMapping("/{id}/contacts")
     public Alerte contact(@PathVariable long id, @RequestBody NouvelleTentative demande,

@@ -85,7 +85,7 @@ public class SeanceReeducation extends StructureEntity {
         this.observations = observations;
         this.exercicesDomicile = exercices;
         this.tarif = tarif;
-        this.realiseeLe = Instant.now();
+        this.realiseeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
         this.realiseePar = auteur;
         if (therapeuteId != null) {
             this.therapeuteId = therapeuteId;

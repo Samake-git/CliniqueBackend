@@ -36,9 +36,12 @@ public class PharmacieService {
     private final ReglementPharmacieRepository reglements;
     private static final ZoneId ZONE = ZoneId.of("Africa/Bamako");
     private final TiersPayant tiersPayant;
+    private final MouvementStockRepository mouvementsStock;
 
     public PharmacieService(PrescriptionRepository prescriptions, LotPharmacieRepository lots, DelivranceRepository delivrances,
-                            MedicamentRepository medicaments, ReglementPharmacieRepository reglements, TiersPayant tiersPayant) {
+                            MedicamentRepository medicaments, ReglementPharmacieRepository reglements, TiersPayant tiersPayant,
+                            MouvementStockRepository mouvementsStock) {
+        this.mouvementsStock = mouvementsStock;
         this.tiersPayant = tiersPayant;
         this.prescriptions = prescriptions;
         this.lots = lots;
@@ -118,7 +121,7 @@ public class PharmacieService {
                 ? lots.findByProduitIgnoreCaseAndDisponibleGreaterThanAndPeremptionGreaterThanEqualOrderByPeremptionAscIdAsc(
                         recherche.strip(), 0, aujourdhui(), pagination)
                 : lots.findByProduitContainingIgnoreCaseOrderByPeremptionAscIdAsc(recherche.strip(), pagination);
-        return trouves.map(Stock::new);
+        return trouves.map(lot -> new Stock(lot, disponible ? prixDeVente(lot) : null));
     }
 
     @Transactional
@@ -148,6 +151,55 @@ public class PharmacieService {
             throw erreur(HttpStatus.CONFLICT, "Ce lot est déjà enregistré.");
         }
     }
+
+    /** Retire du stock des unités qui ne seront pas vendues : périmées, cassées, perdues, rendues… */
+    @Transactional
+    public Stock sortir(Long lotId, SortieStock demande, Utilisateur auteur) {
+        if (demande.type() == null || demande.type() == MouvementStock.Type.INVENTAIRE) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez pourquoi ces unités sortent du stock.");
+        }
+        int quantite = quantite(demande.quantite());
+        String motif = optionnel(demande.motif(), 300);
+        if (motif == null && demande.type() == MouvementStock.Type.PERTE) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Expliquez en quelques mots la perte ou le vol.");
+        }
+        LotPharmacie lot = verrouillerLot(lotId);
+        if (demande.type() == MouvementStock.Type.PERIME && !expire(lot.getPeremption())) {
+            throw erreur(HttpStatus.CONFLICT, "Ce lot n’est pas encore périmé : choisissez une autre raison.");
+        }
+        if (quantite > lot.getDisponible()) {
+            throw erreur(HttpStatus.CONFLICT, "Il ne reste que " + lot.getDisponible() + " unité(s) dans ce lot.");
+        }
+        lot.retirer(quantite);
+        mouvementsStock.save(new MouvementStock(lot, demande.type(), -quantite, motif, auteur));
+        return new Stock(lot);
+    }
+
+    /** Inventaire : le nombre compté sur l'étagère remplace le stock théorique, l'écart reste tracé. */
+    @Transactional
+    public Stock inventorier(Long lotId, Comptage demande, Utilisateur auteur) {
+        BigDecimal compte = demande.compte();
+        if (compte == null || compte.signum() < 0 || compte.compareTo(BigDecimal.valueOf(100_000)) > 0 || compte.stripTrailingZeros().scale() > 0) {
+            throw erreur(HttpStatus.BAD_REQUEST, "Indiquez le nombre d’unités comptées (0 si l’étagère est vide).");
+        }
+        LotPharmacie lot = verrouillerLot(lotId);
+        if (demande.attendu() != null && demande.attendu() != lot.getDisponible()) {
+            throw erreur(HttpStatus.CONFLICT, "Le stock a changé pendant le comptage (" + lot.getDisponible() + " unité(s) maintenant) : recomptez ce lot.");
+        }
+        int ecart = compte.intValueExact() - lot.getDisponible();
+        String motif = optionnel(demande.motif(), 300);
+        if (ecart != 0) lot.restaurer(ecart);
+        mouvementsStock.save(new MouvementStock(lot, MouvementStock.Type.INVENTAIRE, ecart, motif, auteur));
+        return new Stock(lot);
+    }
+
+    public Slice<VueMouvement> mouvementsStock(String recherche, int page) {
+        verifierRecherche(recherche, page);
+        String terme = recherche.strip().toLowerCase(Locale.ROOT).replace("%", "").replace("_", "").replace("\\", "");
+        return mouvementsStock.recents(terme, "%" + terme + "%", PageRequest.of(page, TAILLE_PAGE)).map(VueMouvement::new);
+    }
+
+    public long nombreStockBas() { return medicaments.compterStockBas(aujourdhui()); }
 
     public Alertes alertes() {
         LocalDate jour = aujourdhui();
@@ -194,6 +246,18 @@ public class PharmacieService {
 
     public Ordonnance consulter(int id) {
         return vue(prescriptions.findById(id).orElseThrow(PharmacieService::ordonnanceIntrouvable));
+    }
+
+    /** Plusieurs ordonnances lues ensemble (file de la caisse) : quelques lectures en tout, et non plusieurs par ordonnance. */
+    public List<Ordonnance> consulter(java.util.Collection<Integer> ids) {
+        if (ids.isEmpty()) return List.of();
+        var servies = delivrances.desOrdonnances(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(d -> d.getDetail().getPrescription().getId()));
+        var regles = reglements.findByPrescription_IdInOrderByIdAsc(ids).stream()
+                .collect(java.util.stream.Collectors.groupingBy(r -> r.getPrescription().getId()));
+        var prises = tiersPayant.parDocument(Source.ORDONNANCE, ids.stream().map(Integer::longValue).toList());
+        return prescriptions.avecPatient(ids).stream().map(p -> vue(p, servies.getOrDefault(p.getId(), List.of()),
+                regles.getOrDefault(p.getId(), List.of()), prises.get((long) p.getId()))).toList();
     }
 
     @Transactional
@@ -313,7 +377,13 @@ public class PharmacieService {
     }
 
     private Ordonnance vue(Prescription ordonnance) {
-        List<Delivrance> historique = delivrances.findByDetail_Prescription_IdOrderByIdAsc(ordonnance.getId());
+        long id = ordonnance.getId();
+        return vue(ordonnance, delivrances.findByDetail_Prescription_IdOrderByIdAsc(ordonnance.getId()),
+                reglements.findByPrescription_IdOrderByIdAsc(ordonnance.getId()), tiersPayant.parDocument(Source.ORDONNANCE, List.of(id)).get(id));
+    }
+
+    private Ordonnance vue(Prescription ordonnance, List<Delivrance> historique, List<ReglementPharmacie> paiements,
+                           Gestion.Clinique.Samake.Assurance.PriseEnCharge prise) {
         var lignes = ordonnance.getPrescriptionDetails().stream().map(detail -> {
             List<Delivrance> mouvements = historique.stream().filter(d -> d.getDetail().getId() == detail.getId()).toList();
             Integer autorisee = mouvements.stream().filter(d -> d.getAnnuleLe() == null)
@@ -323,14 +393,13 @@ public class PharmacieService {
                     mouvements.stream().map(Mouvement::new).toList(), detail.getForme(), detail.getVoie(), detail.getQuantite(),
                     Boolean.TRUE.equals(detail.getNonSubstituable()), detail.getRenouvellements() == null ? 0 : detail.getRenouvellements());
         }).toList();
-        var paiements = reglements.findByPrescription_IdOrderByIdAsc(ordonnance.getId());
         long montant = montant(historique);
         long encaisse = encaisse(paiements);
         Patient patient = ordonnance.getPatient();
-        long part = tiersPayant.part(Source.ORDONNANCE, (long) ordonnance.getId(), montant);
+        long part = prise == null ? 0 : prise.partPour(montant);
         return new Ordonnance(ordonnance.getId(), patient == null ? null : patient.getPrenom() + " " + patient.getNom(), lignes,
                 new Facturation(montant, encaisse, montant - part - encaisse, paiements.stream().map(Recu::new).toList(), part,
-                        tiersPayant.vue(Source.ORDONNANCE, (long) ordonnance.getId(), montant)),
+                        TiersPayant.vue(prise, montant)),
                 patient == null ? null : patient.getId());
     }
 
@@ -438,16 +507,29 @@ public class PharmacieService {
                             Long medicamentId) {}
     public record Remise(int detailId, Long lotId, BigDecimal quantite, BigDecimal quantiteAutorisee, UUID reference) {}
     public record Correction(String motif) {}
-    public record Stock(Long id, String produit, String presentation, String numeroLot, LocalDate peremption,
-                        int disponible, int quantiteInitiale, boolean expire, Instant receptionneLe, Long receptionnePar) {
-        Stock(LotPharmacie lot) {
-            this(lot.getId(), lot.getProduit(), lot.getPresentation(), lot.getNumeroLot(), lot.getPeremption(),
-                    lot.getDisponible(), lot.getQuantiteInitiale(), PharmacieService.expire(lot.getPeremption()),
-                    lot.getReceptionneLe(), lot.getReceptionnePar());
+    public record SortieStock(MouvementStock.Type type, BigDecimal quantite, String motif) {}
+    /** attendu : stock affiché à l'écran au moment du comptage, pour refuser si une vente est passée entre-temps. */
+    public record Comptage(BigDecimal compte, Integer attendu, String motif) {}
+    public record VueMouvement(Long id, Long lotId, String produit, String numeroLot, MouvementStock.Type type, String libelle, int variation,
+                               int stockApres, String motif, String auteur, Instant faitLe) {
+        VueMouvement(MouvementStock m) {
+            this(m.getId(), m.getLot().getId(), m.getLot().getProduit(), m.getLot().getNumeroLot(), m.getType(), m.getType().libelle(),
+                    m.getVariation(), m.getStockApres(), m.getMotif(), m.getAuteurNom(), m.getFaitLe());
         }
     }
-    public record AServir(int id, String patient, java.util.Date date, String prescripteur, int medicaments) {}
-    public record Ordonnance(int id, String patient, List<Ligne> lignes, Facturation facturation, Long patientId) {}
+    public record Stock(Long id, String produit, String presentation, String numeroLot, LocalDate peremption,
+                        int disponible, int quantiteInitiale, boolean expire, Instant receptionneLe, Long receptionnePar, Long prixVente) {
+        Stock(LotPharmacie lot) { this(lot, null); }
+
+        /** Prix à l'unité donné quand on choisit un lot à remettre ; 0 = produit sans prix au référentiel. */
+        Stock(LotPharmacie lot, Long prixVente) {
+            this(lot.getId(), lot.getProduit(), lot.getPresentation(), lot.getNumeroLot(), lot.getPeremption(),
+                    lot.getDisponible(), lot.getQuantiteInitiale(), PharmacieService.expire(lot.getPeremption()),
+                    lot.getReceptionneLe(), lot.getReceptionnePar(), prixVente);
+        }
+    }
+    public record AServir(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.ORDONNANCE) int id, String patient, java.util.Date date, String prescripteur, int medicaments) {}
+    public record Ordonnance(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.ORDONNANCE) int id, String patient, List<Ligne> lignes, Facturation facturation, Long patientId) {}
     public record Facturation(long total, long encaisse, long reste, List<Recu> paiements, long partAssureur,
                               TiersPayant.Vue priseEnCharge) {}
     public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, String referenceExterne,

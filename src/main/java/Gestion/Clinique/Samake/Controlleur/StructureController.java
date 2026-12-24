@@ -85,6 +85,10 @@ public class StructureController {
         verifierLongueur(demande.email(), 255);
         verifierLongueur(demande.agrement(), 255);
         verifierLongueur(demande.piedDePage(), 1000);
+        verifierLongueur(demande.nif(), 60);
+        verifierLongueur(demande.rccm(), 80);
+        verifierLongueur(demande.compteBancaire(), 255);
+        verifierLongueur(demande.responsable(), 160);
         try {
             Currency.getInstance(demande.devise());
             ZoneId.of(demande.fuseauHoraire());
@@ -100,6 +104,10 @@ public class StructureController {
         structure.setDevise(demande.devise());
         structure.setFuseauHoraire(demande.fuseauHoraire());
         structure.setPiedDePage(demande.piedDePage());
+        structure.setNif(demande.nif());
+        structure.setRccm(demande.rccm());
+        structure.setCompteBancaire(demande.compteBancaire());
+        structure.setResponsable(demande.responsable());
         return structures.saveAndFlush(structure);
     }
 
@@ -120,5 +128,6 @@ public class StructureController {
     }
 
     public record Parametres(Long version, String nom, String typeStructure, String adresse, String telephone, String email,
-                             String agrement, String devise, String fuseauHoraire, String piedDePage) {}
+                             String agrement, String devise, String fuseauHoraire, String piedDePage,
+                             String nif, String rccm, String compteBancaire, String responsable) {}
 }

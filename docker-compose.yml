@@ -1,16 +1,43 @@
-# Keneyaso sur un serveur : application + PostgreSQL 18 + sauvegarde quotidienne.
+# Keneyaso sur un serveur : site en HTTPS + application + PostgreSQL 18 + sauvegarde quotidienne.
+# Marche à suivre complète : docs/DEPLOIEMENT.md. Modèle du fichier .env : .env.exemple.
 # Les secrets viennent d'un fichier .env posé à côté (jamais commité) :
-#   KENEYASO_JWT_SECRET, KENEYASO_ADMIN_EMAIL, KENEYASO_ADMIN_PASSWORD, KENEYASO_DB_PASSWORD
+#   KENEYASO_DOMAINE, KENEYASO_JWT_SECRET, KENEYASO_ADMIN_EMAIL, KENEYASO_ADMIN_PASSWORD, KENEYASO_DB_PASSWORD
 # Construire d'abord le jar : ./mvnw package -DskipTests
 
+name: keneyaso
+
+# Journaux limités : sans cela, ils finissent par remplir le disque du serveur.
+x-journaux: &journaux
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
+  # Porte d'entrée du site : certificat HTTPS automatique, écrans de l'application, /api transmis au serveur.
+  # HTTPS est indispensable : sans lui, ni micro (notes vocales), ni travail pendant les coupures.
+  web:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      KENEYASO_DOMAINE: ${KENEYASO_DOMAINE:?Indiquez KENEYASO_DOMAINE dans .env, par exemple app.maclinique.ml}
+    volumes:
+      - ./deploiement/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${KENEYASO_ECRANS:-../frontend/dist/clinic-management/browser}:/ecrans:ro
+      - certificats:/data
+    depends_on:
+      - application
+    logging: *journaux
+    restart: unless-stopped
+
   application:
     image: keneyaso
     build:
       context: .
       dockerfile: dockerfile
-    ports:
-      - "8080:8080"
+    # Pas de port publié : on ne parle à l'application que par le site HTTPS.
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://base:5432/keneyaso
       SPRING_DATASOURCE_USERNAME: keneyaso
@@ -18,9 +45,41 @@ services:
       KENEYASO_JWT_SECRET: ${KENEYASO_JWT_SECRET:?Indiquez KENEYASO_JWT_SECRET dans .env}
       KENEYASO_ADMIN_EMAIL: ${KENEYASO_ADMIN_EMAIL:-}
       KENEYASO_ADMIN_PASSWORD: ${KENEYASO_ADMIN_PASSWORD:-}
+      KENEYASO_PLATFORM_EMAIL: ${KENEYASO_PLATFORM_EMAIL:-}
+      KENEYASO_PLATFORM_PASSWORD_HASH: ${KENEYASO_PLATFORM_PASSWORD_HASH:-}
+      KENEYASO_PLATFORM_TOTP_SECRET: ${KENEYASO_PLATFORM_TOTP_SECRET:-}
+      KENEYASO_APPLICATION_URL: https://${KENEYASO_DOMAINE}
+      KENEYASO_CORS_ORIGINS: https://${KENEYASO_DOMAINE}
+      # E-mails (mot de passe par lien, rappels). Sans eux, l'administrateur remet les mots de passe lui-même.
+      KENEYASO_MAIL_ENABLED: ${KENEYASO_MAIL_ENABLED:-false}
+      KENEYASO_MAIL_FROM: ${KENEYASO_MAIL_FROM:-}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-localhost}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      # Votre entreprise, telle qu'elle s'écrit sur les factures d'abonnement des cliniques.
+      KENEYASO_EMETTEUR_NOM: ${KENEYASO_EMETTEUR_NOM:-Keneyaso}
+      KENEYASO_EMETTEUR_ADRESSE: ${KENEYASO_EMETTEUR_ADRESSE:-Bamako, Mali}
+      KENEYASO_EMETTEUR_TELEPHONE: ${KENEYASO_EMETTEUR_TELEPHONE:-}
+      KENEYASO_EMETTEUR_EMAIL: ${KENEYASO_EMETTEUR_EMAIL:-}
+      KENEYASO_EMETTEUR_IDENTIFIANT: ${KENEYASO_EMETTEUR_IDENTIFIANT:-}
+      # À augmenter avec le nombre de processeurs (docs/DEPLOIEMENT.md, étape 1).
+      KENEYASO_DB_POOL: ${KENEYASO_DB_POOL:-15}
+      KENEYASO_DEMANDES: ${KENEYASO_DEMANDES:-60}
+      TZ: Africa/Bamako
+    volumes:
+      # Logos, cachets, photos, justificatifs : sans ce volume, ils disparaîtraient à chaque mise à jour.
+      - fichiers:/samake/images_du_projet
     depends_on:
       base:
         condition: service_healthy
+    # « healthy » dans « docker compose ps » : l'application répond vraiment.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 15s
+      start_period: 90s
+      retries: 4
+    logging: *journaux
     restart: unless-stopped
 
   base:
@@ -35,6 +94,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U keneyaso -d keneyaso"]
       interval: 10s
       retries: 10
+    logging: *journaux
     restart: unless-stopped
     # Pas de port publié : seule l'application parle à la base.
 
@@ -52,12 +112,16 @@ services:
       JOURS_CONSERVATION: "30"
     volumes:
       - ./sauvegardes:/sauvegardes
+      - fichiers:/fichiers:ro
       - ./scripts/sauvegarde/sauvegarde-docker.sh:/sauvegarde-docker.sh:ro
     entrypoint: ["sh", "/sauvegarde-docker.sh"]
+    logging: *journaux
     depends_on:
       base:
         condition: service_healthy
     restart: unless-stopped
 
 volumes:
+  fichiers:
+  certificats:
   donnees:

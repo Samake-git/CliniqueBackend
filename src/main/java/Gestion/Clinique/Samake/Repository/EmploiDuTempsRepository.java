@@ -1,21 +1,15 @@
 package Gestion.Clinique.Samake.Repository;
 
-
 import Gestion.Clinique.Samake.Model.EmploiDuTemps;
-import Gestion.Clinique.Samake.Model.Utilisateur;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
 import java.util.List;
 
 public interface EmploiDuTempsRepository extends JpaRepository<EmploiDuTemps, Long> {
-    List<EmploiDuTemps> findByJour(LocalDate jour); // Methode pour trouver la disponibilité par jour
-    // Méthode pour trouver les emplois du temps par statut
-    List<EmploiDuTemps> findByStatus(String status);
-
-    // Nouvelle méthode pour trouver les emplois du temps par spécialité du créateur
-    List<EmploiDuTemps> findByCreateurSpecialite(String specialite);
-
-    // Méthode pour trouver les emplois du temps par créateur
-    List<EmploiDuTemps> findByCreateur(Utilisateur createur);
+    @Query("""
+        select e from EmploiDuTemps e join fetch e.createur c
+        where e.jour between :du and :au and (:medecinId is null or c.id = :medecinId) order by e.jour, e.heureDebut, e.id""")
+    List<EmploiDuTemps> periode(LocalDate du, LocalDate au, Long medecinId);
 }

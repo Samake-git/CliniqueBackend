@@ -216,7 +216,7 @@ public class AssuranceService {
         List<Recouvrement> paiements = recouvrements.findByBordereau_IdOrderByIdAsc(id);
         long recu = paiements.stream().filter(r -> r.getAnnuleLe() == null).mapToLong(Recouvrement::getMontant).sum();
         return new DetailBordereau(new ResumeBordereau(bordereau, lignes, recu, LocalDate.now(ZONE)),
-                bordereau.getOrganisme().getAdresse(), lignes.stream().map(LigneBordereau::new).toList(),
+                bordereau.getOrganisme().getAdresse(), new VueOrganismePayeur(bordereau.getOrganisme()), lignes.stream().map(LigneBordereau::new).toList(),
                 paiements.stream().map(RecuOrganisme::new).toList());
     }
 
@@ -224,8 +224,11 @@ public class AssuranceService {
     public List<LigneBordereau> aFacturer(Long organismeId) {
         organismes.findById(organismeId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Organisme introuvable."));
         List<LigneBordereau> lignes = new ArrayList<>();
-        for (PriseEnCharge p : prises.nonFacturees(organismeId)) {
-            Document document = document(p.getSource(), p.getSourceId());
+        List<PriseEnCharge> enAttente = prises.nonFacturees(organismeId);
+        Map<Long, Document> documents = documents(enAttente);
+        for (PriseEnCharge p : enAttente) {
+            Document document = documents.get(p.getId());
+            if (document == null) continue;
             lignes.add(new LigneBordereau(p, document.total(), p.partPour(document.total()), eligible(p, document)));
         }
         return lignes;
@@ -236,17 +239,22 @@ public class AssuranceService {
         if (demande.organismeId() == null || demande.debut() == null || demande.fin() == null || demande.fin().isBefore(demande.debut())) {
             throw erreur(HttpStatus.BAD_REQUEST, "Choisissez l’organisme et une période valide.");
         }
-        Organisme organisme = organismes.findById(demande.organismeId())
+        // Un seul bordereau à la fois par organisme : les mêmes documents ne partent jamais sur deux bordereaux.
+        Organisme organisme = organismes.verrouiller(demande.organismeId())
                 .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Organisme introuvable."));
         Instant debut = demande.debut().atStartOfDay(ZONE).toInstant();
         Instant fin = demande.fin().plusDays(1).atStartOfDay(ZONE).toInstant();
-        List<PriseEnCharge> retenues = new ArrayList<>();
-        Map<Long, Long> totaux = new HashMap<>();
+        List<PriseEnCharge> verrouillees = new ArrayList<>();
         for (PriseEnCharge candidate : prises.aFacturer(organisme.getId(), debut, fin)) {
             PriseEnCharge prise = prises.verrouiller(candidate.getId()).orElseThrow();
-            if (prise.getBordereau() != null) continue;
-            Document document = document(prise.getSource(), prise.getSourceId());
-            if (eligible(prise, document)) {
+            if (prise.getBordereau() == null) verrouillees.add(prise);
+        }
+        List<PriseEnCharge> retenues = new ArrayList<>();
+        Map<Long, Long> totaux = new HashMap<>();
+        Map<Long, Document> documents = documents(verrouillees);
+        for (PriseEnCharge prise : verrouillees) {
+            Document document = documents.get(prise.getId());
+            if (document != null && eligible(prise, document)) {
                 retenues.add(prise);
                 totaux.put(prise.getId(), document.total());
             }
@@ -255,7 +263,8 @@ public class AssuranceService {
             throw erreur(HttpStatus.CONFLICT, "Aucune prise en charge soldée côté patient sur cette période pour cet organisme.");
         }
         String prefixe = "BRD-" + LocalDate.now(ZONE).getYear() + "-";
-        String numero = prefixe + String.format("%04d", bordereaux.countByNumeroStartingWith(prefixe) + 1);
+        String dernier = bordereaux.dernierNumero(prefixe);
+        String numero = prefixe + String.format("%04d", dernier == null ? 1 : Long.parseLong(dernier.substring(prefixe.length())) + 1);
         Bordereau bordereau = bordereaux.save(new Bordereau(numero, organisme, demande.debut(), demande.fin(), auteur));
         for (PriseEnCharge prise : retenues) prise.figer(bordereau, totaux.get(prise.getId()));
         bordereaux.flush();
@@ -355,10 +364,12 @@ public class AssuranceService {
         Map<Long, long[]> sommes = new LinkedHashMap<>();
         List<Organisme> liste = organismes.findAllByOrderByNomAscIdAsc();
         for (Organisme o : liste) sommes.put(o.getId(), new long[5]);
-        for (PriseEnCharge p : prises.findByBordereauIsNull()) {
+        List<PriseEnCharge> nonFacturees = prises.findByBordereauIsNull();
+        Map<Long, Document> documents = documents(nonFacturees);
+        for (PriseEnCharge p : nonFacturees) {
             long[] s = sommes.get(p.getOrganisme().getId());
-            if (s == null) continue;
-            Document document = document(p.getSource(), p.getSourceId());
+            Document document = documents.get(p.getId());
+            if (s == null || document == null) continue;
             s[0] += p.partPour(document.total());
             s[1]++;
         }
@@ -412,6 +423,35 @@ public class AssuranceService {
             case SEJOUR -> sejours.verrouiller(id).isPresent();
         };
         if (!trouve) throw erreur(HttpStatus.NOT_FOUND, "Document introuvable.");
+    }
+
+    /** Montants de plusieurs documents, par numéro de prise en charge : quelques lectures en tout, même pour un mois entier. */
+    private Map<Long, Document> documents(List<PriseEnCharge> liste) {
+        Map<Source, Map<Long, Document>> parSource = new java.util.EnumMap<>(Source.class);
+        for (Source source : Source.values()) {
+            List<Long> ids = liste.stream().filter(p -> p.getSource() == source).map(PriseEnCharge::getSourceId).toList();
+            Map<Long, Document> lus = new HashMap<>();
+            parSource.put(source, lus);
+            if (ids.isEmpty()) continue;
+            switch (source) {
+                case FACTURE -> {
+                    var visites = tickets.avecPatient(ids);
+                    var dus = facturation.dus(visites);
+                    visites.forEach(t -> lus.put(t.getId(), new Document(t.getPatient().getId(), nom(t.getPatient().getPrenom(), t.getPatient().getNom()),
+                            dus.get(t.getId()).total(), dus.get(t.getId()).encaisse(), true)));
+                }
+                case ORDONNANCE -> pharmacie.consulter(ids.stream().map(Math::toIntExact).toList()).forEach(o -> lus.put((long) o.id(),
+                        new Document(o.patientId(), o.patient(), o.facturation().total(), o.facturation().encaisse(), true)));
+                case SEJOUR -> hospitalisation.consulter(sejours.avecPatient(ids)).forEach(s -> lus.put(s.id(),
+                        new Document(s.patientId(), s.patient(), s.facturation().total(), s.facturation().encaisse(), !s.enCours())));
+            }
+        }
+        Map<Long, Document> documents = new HashMap<>();
+        for (PriseEnCharge p : liste) {
+            Document document = parSource.get(p.getSource()).get(p.getSourceId());
+            if (document != null) documents.put(p.getId(), document);
+        }
+        return documents;
     }
 
     /** Montants d'un document vus par sa caisse : total, déjà encaissé auprès du patient, et s'il est clôturé. */
@@ -520,14 +560,16 @@ public class AssuranceService {
     }
     public record LigneBordereau(Long id, Source source, Long sourceId, String patient, String numeroAssure, String numeroBon,
                                  Instant date, int taux, long montantDocument, long montantAssureur, long montantRejete,
-                                 String motifRejet, boolean pret) {
+                                 String motifRejet, boolean pret, Couverture.Qualite qualite, String assurePrincipal, String convention) {
         LigneBordereau(PriseEnCharge p) {
             this(p.getId(), p.getSource(), p.getSourceId(), p.getPatient(), p.getCouverture().getNumeroAssure(), p.getNumeroBon(),
-                    p.getCreeLe(), p.getTaux(), p.getMontantDocument(), p.getMontantAssureur(), p.getMontantRejete(), p.getMotifRejet(), true);
+                    p.getCreeLe(), p.getTaux(), p.getMontantDocument(), p.getMontantAssureur(), p.getMontantRejete(), p.getMotifRejet(), true,
+                    p.getCouverture().getQualite(), p.getCouverture().getAssurePrincipal(), p.getCouverture().getConvention().getNom());
         }
         LigneBordereau(PriseEnCharge p, long total, long part, boolean pret) {
             this(p.getId(), p.getSource(), p.getSourceId(), p.getPatient(), p.getCouverture().getNumeroAssure(), p.getNumeroBon(),
-                    p.getCreeLe(), p.getTaux(), total, part, 0, null, pret);
+                    p.getCreeLe(), p.getTaux(), total, part, 0, null, pret,
+                    p.getCouverture().getQualite(), p.getCouverture().getAssurePrincipal(), p.getCouverture().getConvention().getNom());
         }
     }
     public record ResumeBordereau(Long id, String numero, Long organismeId, String organisme, LocalDate debut, LocalDate fin,
@@ -551,7 +593,11 @@ public class AssuranceService {
                     r.getMotifAnnulation());
         }
     }
-    public record DetailBordereau(ResumeBordereau resume, String adresseOrganisme, List<LigneBordereau> lignes,
+    /** Destinataire imprimé sur le bordereau. */
+    public record VueOrganismePayeur(Organisme.Type type, String telephone, String email, String adresse, int delaiPaiementJours) {
+        VueOrganismePayeur(Organisme o) { this(o.getType(), o.getTelephone(), o.getEmail(), o.getAdresse(), o.getDelaiPaiementJours()); }
+    }
+    public record DetailBordereau(ResumeBordereau resume, String adresseOrganisme, VueOrganismePayeur destinataire, List<LigneBordereau> lignes,
                                   List<RecuOrganisme> paiements) {}
     public record Creance(Long organismeId, String organisme, Organisme.Type type, long aFacturer, long documentsAFacturer,
                           long enAttente, long enRetard, long recu) {}

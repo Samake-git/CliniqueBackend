@@ -14,6 +14,7 @@ import java.util.Optional;
 
 public interface ReglementSejourRepository extends JpaRepository<ReglementSejour, Long> {
     List<ReglementSejour> findBySejour_IdOrderByIdAsc(Long sejourId);
+    List<ReglementSejour> findBySejour_IdInOrderByIdAsc(Collection<Long> sejours);
 
     /** Règlement passé par la caisse centrale (référence dérivée du reçu). */
     java.util.Optional<ReglementSejour> findFirstByReferenceSaisie(String referenceSaisie);

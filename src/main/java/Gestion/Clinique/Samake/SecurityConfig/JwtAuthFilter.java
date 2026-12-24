@@ -64,14 +64,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private void authenticate(String jwtToken, HttpServletRequest request) {
         try {
-            String userEmail = jwtUtile.extractUsername(jwtToken);
+            var jeton = jwtUtile.lire(jwtToken);
+            String userEmail = jeton.getSubject();
             if (userEmail == null) {
                 return;
             }
 
             var details = userEmail.startsWith("plateforme:") ? plateforme.resolve(userEmail)
                 : utilisateurService.loadUserByUsername(userEmail);
-            if (!(details instanceof Utilisateur userDetails) || !userDetails.isEnabled() || !jwtUtile.isTokenValid(jwtToken, userDetails)) {
+            if (!(details instanceof Utilisateur userDetails) || !userDetails.isEnabled() || !jwtUtile.isTokenValid(jeton, userDetails)) {
                 return;
             }
 

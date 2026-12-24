@@ -30,8 +30,9 @@ import java.util.regex.Pattern;
 @Configuration
 public class IdempotenceConfig {
     private static final Pattern CLE = Pattern.compile("[A-Za-z0-9-]{16,64}");
-    private static final int CORPS_MAX = 512 * 1024;
     private final RequeteIdempotenteRepository requetes;
+    /** Saisies en train d'être traitées : un second envoi de la même clé attend au lieu d'être exécuté en double. */
+    private final java.util.Set<String> enCours = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public IdempotenceConfig(RequeteIdempotenteRepository requetes) { this.requetes = requetes; }
 
@@ -51,46 +52,67 @@ public class IdempotenceConfig {
                 executer(chaine, req, rep, saisiLe);
                 return;
             }
-            String chemin = requete.getRequestURI();
-            var deja = requetes.findByCleAndUtilisateurId(cle, utilisateur);
-            if (deja.isPresent()) {
-                RequeteIdempotente r = deja.get();
-                if (!r.getChemin().equals(chemin)) {
-                    reponse.setStatus(422);
-                    reponse.setContentType("application/problem+json;charset=UTF-8");
-                    reponse.getWriter().write("{\"detail\":\"Cette clé a déjà servi pour une autre saisie.\"}");
-                    return;
-                }
-                reponse.setStatus(r.getStatut());
-                reponse.setHeader("Idempotent-Replay", "true");
-                if (r.getTypeContenu() != null) reponse.setContentType(r.getTypeContenu());
-                if (r.getCorps() != null) reponse.getOutputStream().write(r.getCorps().getBytes(StandardCharsets.UTF_8));
+            String verrou = utilisateur + ":" + cle;
+            if (!enCours.add(verrou)) {
+                reponse.setStatus(503);
+                reponse.setHeader("Retry-After", "5");
+                reponse.setContentType("application/problem+json;charset=UTF-8");
+                reponse.getWriter().write("{\"detail\":\"Cette saisie est déjà en cours d’enregistrement.\"}");
                 return;
             }
-            ContentCachingResponseWrapper copie = new ContentCachingResponseWrapper(reponse);
             try {
-                executer(chaine, req, copie, saisiLe);
+                traiter(chaine, req, requete, reponse, cle, utilisateur, saisiLe);
             } finally {
-                int statut = copie.getStatus();
-                // On garde les réponses définitives (succès ou refus métier) ; pas les erreurs passagères du serveur.
-                if (statut < 500 && statut != 401 && statut != 403 && statut != 429) {
-                    byte[] corps = copie.getContentAsByteArray();
-                    try {
-                        // Les clés servent à absorber les renvois au retour de la connexion : 7 jours suffisent.
-                        if (java.util.concurrent.ThreadLocalRandom.current().nextInt(200) == 0) requetes.purger(Instant.now().minus(Duration.ofDays(7)));
-                        requetes.save(new RequeteIdempotente(cle, utilisateur, chemin, statut, copie.getContentType(),
-                            corps.length > CORPS_MAX ? null : new String(corps, StandardCharsets.UTF_8)));
-                    } catch (DataIntegrityViolationException concurrente) {
-                        // la même clé est arrivée deux fois en même temps : la première réponse est déjà gardée
-                    }
-                }
-                copie.copyBodyToResponse();
+                enCours.remove(verrou);
             }
         });
         bean.addUrlPatterns("/api/*");
         bean.setName("idempotence");
         bean.setOrder(Ordered.LOWEST_PRECEDENCE - 10);
         return bean;
+    }
+
+    private void traiter(FilterChain chaine, ServletRequest req, HttpServletRequest requete, HttpServletResponse reponse, String cle,
+                         Long utilisateur, Instant saisiLe) throws java.io.IOException, jakarta.servlet.ServletException {
+        String chemin = requete.getRequestURI();
+        var deja = requetes.findByCleAndUtilisateurId(cle, utilisateur);
+        if (deja.isPresent()) {
+            RequeteIdempotente r = deja.get();
+            if (!r.getChemin().equals(chemin)) {
+                reponse.setStatus(422);
+                reponse.setContentType("application/problem+json;charset=UTF-8");
+                reponse.getWriter().write("{\"detail\":\"Cette clé a déjà servi pour une autre saisie.\"}");
+                return;
+            }
+            reponse.setStatus(r.getStatut());
+            reponse.setHeader("Idempotent-Replay", "true");
+            if (r.getTypeContenu() != null) reponse.setContentType(r.getTypeContenu());
+            if (r.getCorps() != null) reponse.getOutputStream().write(r.getCorps().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        ContentCachingResponseWrapper copie = new ContentCachingResponseWrapper(reponse);
+        // D'ordinaire la réponse est gardée par ReceptionUnique, dans la transaction de la saisie elle-même.
+        ReceptionUnique.Reception reception = new ReceptionUnique.Reception(cle, utilisateur, chemin);
+        ReceptionUnique.EN_COURS.set(reception);
+        try {
+            executer(chaine, req, copie, saisiLe);
+        } finally {
+            ReceptionUnique.EN_COURS.remove();
+        }
+        // Seules les réussites sont gardées. Un refus (stock vide, ticket déjà pris…) n'a rien enregistré : une fois la cause
+        // corrigée, « Réessayer » doit repasser pour de vrai. Une panne, elle, sort par une exception et n'arrive pas ici.
+        int statut = copie.getStatus();
+        if (statut >= 200 && statut < 300) {
+            byte[] corps = copie.getContentAsByteArray();
+            try {
+                // Les clés servent à absorber les renvois au retour de la connexion : 7 jours suffisent.
+                if (java.util.concurrent.ThreadLocalRandom.current().nextInt(200) == 0) requetes.purger(Instant.now().minus(Duration.ofDays(7)));
+                if (!reception.notee) requetes.save(new RequeteIdempotente(cle, utilisateur, chemin, statut, copie.getContentType(), new String(corps, StandardCharsets.UTF_8)));
+            } catch (DataIntegrityViolationException concurrente) {
+                // la même clé est arrivée deux fois en même temps : la première réponse est déjà gardée
+            }
+        }
+        copie.copyBodyToResponse();
     }
 
     private static void executer(FilterChain chaine, ServletRequest req, ServletResponse rep, Instant saisiLe) throws java.io.IOException, jakarta.servlet.ServletException {

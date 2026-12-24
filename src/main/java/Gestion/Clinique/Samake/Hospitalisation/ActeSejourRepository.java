@@ -14,4 +14,5 @@ import java.util.Optional;
 
 public interface ActeSejourRepository extends JpaRepository<ActeSejour, Long> {
     List<ActeSejour> findBySejour_IdOrderByIdAsc(Long sejourId);
+    List<ActeSejour> findBySejour_IdInOrderByIdAsc(Collection<Long> sejours);
 }
