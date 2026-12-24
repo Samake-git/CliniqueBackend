@@ -31,6 +31,16 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
             """)
     List<PatientAccueil> rechercherPourAccueil(String terme, Pageable page);
 
+    /** Répertoire de l'accueil (fiches actives, champs d'identification seulement) : gardé sur le poste pour les coupures. */
+    @Query("""
+            select new Gestion.Clinique.Samake.DTO.PatientAccueil(p.id, p.nom, p.prenom, p.phone, p.numeroDossier, p.sexe,
+                p.dateNaissance, p.dateNaissanceEstimee, p.age)
+            from Patient p
+            where (p.status is null or p.status <> Gestion.Clinique.Samake.Model.StatusCompte.DESACTIVE)
+            order by p.id desc
+            """)
+    List<PatientAccueil> repertoireAccueil(Pageable page);
+
     /** Patients de même nom et prénom (casse ignorée) : sert à repérer un doublon avant la création d'une fiche. */
     @Query("select p from Patient p where lower(trim(p.nom)) = lower(trim(:nom)) and lower(trim(p.prenom)) = lower(trim(:prenom))")
     List<Patient> memeNomPrenom(@org.springframework.data.repository.query.Param("nom") String nom,

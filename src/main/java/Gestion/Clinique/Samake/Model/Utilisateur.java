@@ -51,6 +51,10 @@ public class Utilisateur extends StructureEntity implements UserDetails {
 
     public boolean doitChangerMotDePasse() { return Boolean.TRUE.equals(motDePasseProvisoire); }
     private String specialite;
+    /** Compte fermé par la direction (départ, suspension) : plus de connexion, mais ses actes gardent son nom. */
+    @Column(name = "compte_desactive")
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean compteDesactive;
     /** Numéro d’inscription à l’Ordre (médecins, sages-femmes, pharmaciens), imprimé sur les ordonnances. */
     @Column(length = 40)
     private String numeroOrdre;
@@ -147,7 +151,7 @@ public class Utilisateur extends StructureEntity implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return !Boolean.TRUE.equals(compteDesactive);
     }
 
 

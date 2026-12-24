@@ -40,6 +40,10 @@ public class ATraiterController {
     private final Gestion.Clinique.Samake.Service.ResultatsLaboratoirePatient reglement;
     @org.springframework.beans.factory.annotation.Autowired
     private Gestion.Clinique.Samake.Vaccination.VaccinationService vaccination;
+    @org.springframework.beans.factory.annotation.Autowired
+    private Gestion.Clinique.Samake.Service.PharmacieService pharmacie;
+    @org.springframework.beans.factory.annotation.Autowired
+    private Gestion.Clinique.Samake.Soins.SoinsService soins;
     @PersistenceContext
     private EntityManager em;
 
@@ -63,15 +67,20 @@ public class ATraiterController {
         List<Carte> cartes = new ArrayList<>();
 
         if (droits.contains("ACCUEIL.READ")) ajouter(cartes, () -> {
-            long n = compter("select count(t) from Ticket t where lower(t.etat) = 'en attente'");
-            return new Carte("tickets", "Patients en attente", n, n == 0 ? "Personne n’attend à l’accueil." : "Tickets à prendre en charge",
+            // Même chiffre que l'écran Accueil, qui s'ouvre sur la journée ; les tickets oubliés des autres jours sont signalés à part.
+            var debut = java.util.Date.from(aujourdhui.atStartOfDay(BAMAKO).toInstant());
+            long n = em.createQuery("select count(t) from Ticket t where lower(t.etat) = 'en attente' and t.dateCreation >= :debut", Long.class)
+                .setParameter("debut", debut).getSingleResult();
+            long anciens = compter("select count(t) from Ticket t where lower(t.etat) = 'en attente'") - n;
+            return new Carte("tickets", "Patients en attente", n, anciens > 0 ? "Aujourd’hui · " + anciens + " ancien(s) ticket(s) jamais traité(s)"
+                    : n == 0 ? "Personne n’attend à l’accueil." : "Tickets du jour à prendre en charge",
                 "/tickets", "groups", n >= 10 ? "attention" : "info");
         });
         if (droits.contains("CAISSE.READ")) ajouter(cartes, () -> {
-            var file = caisse.file("");
-            long n = file.patients().size();
+            var file = caisse.impayes();
+            long n = file.patients();
             return new Carte("impayes", "Patients qui doivent", n,
-                n == 0 ? "Tout est réglé." : String.format("%,d FCFA restent à encaisser", file.totalDu()).replace(',', ' '),
+                n == 0 ? "Tout est réglé." : String.format("%,d FCFA restent à encaisser", file.total()).replace(',', ' '),
                 "/caisse", "point_of_sale", n > 0 ? "attention" : "info");
         });
         if (droits.contains("VACCINATION.READ")) ajouter(cartes, () -> {
@@ -98,19 +107,21 @@ public class ATraiterController {
         if (droits.contains("LABORATOIRE.READ")) {
             Long prescripteur = LaboratoireService.prescripteurSeul(moi);
             if (prescripteur != null) {
+                // La sage-femme n'ouvre pas les consultations : ses demandes se suivent dans le dossier de grossesse.
+                String mesAnalyses = droits.contains("CONSULTATIONS.READ") ? "/consultation" : "/maternite";
                 // Le médecin n'a pas d'écran laboratoire : ses analyses se suivent et s'impriment depuis ses consultations.
                 ajouter(cartes, () -> {
                     long n = em.createQuery("select count(a) from Analyse a where a.user.id = :moi and a.etape in :etapes", Long.class)
                         .setParameter("moi", prescripteur)
                         .setParameter("etapes", List.of(Analyse.Etape.DEMANDEE, Analyse.Etape.PRELEVEE, Analyse.Etape.A_VALIDER)).getSingleResult();
-                    return new Carte("labo-mes-demandes", "Mes analyses en cours", n, "Au laboratoire, pas encore validées", "/consultation", "biotech", "info");
+                    return new Carte("labo-mes-demandes", "Mes analyses en cours", n, "Au laboratoire, pas encore validées", mesAnalyses, "biotech", "info");
                 });
                 ajouter(cartes, () -> {
                     var validees = em.createQuery("select a from Analyse a where a.user.id = :moi and a.etape = :etape and a.termineLe >= :depuis", Analyse.class)
                         .setParameter("moi", prescripteur).setParameter("etape", Analyse.Etape.VALIDEE)
                         .setParameter("depuis", java.time.Instant.now().minus(java.time.Duration.ofDays(7))).setMaxResults(300).getResultList();
-                    long n = validees.stream().filter(reglement::regle).count();
-                    return new Carte("labo-resultats", "Résultats prêts à imprimer", n, "Validés et payés, 7 derniers jours", "/consultation", "print",
+                    long n = reglement.reglees(validees).size();
+                    return new Carte("labo-resultats", "Résultats prêts à imprimer", n, "Validés et payés, 7 derniers jours", mesAnalyses, "print",
                         n > 0 ? "attention" : "info");
                 });
             } else {
@@ -127,11 +138,44 @@ public class ATraiterController {
             });
             }
         }
+        if (droits.contains("PHARMACIE.CREATE")) ajouter(cartes, () -> {
+            long n = pharmacie.aServir().size();
+            return new Carte("ordonnances", "Ordonnances à servir", n, n == 0 ? "Aucune ordonnance n’attend" : "7 derniers jours, encore rien de délivré",
+                "/pharmacie", "receipt_long", n > 0 ? "attention" : "info");
+        });
+        if (droits.contains("PHARMACIE.READ")) ajouter(cartes, () -> {
+            long n = pharmacie.nombreStockBas();
+            return new Carte("stock-bas", "Médicaments presque finis", n, n == 0 ? "Aucun sous son seuil d’alerte" : "Sous le seuil d’alerte : à commander",
+                "/pharmacie?onglet=alertes", "production_quantity_limits", n > 0 ? "attention" : "info");
+        });
         if (droits.contains("PHARMACIE.READ")) ajouter(cartes, () -> {
             long n = em.createQuery("select count(l) from LotPharmacie l where l.disponible > 0 and l.peremption <= :limite", Long.class)
                 .setParameter("limite", aujourdhui.plusDays(60)).getSingleResult();
-            return new Carte("peremptions", "Lots bientôt périmés", n, "Périmés ou expirant sous 60 jours", "/pharmacie", "medication",
+            return new Carte("peremptions", "Lots bientôt périmés", n, "Périmés ou expirant sous 60 jours", "/pharmacie?onglet=alertes", "medication",
                 n > 0 ? "attention" : "info");
+        });
+        if (droits.contains("SOINS.CREATE") && !"ADMIN".equals(moi.getRoleType().getNom())) ajouter(cartes, () -> {
+            long n = soins.tableau(null).stream().flatMap(l -> l.prises().stream()).filter(p -> !p.siBesoin() && "EN_RETARD".equals(p.etat())).count();
+            return new Carte("soins-retard", "Soins en retard", n, n == 0 ? "Tous les soins prévus sont faits" : "Heure prévue dépassée",
+                "/soins?filtre=retard", "alarm", n > 0 ? "urgent" : "info");
+        });
+        if (droits.contains("SOINS.CREATE") && !"ADMIN".equals(moi.getRoleType().getNom())) ajouter(cartes, () -> {
+            long n = compterConsignes(Gestion.Clinique.Samake.Soins.ConsigneSoin.Etat.A_ECOUTER, null, false);
+            long urgentes = n == 0 ? 0 : compterConsignes(Gestion.Clinique.Samake.Soins.ConsigneSoin.Etat.A_ECOUTER, null, true);
+            return new Carte("consignes", "Consignes du médecin à écouter", n,
+                n == 0 ? "Aucune nouvelle consigne" : urgentes > 0 ? urgentes + " urgente(s)" : "Écoutez, puis confirmez que c’est compris",
+                "/soins", "mic", urgentes > 0 ? "urgent" : n > 0 ? "attention" : "info");
+        });
+        if (droits.contains("SOINS.PRESCRIRE")) ajouter(cartes, () -> {
+            long n = compterConsignes(Gestion.Clinique.Samake.Soins.ConsigneSoin.Etat.A_PRECISER, moi.getId(), false);
+            return n == 0 ? null : new Carte("consignes-preciser", "Consignes à préciser", n, "L’équipe de soins attend votre réponse", "/soins", "mic", "urgent");
+        });
+        if (droits.contains("SOINS.PRESCRIRE")) ajouter(cartes, () -> {
+            long n = em.createQuery("select count(c) from ConsigneSoin c where c.auteur = :moi and c.etat not in :etats and exists"
+                    + " (select 1 from ConsigneSoinMessage m where m.consigne = c and m.duMedecin = false and m.luLe is null)", Long.class)
+                .setParameter("moi", moi.getId()).setParameter("etats", List.of(Gestion.Clinique.Samake.Soins.ConsigneSoin.Etat.A_PRECISER,
+                    Gestion.Clinique.Samake.Soins.ConsigneSoin.Etat.ANNULEE)).getSingleResult();
+            return n == 0 ? null : new Carte("consignes-reponses", "Réponses de l’équipe de soins", n, "À écouter ou à lire", "/soins", "forum", "attention");
         });
         if (droits.contains("HOSPITALISATION.READ")) ajouter(cartes, () -> {
             long n = compter("select count(s) from Sejour s where s.sortieLe is null");
@@ -146,11 +190,24 @@ public class ATraiterController {
                 .setParameter("statut", Grossesse.Statut.EN_COURS).getSingleResult();
             return new Carte("grossesses", "Grossesses suivies", n, "Suivis prénatals en cours", "/maternite", "pregnant_woman", "info");
         });
-        if (droits.contains("RENDEZ_VOUS.READ")) ajouter(cartes, () -> {
-            long n = em.createQuery("select count(r) from RendezVous r where r.jour = :jour", Long.class)
-                .setParameter("jour", aujourdhui).getSingleResult();
-            return new Carte("rendez-vous", "Rendez-vous du jour", n, "Prévus aujourd’hui", "/emplois", "event", "info");
-        });
+        if (droits.contains("RENDEZ_VOUS.READ")) {
+            // Un médecin voit les siens ; l'accueil et la direction, ceux de tous.
+            Long medecin = java.util.Set.of("MEDECIN", "SAGE_FEMME").contains(moi.getRoleType().getNom()) ? moi.getId() : null;
+            ajouter(cartes, () -> {
+                long n = em.createQuery("select count(r) from RendezVous r where r.jour = :jour and r.statut in ('En attente', 'Confirmé')"
+                        + " and (:medecin is null or r.medecin.id = :medecin)", Long.class)
+                    .setParameter("jour", aujourdhui).setParameter("medecin", medecin).getSingleResult();
+                return new Carte("rendez-vous", medecin == null ? "Rendez-vous du jour" : "Mes rendez-vous du jour", n,
+                    n == 0 ? "Personne d’autre n’est attendu aujourd’hui" : "Patients encore attendus aujourd’hui", "/emplois", "event", "info");
+            });
+            ajouter(cartes, () -> {
+                long n = em.createQuery("select count(r) from RendezVous r where r.jour >= :jour and r.statut = 'En attente'"
+                        + " and (:medecin is null or r.medecin.id = :medecin)", Long.class)
+                    .setParameter("jour", aujourdhui).setParameter("medecin", medecin).getSingleResult();
+                return n == 0 ? null : new Carte("rendez-vous-confirmer", "Rendez-vous à confirmer", n, "Demandés par des patients depuis leur téléphone",
+                    "/emplois?vue=demandes", "event_available", "attention");
+            });
+        }
         if ("ADMIN".equals(moi.getRoleType().getNom())) ajouter(cartes, () -> {
             long n = em.createQuery("select count(d) from DemandeMotDePasse d where d.statut = :s", Long.class)
                 .setParameter("s", Gestion.Clinique.Samake.Auth.DemandeMotDePasse.Statut.EN_ATTENTE).getSingleResult();
@@ -175,6 +232,13 @@ public class ATraiterController {
     private long compterLabo(String jpql, Analyse.Etape etape, Long prescripteur) {
         var q = em.createQuery(jpql, Long.class).setParameter("etape", etape);
         if (prescripteur != null) q.setParameter("moi", prescripteur);
+        return q.getSingleResult();
+    }
+
+    private long compterConsignes(Gestion.Clinique.Samake.Soins.ConsigneSoin.Etat etat, Long auteur, boolean urgentes) {
+        var q = em.createQuery("select count(c) from ConsigneSoin c where c.etat = :etat" + (auteur == null ? "" : " and c.auteur = :auteur")
+            + (urgentes ? " and c.urgente = true" : ""), Long.class).setParameter("etat", etat);
+        if (auteur != null) q.setParameter("auteur", auteur);
         return q.getSingleResult();
     }
 

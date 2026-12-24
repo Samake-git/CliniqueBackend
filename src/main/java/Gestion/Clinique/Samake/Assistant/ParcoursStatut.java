@@ -36,6 +36,7 @@ import java.util.Map;
 public class ParcoursStatut implements Parcours {
     private static final DateTimeFormatter JOUR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
+    private final Gestion.Clinique.Samake.Numerotation.Numeros numeros;
     private final TicketRepository tickets;
     @PersistenceContext
     private EntityManager em;
@@ -67,7 +68,7 @@ public class ParcoursStatut implements Parcours {
         if (e != null && e.ticketId() != null || "ticket".equals(attente) && numero != null)
             return ticket(e != null && e.ticketId() != null ? e.ticketId() : numero, u);
         if (e != null && e.depenseId() != null || "depense".equals(attente) && numero != null)
-            return depense(e != null && e.depenseId() != null ? e.depenseId() : numero, u);
+            return e != null && e.depenseId() != null ? depense(e.depenseId(), e.depenseAnnee(), u) : depense(numero, null, u);
         String plat = TexteNormalise.plat(texte);
         if ("abonnement".equals(attente) || plat.contains("abonnement")) return abonnement(u);
         if ("impaye".equals(attente)) return impaye(s, termePatient(texte, e, true), u);
@@ -127,15 +128,15 @@ public class ParcoursStatut implements Parcours {
             return Reponse.simple(Etat.REFUSE, intention(), "Votre rôle ne permet pas de consulter les impayés de la caisse.");
         s.valeurs.remove("attente");
         if (terme == null) {
-            var file = caisse.file("");
+            var file = caisse.file("", CaisseCentraleService.Ordre.ANCIEN, null, 100);
             if (file.patients().isEmpty())
                 return new Reponse(Etat.TERMINE, intention(), null, "Personne ne doit d'argent à la caisse : tout est réglé.", List.of(), null, Map.of(), "/caisse");
             PatientDu premier = file.patients().get(0);
             Map<String, Object> r = new LinkedHashMap<>();
-            r.put("patients", file.patients().size());
+            r.put("patients", file.nombre());
             r.put("montant", file.totalDu());
             s.valeurs.put("attente", "impaye");
-            return new Reponse(Etat.QUESTION, intention(), null, file.patients().size() + " patient(s) doivent " + fcfa(file.totalDu())
+            return new Reponse(Etat.QUESTION, intention(), null, file.nombre() + " patient(s) doivent " + fcfa(file.totalDu())
                 + " au total. Le plus ancien : " + premier.patient().nom() + " (" + fcfa(premier.total()) + "). "
                 + "Pour un patient précis, donnez son nom, son téléphone ou son numéro de dossier.", List.of(), null, r, "/caisse");
         }
@@ -197,7 +198,7 @@ public class ParcoursStatut implements Parcours {
         StringBuilder m = new StringBuilder(nom).append(" : ");
         List<String> lignes = new ArrayList<>();
         for (Analyse a : visibles) {
-            String quoi = a.getTypeAnalyse() != null && a.getTypeAnalyse().getNom() != null ? a.getTypeAnalyse().getNom() : "Demande n° " + a.getId();
+            String quoi = a.getTypeAnalyse() != null && a.getTypeAnalyse().getNom() != null ? a.getTypeAnalyse().getNom() : "Demande n° " + a.getNumero();
             String quand = a.getDemandeLe() == null ? "" : " (demandée le " + JOUR.format(a.getDemandeLe().atZone(EntityExtractor.BAMAKO)) + ")";
             lignes.add(quoi + " : " + etape(a.getEtape()) + quand);
         }
@@ -230,24 +231,25 @@ public class ParcoursStatut implements Parcours {
             ? "Quel est le numéro du ticket ?" : "Quel est le numéro de la dépense (par exemple DEP-2026-00012) ?");
     }
 
-    private Reponse ticket(long id, Contexte u) {
+    private Reponse ticket(long numero, Contexte u) {
         if (!u.peut(ModuleStructure.ACCUEIL, "ACCUEIL.READ", "CAISSE.READ"))
             return Reponse.simple(Etat.REFUSE, intention(), "Votre rôle ne permet pas de consulter les tickets.");
-        Ticket t = lire(() -> tickets.findById(id).orElse(null));
-        if (t == null) return Reponse.simple(Etat.TERMINE, intention(), "Ticket n° " + id + " introuvable dans votre structure.");
+        Ticket t = lire(() -> tickets.findFirstByNumero(numero).orElse(null));
+        if (t == null) return Reponse.simple(Etat.TERMINE, intention(), "Ticket n° " + numero + " introuvable dans votre structure.");
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("ticketId", t.getId());
+        r.put("ticketNumero", t.getNumero());
         r.put("etat", t.getEtat());
         r.put("paye", t.isEstPaye());
         String date = t.getDateCreation() == null ? "" : " du " + JOUR.format(t.getDateCreation().toInstant().atZone(EntityExtractor.BAMAKO));
-        return new Reponse(Etat.TERMINE, intention(), null, "Ticket n° " + t.getId() + date + " : " + Gestion.Clinique.Samake.Model.EtatTicket.libelle(t.getEtat())
+        return new Reponse(Etat.TERMINE, intention(), null, "Ticket n° " + t.getNumero() + date + " : " + Gestion.Clinique.Samake.Model.EtatTicket.libelle(t.getEtat())
             + ", " + (t.isEstPaye() ? "payé." : "pas encore payé."), List.of(), null, r, "/tickets");
     }
 
-    private Reponse depense(long id, Contexte u) {
+    private Reponse depense(long numero, Integer annee, Contexte u) {
         if (!u.peut(null, "DEPENSES.READ"))
             return Reponse.simple(Etat.REFUSE, intention(), "Votre rôle ne permet pas de consulter les dépenses.");
-        Depense d = lire(() -> em.find(Depense.class, id));
+        Depense d = lire(() -> { Long id = numeros.depense(numero, annee); return id == null ? null : em.find(Depense.class, id); });
         if (d == null) return Reponse.simple(Etat.TERMINE, intention(), "Dépense introuvable dans votre structure.");
         String statut = switch (d.getStatut()) {
             case A_VALIDER -> "en attente de validation";

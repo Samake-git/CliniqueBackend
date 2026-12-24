@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Service;
 
+import Gestion.Clinique.Samake.Assurance.PriseEnCharge;
 import Gestion.Clinique.Samake.Assurance.PriseEnCharge.Source;
 import Gestion.Clinique.Samake.Assurance.TiersPayant;
 import Gestion.Clinique.Samake.Model.Facture;
@@ -21,13 +22,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
 public class FacturationService {
+    /** Analyses à facturer : toutes sauf les annulées. */
+    private static final List<Analyse.Etape> A_FACTURER = List.of(Analyse.Etape.DEMANDEE, Analyse.Etape.PRELEVEE,
+            Analyse.Etape.A_VALIDER, Analyse.Etape.VALIDEE);
     private final TicketRepository tickets;
     private final FactureRepository factures;
     private final ReglementFactureRepository reglements;
@@ -49,6 +56,7 @@ public class FacturationService {
         }
         String terme = recherche.strip().toLowerCase(Locale.ROOT);
         if (terme.length() > 100) throw erreur(HttpStatus.BAD_REQUEST, "Recherche trop longue.");
+        if (terme.isEmpty()) return tickets.dernieresVisites(PageRequest.of(page, 30)).map(Visite::new);
         long numero;
         try {
             numero = Long.parseLong(terme);
@@ -108,8 +116,7 @@ public class FacturationService {
      * ne prélève (hors urgence) qu'une analyse réglée : la caisse doit donc pouvoir l'encaisser avant le prélèvement.
      */
     private List<Analyse> analysesDeLaVisite(Long ticketId) {
-        return analyses.findByConsultation_Ticket_IdAndEtapeInOrderByIdAsc(ticketId, List.of(Analyse.Etape.DEMANDEE,
-                Analyse.Etape.PRELEVEE, Analyse.Etape.A_VALIDER, Analyse.Etape.VALIDEE));
+        return analyses.findByConsultation_Ticket_IdAndEtapeInOrderByIdAsc(ticketId, A_FACTURER);
     }
 
     /**
@@ -221,22 +228,40 @@ public class FacturationService {
 
     /**
      * Ce que le patient doit pour une visite, facture ouverte ou non : sans facture, le tarif du motif et les analyses
-     * prescrites (ce que la caisse facturera d'office à l'ouverture).
+     * prescrites (ce que la caisse facturera d'office à l'ouverture). Toutes les visites sont lues ensemble : la file
+     * de la caisse reste rapide même avec des centaines d'impayés.
      */
-    public DuVisite du(Ticket ticket) {
-        var facture = factures.findByTicket_Id(ticket.getId());
-        if (facture.isPresent()) {
-            VueFacture vue = vue(facture.get());
-            return new DuVisite(vue.id(), vue.lignes(), vue.total(), vue.partAssureur(), vue.encaisse(), vue.reste());
+    public Map<Long, DuVisite> dus(List<Ticket> visites) {
+        if (visites.isEmpty()) return Map.of();
+        List<Long> ids = visites.stream().map(Ticket::getId).toList();
+        Map<Long, Facture> ouvertes = factures.findByTicket_IdIn(ids).stream().collect(Collectors.toMap(f -> f.getTicket().getId(), f -> f));
+        Map<Long, List<ReglementFacture>> paiements = ouvertes.isEmpty() ? Map.of()
+                : reglements.findByFacture_IdInOrderByIdAsc(ouvertes.values().stream().map(Facture::getId).toList()).stream()
+                .collect(Collectors.groupingBy(r -> r.getFacture().getId()));
+        List<Long> sansFacture = ids.stream().filter(id -> !ouvertes.containsKey(id)).toList();
+        Map<Long, List<Analyse>> prescrites = sansFacture.isEmpty() ? Map.of() : analyses.desVisites(sansFacture, A_FACTURER).stream()
+                .collect(Collectors.groupingBy(a -> a.getConsultation().getTicket().getId()));
+        Map<Long, PriseEnCharge> prises = tiersPayant.parDocument(Source.FACTURE, ids);
+        Map<Long, DuVisite> dus = new HashMap<>();
+        for (Ticket ticket : visites) {
+            Long id = ticket.getId();
+            Facture facture = ouvertes.get(id);
+            List<Ligne> lignes = facture != null ? List.copyOf(facture.getLignes()) : lignesPrevues(ticket, prescrites.getOrDefault(id, List.of()));
+            long total = lignes.stream().mapToLong(Ligne::montant).sum();
+            long part = prises.containsKey(id) ? prises.get(id).partPour(total) : 0;
+            long encaisse = facture == null ? 0 : encaisse(paiements.getOrDefault(facture.getId(), List.of()));
+            dus.put(id, new DuVisite(facture == null ? null : facture.getId(), lignes, total, part, encaisse, total - part - encaisse));
         }
+        return dus;
+    }
+
+    private List<Ligne> lignesPrevues(Ticket ticket, List<Analyse> prescrites) {
         List<Ligne> lignes = new java.util.ArrayList<>();
         if (ticket.getMotifConsultation() != null) {
             lignes.add(new Ligne(ticket.getMotifConsultation().getNom(), 1, Math.round((double) ticket.getMotifConsultation().getPrix()), null));
         }
-        for (Analyse analyse : analysesDeLaVisite(ticket.getId())) lignes.add(ligneAnalyse(analyse));
-        long total = lignes.stream().mapToLong(Ligne::montant).sum();
-        long part = tiersPayant.part(Source.FACTURE, ticket.getId(), total);
-        return new DuVisite(null, lignes, total, part, 0, total - part);
+        for (Analyse analyse : prescrites) lignes.add(ligneAnalyse(analyse));
+        return lignes;
     }
 
     /** Encaissement depuis la caisse centrale : la facture de la visite s'ouvre d'elle-même si besoin. */
@@ -348,9 +373,9 @@ public class FacturationService {
     public record Encaissement(BigDecimal montant, Mode mode, UUID reference, String referenceExterne) {}
     public record Annulation(String motif) {}
     public record Dossier(Visite visite, VueFacture facture) {}
-    public record VueFacture(Long id, Instant dateCreation, List<Ligne> lignes, long total, long encaisse,
+    public record VueFacture(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.FACTURE) Long id, Instant dateCreation, List<Ligne> lignes, long total, long encaisse,
                              long reste, List<Recu> paiements, long partAssureur, TiersPayant.Vue priseEnCharge) {}
-    public record Recu(Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, Instant annuleLe,
+    public record Recu(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.REGLEMENT) Long id, long montant, Mode mode, Instant datePaiement, Long caissierId, Instant annuleLe,
                        Long annulePar, String motifAnnulation, String referenceExterne) {
         Recu(ReglementFacture reglement) {
             this(reglement.getId(), reglement.getMontant(), reglement.getMode(), reglement.getDatePaiement(),

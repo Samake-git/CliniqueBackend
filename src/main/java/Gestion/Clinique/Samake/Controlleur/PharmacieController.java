@@ -37,6 +37,22 @@ public class PharmacieController {
         return pharmacie.recevoir(demande, auteur.getId());
     }
 
+    @PostMapping("/lots/{id}/sortie")
+    public Stock sortir(@PathVariable Long id, @RequestBody SortieStock demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return pharmacie.sortir(id, demande, auteur);
+    }
+
+    @PostMapping("/lots/{id}/inventaire")
+    public Stock inventorier(@PathVariable Long id, @RequestBody Comptage demande, @AuthenticationPrincipal Utilisateur auteur) {
+        return pharmacie.inventorier(id, demande, auteur);
+    }
+
+    /** Sorties hors vente et inventaires, du plus récent au plus ancien. */
+    @GetMapping("/mouvements")
+    public ResponseEntity<List<VueMouvement>> mouvements(@RequestParam(defaultValue = "") String recherche, @RequestParam(defaultValue = "0") int page) {
+        return page(pharmacie.mouvementsStock(recherche, page));
+    }
+
     @GetMapping("/medicaments")
     public ResponseEntity<List<VueMedicament>> medicaments(@RequestParam(defaultValue = "") String recherche,
                                                            @RequestParam(defaultValue = "0") int page,

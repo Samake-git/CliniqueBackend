@@ -48,17 +48,19 @@ public class AnalyseService {
         // Récupérer l'utilisateur connecté
         Utilisateur utilisateur = getUtilisateurConnecte();
 
+        if (analyse.getPatient() == null || analyse.getPatient().getId() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choisissez le patient.");
         // Vérifier si le patient existe
         Optional<Patient> patientOpt = patientRepository.findById(analyse.getPatient().getId());
         if (!patientOpt.isPresent()) {
-            throw new IllegalArgumentException("Patient introuvable avec l'ID: " + analyse.getPatient().getId());
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Patient introuvable.");
         }
 
         // Vérifier si la catégorie d'analyse existe (facultatif, si la catégorie est définie)
         if (analyse.getCategorieAnalyse() != null) {
             Optional<CategorieAnalyse> categorieOpt = categorieAnalyseRepository.findById(analyse.getCategorieAnalyse().getId());
             if (!categorieOpt.isPresent()) {
-                throw new IllegalArgumentException("Catégorie d'analyse introuvable avec l'ID: " + analyse.getCategorieAnalyse().getId());
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Catégorie d’analyse introuvable.");
             }
         }
 
@@ -149,7 +151,7 @@ public class AnalyseService {
 
         // Vérifier si l'utilisateur est un patient
         if (!(utilisateur instanceof Patient)) {
-            throw new Exception("L'utilisateur connecté n'est pas un patient.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Réservé au patient connecté.");
         }
 
         // Récupérer le patient

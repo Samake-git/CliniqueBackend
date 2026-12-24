@@ -79,15 +79,24 @@ public class PrestationsCaisse {
         });
     }
 
-    public List<PrestationCaisse> aRegler() { return prestations.aRegler(); }
+    /** Prestations à régler d'un patient, ou de tous si {@code patientId} est nul. */
+    public List<PrestationCaisse> aRegler(Long patientId) { return prestations.aRegler(patientId); }
+
+    /** Ce qui est déjà encaissé pour chacune, lu en une fois. */
+    public java.util.Map<Long, Long> encaisses(List<PrestationCaisse> liste) {
+        if (liste.isEmpty()) return java.util.Map.of();
+        return reglements.findByPrestation_IdInAndAnnuleLeIsNull(liste.stream().map(PrestationCaisse::getId).toList()).stream()
+                .collect(java.util.stream.Collectors.groupingBy(r -> r.getPrestation().getId(), java.util.stream.Collectors.summingLong(ReglementPrestation::getMontant)));
+    }
 
     public long encaisse(Long prestationId) {
         return reglements.findByPrestation_IdOrderByIdAsc(prestationId).stream().filter(r -> r.getAnnuleLe() == null)
                 .mapToLong(ReglementPrestation::getMontant).sum();
     }
 
-    public VuePrestation vue(PrestationCaisse p) {
-        long encaisse = encaisse(p.getId());
+    public VuePrestation vue(PrestationCaisse p) { return vue(p, encaisse(p.getId())); }
+
+    public static VuePrestation vue(PrestationCaisse p, long encaisse) {
         return new VuePrestation(p.getId(), p.getPatient().getId(), p.getActe(), p.getLibelle(), p.getMontant(), encaisse,
                 p.annulee() ? 0 : Math.max(0, p.getMontant() - encaisse), p.getCreeLe(), p.annulee());
     }

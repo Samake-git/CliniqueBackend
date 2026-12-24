@@ -317,6 +317,7 @@ public class SoinsService {
             for (Object[] ligne : lots.stockUtilisable(noms, LocalDate.now(ZONE))) stock.put((String) ligne[0], ((Number) ligne[1]).longValue());
         }
         Patient patient = sejour.getPatient();
+        List<Allergie> actives = allergies.findByPatient_IdOrderByActiveDescIdDesc(patient.getId()).stream().filter(Allergie::isActive).toList();
         return new Fiche(sejour.getId(), patient.getId(), nom(patient), patient.getNumeroDossier(),
                 sejour.getLit().getChambre().getUnite().getNom(), sejour.getLit().getChambre().getNumero(), sejour.getLit().getNumero(),
                 sejour.getMotif(), sejour.getMedecinReferent(), sejour.getEntreeLe(), sejour.enCours(), jour,
@@ -325,7 +326,10 @@ public class SoinsService {
                 planning(plan, du_jour, jour, Instant.now()),
                 du_jour.stream().map(VueAdministration::new).toList(),
                 constantes.findBySejour_IdOrderByPriseLeDescIdDesc(sejour.getId(), PageRequest.of(0, 40)).stream().map(VueConstante::new).toList(),
-                transmissions.findBySejour_IdOrderByCreeLeDescIdDesc(sejour.getId(), PageRequest.of(0, 50)).stream().map(VueTransmission::new).toList());
+                transmissions.findBySejour_IdOrderByCreeLeDescIdDesc(sejour.getId(), PageRequest.of(0, 50)).stream().map(VueTransmission::new).toList(),
+                actives.stream().map(a -> a.getAgent() + (a.getReaction() == null || a.getReaction().isBlank() ? "" : " (" + a.getReaction() + ")")).toList(),
+                actives.stream().filter(a -> a.getCategorie() == Allergie.Categorie.MEDICAMENT || a.getCategorie() == Allergie.Categorie.AUTRE)
+                        .map(Allergie::getAgent).toList());
     }
 
     /** Prises du jour : chaque horaire des lignes en cours, plus les prises « si besoin » effectuées ce jour-là. */
@@ -543,5 +547,5 @@ public class SoinsService {
     public record Fiche(Long sejourId, Long patientId, String patient, String numeroDossier, String unite, String chambre, String lit,
                         String motif, String medecinReferent, Instant entreeLe, boolean enCours, LocalDate jour, List<VueLigne> lignes,
                         List<Prise> planning, List<VueAdministration> administrations, List<VueConstante> constantes,
-                        List<VueTransmission> transmissions) {}
+                        List<VueTransmission> transmissions, List<String> allergies, List<String> allergiesMedicamenteuses) {}
 }

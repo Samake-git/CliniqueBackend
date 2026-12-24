@@ -1,5 +1,6 @@
 package Gestion.Clinique.Samake.Controlleur;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.ModuleRequis;
@@ -58,7 +59,7 @@ public class ReceptionnisteControlleur {
         boolean exact = numero != null && !terme.equals(saisie);
         java.util.List<String> etats = etatsDe(etat);
         Long medecin = "MES".equals(etat) && moi != null ? moi.getId() : null;
-        var resultat = ticketRepository.rechercherFiltre(exact ? "%\u0000%" : PageResultat.motif(terme), numero, etats.isEmpty(), etats.isEmpty() ? java.util.List.of("") : etats,
+        var resultat = ticketRepository.rechercherFiltre(exact ? "%\u0001%" : PageResultat.motif(terme), numero, etats.isEmpty(), etats.isEmpty() ? java.util.List.of("") : etats,
                 medecin, debut(periode), PageResultat.demande(page, taille, tri));
         // Étapes déjà franchies (caisse → triage → consultation) : la file montre l'étape suivante de chaque visite.
         var ids = resultat.getContent().stream().map(Ticket::getId).toList();
@@ -120,12 +121,20 @@ public class ReceptionnisteControlleur {
         return ticketService.rechercherPatients(recherche);
     }
 
+    /** Répertoire léger pour chercher un patient sans réseau (gardé dans le navigateur de l'accueil, effacé à la déconnexion). */
+    @GetMapping("/ticket/patients/repertoire")
+    public ResponseEntity<List<PatientAccueil>> repertoirePatients() {
+        return ResponseEntity.ok().header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store").body(ticketService.repertoireAccueil());
+    }
+
     // Endpoint pour récupérer un ticket par ID
     @GetMapping("/ticket/afficher/{id}")
     public ResponseEntity<Ticket> getTicketById(@PathVariable Long id) {
         try {
             Ticket ticket = ticketService.getTicketById(id);
             return new ResponseEntity<>(ticket, HttpStatus.OK);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
@@ -139,8 +148,10 @@ public class ReceptionnisteControlleur {
             return ResponseEntity.status(HttpStatus.CREATED).body(nouveauTicket);
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (DataIntegrityViolationException e) {
+            throw e; // réponse claire donnée par ErreursLisibles
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+            return ErreursLisibles.panne("Le ticket n’a pas été créé.", e);
         }
     }
 
@@ -151,8 +162,10 @@ public class ReceptionnisteControlleur {
             return ResponseEntity.status(HttpStatus.CREATED).body(ticketService.ajouterTicketRapide(demande));
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (DataIntegrityViolationException e) {
+            throw e; // réponse claire donnée par ErreursLisibles
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());
+            return ErreursLisibles.panne("Le ticket n’a pas été créé.", e);
         }
     }
 
@@ -164,6 +177,8 @@ public class ReceptionnisteControlleur {
             return ResponseEntity.ok("Le ticket a été supprimé avec succès.");
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (DataIntegrityViolationException e) {
+            throw e; // réponse claire donnée par ErreursLisibles
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }
@@ -176,6 +191,8 @@ public class ReceptionnisteControlleur {
             return ResponseEntity.ok(ticketModifie);
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getReason());
+        } catch (DataIntegrityViolationException e) {
+            throw e; // réponse claire donnée par ErreursLisibles
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }
@@ -232,6 +249,8 @@ public class ReceptionnisteControlleur {
         try {
             MotifConsultation motif = motifConsultationService.getMotifById(id);
             return new ResponseEntity<>(motif, HttpStatus.OK);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }

@@ -66,6 +66,11 @@ public class ResultatsLaboratoirePatient {
                 .anyMatch(ligne -> Integer.valueOf(analyse.getId()).equals(ligne.analyseId()));
     }
 
+    /** Même réponse pour toute une liste, en une seule lecture : numéros des analyses réglées. */
+    public java.util.Set<Integer> reglees(java.util.Collection<Analyse> liste) {
+        return liste.isEmpty() ? java.util.Set.of() : factures.analysesReglees(liste.stream().map(Analyse::getId).toList());
+    }
+
     public boolean regle(int analyseId) {
         return analyses.findById(analyseId).map(this::regle).orElse(false);
     }
@@ -116,7 +121,7 @@ public class ResultatsLaboratoirePatient {
             identite.addElement(new Paragraph(valeur(structure.getNom()), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 13)));
             ligne(identite, structure.getTypeStructure(), discret);
             ligne(identite, joindre(structure.getAdresse(), structure.getTelephone(), structure.getEmail()), discret);
-            if (structure.getAgrement() != null && !structure.getAgrement().isBlank()) ligne(identite, "Agrément " + structure.getAgrement(), discret);
+            ligne(identite, structure.mentionsLegales(), discret);
         }
         entete.addCell(identite);
         PdfPCell logo = sansBord();

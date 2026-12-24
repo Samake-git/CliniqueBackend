@@ -177,7 +177,7 @@ public class OrdonnanceService {
         Prescription prescription = new Prescription();
         prescription.setPatient(patient);
         prescription.setMedecin(connecte());
-        prescription.setDatePrescription(new Date());
+        prescription.setDatePrescription(Date.from(Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant()));
         prescription.setConsultationId(requete.consultationId());
         prescription.setCommentaire(vide(requete.commentaire()) ? null : requete.commentaire().trim());
         prescription.setPoidsPatient(requete.poids() != null ? requete.poids() : contexte(patient.getId()).poids());
@@ -241,7 +241,7 @@ public class OrdonnanceService {
         ByteArrayOutputStream sortie = new ByteArrayOutputStream();
         com.lowagie.text.Document pdf = new com.lowagie.text.Document(PageSize.A4, 46, 46, 38, 38);
         PdfWriter.getInstance(pdf, sortie);
-        pdf.addTitle("Ordonnance nº " + prescription.getId());
+        pdf.addTitle("Ordonnance nº " + prescription.getNumero());
         pdf.open();
         Font gras = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10);
         Font normal = FontFactory.getFont(FontFactory.HELVETICA, 10);
@@ -255,7 +255,7 @@ public class OrdonnanceService {
             identite.addElement(new Paragraph(valeur(structure.getNom()), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 13, VERT)));
             ligne(identite, structure.getTypeStructure(), discret);
             ligne(identite, joindre(structure.getAdresse(), structure.getTelephone(), structure.getEmail()), discret);
-            if (!vide(structure.getAgrement())) ligne(identite, "Agrément " + structure.getAgrement(), discret);
+            ligne(identite, structure.mentionsLegales(), discret);
         }
         entete.addCell(identite);
         PdfPCell logo = sansBord();
@@ -279,6 +279,9 @@ public class OrdonnanceService {
             ligne(prescripteur, medecin.getSpecialite(), normal);
             ligne(prescripteur, vide(medecin.getNumeroOrdre()) ? null : "Nº d’inscription à l’Ordre : " + medecin.getNumeroOrdre(), normal);
             ligne(prescripteur, medecin.getPhone(), discret);
+        } else {
+            // Ancienne ordonnance dont le médecin a été perdu : la place est laissée pour l’écrire à la main.
+            ligne(prescripteur, "Prescripteur : ........................................", normal);
         }
         bandeau.addCell(prescripteur);
         PdfPCell date = sansBord();
@@ -286,7 +289,7 @@ public class OrdonnanceService {
                 : jour.format(Instant.ofEpochMilli(prescription.getDatePrescription().getTime()))), normal);
         le.setAlignment(Element.ALIGN_RIGHT);
         date.addElement(le);
-        Paragraph numero = new Paragraph("Ordonnance nº " + String.format("%06d", prescription.getId()), gras);
+        Paragraph numero = new Paragraph("Ordonnance nº " + String.format("%06d", prescription.getNumero()), gras);
         numero.setAlignment(Element.ALIGN_RIGHT);
         date.addElement(numero);
         bandeau.addCell(date);
@@ -444,7 +447,7 @@ public class OrdonnanceService {
         if (patient.getDateNaissance() != null) {
             Period periode = Period.between(patient.getDateNaissance(), LocalDate.now());
             String texte = periode.getYears() >= 2 ? periode.getYears() + " ans"
-                    : periode.toTotalMonths() >= 1 ? periode.toTotalMonths() + " mois" : Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(patient.getDateNaissance(), LocalDate.now())) + " jours";
+                    : periode.toTotalMonths() >= 1 ? periode.toTotalMonths() + " mois" : jours(Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(patient.getDateNaissance(), LocalDate.now())));
             return Boolean.TRUE.equals(patient.getDateNaissanceEstimee()) ? texte + " (estimé)" : texte;
         }
         return patient.getAge() > 0 ? patient.getAge() + " ans" : null;
@@ -570,4 +573,6 @@ public class OrdonnanceService {
         if (s.equals("M") || s.equals("H") || s.equals("HOMME")) return "Homme";
         return null;
     }
+
+    private static String jours(long n) { return n + (n > 1 ? " jours" : " jour"); }
 }

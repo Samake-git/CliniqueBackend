@@ -17,13 +17,17 @@ import java.time.LocalDate;
 @Table(name = "depense")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Depense extends StructureEntity {
+public class Depense extends StructureEntity implements Gestion.Clinique.Samake.Numerotation.NumeroAnnuel {
     public enum Statut { A_VALIDER, VALIDEE, PAYEE, REJETEE, ANNULEE }
     public enum ModePaiement { ESPECES, MOBILE_MONEY, CHEQUE, VIREMENT, CARTE }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.DEPENSE)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
     @Column(nullable = false)
     private LocalDate dateDepense;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -143,7 +147,10 @@ public class Depense extends StructureEntity {
         this.justificatifType = type;
     }
 
+    @Override
+    public int anneeNumero() { return creeLe.atZone(java.time.ZoneId.of("Africa/Bamako")).getYear(); }
+
     public String numero() {
-        return "DEP-" + creeLe.atZone(java.time.ZoneId.of("Africa/Bamako")).getYear() + "-" + String.format("%05d", id);
+        return "DEP-" + anneeNumero() + "-" + String.format("%05d", numero);
     }
 }

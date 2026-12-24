@@ -61,6 +61,7 @@ class CatalogueFonctionsTest {
         "où le médecin saisit le diagnostic|CONSULTER",
         "comment prescrire des médicaments|ORDONNANCE",
         "comment programmer un rendez-vous avec le médecin|RENDEZ_VOUS",
+        "le patient demande un arrêt de travail|CERTIFICAT",
         "où imprimer les étiquettes des tubes|LABO_DEMANDE",
         "comment valider les résultats d'analyse|LABO_RESULTATS",
         "donner les résultats d'analyse imprimés au patient|LABO_IMPRESSION",
@@ -84,6 +85,8 @@ class CatalogueFonctionsTest {
         "comment créer un département|DEPARTEMENTS",
         "où voir les statistiques du mois|TABLEAU_DE_BORD",
         "quel est le total dépensé ce mois-ci|DEPENSE_TOTAL",
+        "comment publier un créneau|RENDEZ_VOUS",
+        "combien de tickets aujourd'hui|TICKET",
     })
     void chaqueFonctionDeLApplicationEstTrouvee(String question, String code) {
         trouveLaBonneFonction(question, code);
@@ -91,8 +94,8 @@ class CatalogueFonctionsTest {
 
     @Test
     void leCatalogueCouvreToutesLesFonctions() {
-        assertEquals(38, CatalogueFonctions.FONCTIONS.size());
-        assertEquals(38, CatalogueFonctions.FONCTIONS.stream().map(CatalogueFonctions.Fonction::code).distinct().count());
+        assertEquals(39, CatalogueFonctions.FONCTIONS.size());
+        assertEquals(39, CatalogueFonctions.FONCTIONS.stream().map(CatalogueFonctions.Fonction::code).distinct().count());
     }
 
     @Test

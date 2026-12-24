@@ -105,7 +105,7 @@ public class Accouchement extends StructureEntity {
     Accouchement(Grossesse grossesse, Instant survenuLe, int ageGestationnel, Mode mode, EtatMere etatMere, Long auteur) {
         this.grossesse = grossesse;
         this.auteur = auteur;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
         dater(survenuLe, ageGestationnel, mode, etatMere);
     }
 

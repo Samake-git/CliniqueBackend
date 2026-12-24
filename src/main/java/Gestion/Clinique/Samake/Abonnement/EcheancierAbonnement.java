@@ -87,6 +87,8 @@ public class EcheancierAbonnement implements DisposableBean {
         ordonnanceur.setThreadNamePrefix("abonnements-");
         ordonnanceur.initialize();
         ordonnanceur.schedule(() -> executer(regles.aujourdhui()), new CronTrigger(cron, ReglesAbonnement.BAMAKO));
+        // Serveur arrêté à cette heure-là (courant coupé) : le travail du jour est rattrapé, sans doublon, peu après le démarrage.
+        ordonnanceur.schedule(() -> executer(regles.aujourdhui()), Instant.now().plus(Duration.ofMinutes(10)));
         ordonnanceur.scheduleWithFixedDelay(this::clorePaiements, Instant.now().plus(Duration.ofMinutes(5)), Duration.ofMinutes(10));
         LOG.info("Échéancier des abonnements planifié ({}, Africa/Bamako).", cron);
     }

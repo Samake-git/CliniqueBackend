@@ -87,7 +87,7 @@ public class Security {
                 .hasAnyAuthority("ROLE_ADMIN", PATIENTS_READ.code(), ACCUEIL_READ.code(), CONSULTATIONS_READ.code(), CAISSE_READ.code(),
                         LABORATOIRE_READ.code(), PHARMACIE_READ.code(), HOSPITALISATION_READ.code(), SOINS_READ.code(),
                         MATERNITE_READ.code(), TRIAGE_READ.code(), REEDUCATION_READ.code());
-        requests.requestMatchers(HttpMethod.GET, "/api/receptionniste/ticket/patients")
+        requests.requestMatchers(HttpMethod.GET, "/api/receptionniste/ticket/patients", "/api/receptionniste/ticket/patients/repertoire")
                 .hasAnyAuthority("ROLE_ADMIN", ACCUEIL_CREATE.code(), ACCUEIL_UPDATE.code());
         // Prise en charge, remise et clôture d'un ticket : le médecin (ou la direction), pas l'accueil.
         allow(requests, CONSULTATIONS_CREATE, HttpMethod.PUT, "/api/medecin/ticket/prise-en-charge/{id}", "/api/medecin/ticket/suivant",
@@ -102,6 +102,13 @@ public class Security {
         allowCrud(requests, PATIENTS_READ, PATIENTS_CREATE, PATIENTS_UPDATE, PATIENTS_DELETE, "/api/medecin/patients/**");
         allowCrud(requests, CONSULTATIONS_READ, CONSULTATIONS_CREATE, CONSULTATIONS_UPDATE, CONSULTATIONS_DELETE,
                 "/api/medecin/Consultation/**");
+        // Certificats, arrêts de travail, lettres : mêmes droits que la consultation ; une pièce ne se modifie pas, elle s'annule.
+        allow(requests, CONSULTATIONS_READ, HttpMethod.GET, "/api/documents-medicaux/patients/{id}", "/api/documents-medicaux/{id}/pdf");
+        allow(requests, CONSULTATIONS_CREATE, HttpMethod.POST, "/api/documents-medicaux", "/api/documents-medicaux/{id}/annuler");
+        // Retirer une ligne mal écrite, c'est corriger l'ordonnance ; une ligne délivrée en pharmacie reste refusée.
+        allow(requests, PRESCRIPTIONS_UPDATE, HttpMethod.DELETE, "/api/medecin/prescriptionDetail/supprimer/{id}");
+        // Chacun retire son propre cachet avec le droit qui lui a permis de le déposer.
+        allow(requests, PRESCRIPTIONS_CREATE, HttpMethod.DELETE, "/api/medecin/prescriptions/mon-cachet");
         allowCrud(requests, PRESCRIPTIONS_READ, PRESCRIPTIONS_CREATE, PRESCRIPTIONS_UPDATE, PRESCRIPTIONS_DELETE,
                 "/api/medecin/prescriptions/**", "/api/medecin/prescriptionDetail/**");
         // Ancien registre des analyses : saisie réservée au laboratoire ; le médecin demande depuis la consultation.
@@ -113,11 +120,9 @@ public class Security {
         allowCrud(requests, LABORATOIRE_READ, LABORATOIRE_CREATE, LABORATOIRE_UPDATE, LABORATOIRE_DELETE,
                 "/api/medecin/analyses/**", "/api/laborantin/CategorieAnalyse/**",
                 "/api/laborantin/type-analyses/**", "/api/laborantin/analyses/**", "/api/laborantin/resultats-examens/**");
-        allow(requests, RENDEZ_VOUS_UPDATE, HttpMethod.POST,
-                "/api/medecin/EmploisDuTemps/reserver/{id}", "/api/medecin/EmploisDuTemps/liberer/{id}");
-        allow(requests, RENDEZ_VOUS_UPDATE, HttpMethod.DELETE, "/api/medecin/rendezvous/annuler/{id}");
-        allowCrud(requests, RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE,
-                "/api/medecin/EmploisDuTemps/**", "/api/medecin/rendezvous/**");
+        allowCrud(requests, RENDEZ_VOUS_READ, RENDEZ_VOUS_CREATE, RENDEZ_VOUS_UPDATE, RENDEZ_VOUS_DELETE, "/api/agenda", "/api/agenda/**");
+        // Liste des médecins (nom, spécialité, charge du jour) : tout le personnel ; le contrôleur écarte les patients.
+        requests.requestMatchers(HttpMethod.GET, "/api/personnel/medecins").authenticated();
 
         allow(requests, TRIAGE_READ, HttpMethod.GET, "/api/triage/tickets/{id}");
         allow(requests, TRIAGE_CREATE, HttpMethod.POST, "/api/triage/tickets/{id}");
@@ -162,7 +167,7 @@ public class Security {
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/sessions/ouvrir", "/api/caisse/sessions/{id}/cloturer");
         requests.requestMatchers(HttpMethod.POST, "/api/caisse/sessions/{id}/viser").hasRole("ADMIN");
         allow(requests, CAISSE_READ, HttpMethod.GET, "/api/caisse/file", "/api/caisse/patients/{id}", "/api/caisse/recus",
-                "/api/caisse/recus/{id}", "/api/caisse/tarifs");
+                "/api/caisse/patients/{id}/recus", "/api/caisse/recus/patients", "/api/caisse/recus/{id}", "/api/caisse/tarifs");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/caisse/patients/{id}/encaissements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/caisse/recus/{id}/annuler");
         requests.requestMatchers(HttpMethod.PUT, "/api/caisse/tarifs").hasRole("ADMIN");
@@ -220,20 +225,22 @@ public class Security {
         allow(requests, CAISSE_FACTURER, HttpMethod.POST, "/api/caisse/tickets/{id}/facture/analyses/{analyseId}");
         allow(requests, PHARMACIE_READ, HttpMethod.GET, "/api/pharmacie/lots", "/api/pharmacie/ordonnances/a-servir", "/api/pharmacie/ordonnances/{id}",
                 "/api/pharmacie/medicaments", "/api/pharmacie/alertes", "/api/pharmacie/alertes/stock-bas",
-                "/api/pharmacie/alertes/peremptions", "/api/pharmacie/alertes/perimes");
-        allow(requests, PHARMACIE_STOCK, HttpMethod.POST, "/api/pharmacie/lots", "/api/pharmacie/medicaments");
+                "/api/pharmacie/alertes/peremptions", "/api/pharmacie/alertes/perimes", "/api/pharmacie/mouvements");
+        allow(requests, PHARMACIE_STOCK, HttpMethod.POST, "/api/pharmacie/lots", "/api/pharmacie/medicaments",
+                "/api/pharmacie/lots/{id}/sortie", "/api/pharmacie/lots/{id}/inventaire");
         allow(requests, PHARMACIE_STOCK, HttpMethod.PUT, "/api/pharmacie/medicaments/{id}");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/paiements/{reglement}/annuler");
         allow(requests, PHARMACIE_CREATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances");
         allow(requests, PHARMACIE_UPDATE, HttpMethod.POST, "/api/pharmacie/ordonnances/{id}/delivrances/{mouvement}/annuler");
         allow(requests, HOSPITALISATION_READ, HttpMethod.GET, "/api/hospitalisation/plan", "/api/hospitalisation/sejours",
-                "/api/hospitalisation/sejours/{id}");
+                "/api/hospitalisation/sejours/{id}", "/api/hospitalisation/sejours/{id}/compte-rendu");
         allow(requests, HOSPITALISATION_GERER, HttpMethod.POST, "/api/hospitalisation/unites", "/api/hospitalisation/chambres",
                 "/api/hospitalisation/lits");
         allow(requests, HOSPITALISATION_GERER, HttpMethod.PUT, "/api/hospitalisation/unites/{id}", "/api/hospitalisation/chambres/{id}",
                 "/api/hospitalisation/lits/{id}");
         allow(requests, HOSPITALISATION_CREATE, HttpMethod.POST, "/api/hospitalisation/sejours");
+        allow(requests, HOSPITALISATION_UPDATE, HttpMethod.PUT, "/api/hospitalisation/sejours/{id}");
         allow(requests, HOSPITALISATION_UPDATE, HttpMethod.POST, "/api/hospitalisation/lits/{id}/etat",
                 "/api/hospitalisation/sejours/{id}/transfert", "/api/hospitalisation/sejours/{id}/sortie",
                 "/api/hospitalisation/sejours/{id}/actes", "/api/hospitalisation/sejours/{id}/actes/{acte}/annuler");
@@ -252,11 +259,18 @@ public class Security {
         allow(requests, ASSURANCES_GERER, HttpMethod.PUT, "/api/assurances/organismes/{id}", "/api/assurances/conventions/{id}");
         allow(requests, CAISSE_CREATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements");
         allow(requests, CAISSE_UPDATE, HttpMethod.POST, "/api/assurances/bordereaux/{id}/paiements/{paiement}/annuler");
-        allow(requests, SOINS_READ, HttpMethod.GET, "/api/soins/tableau", "/api/soins/sejours/{id}", "/api/soins/sejours/{id}/temperature");
+        allow(requests, SOINS_READ, HttpMethod.GET, "/api/soins/tableau", "/api/soins/sejours/{id}", "/api/soins/sejours/{id}/temperature",
+                "/api/soins/consignes", "/api/soins/consignes/patients/{id}", "/api/soins/consignes/{id}/audio",
+                "/api/soins/consignes/messages/{id}/audio");
+        // L'équipe répond au médecin, le médecin précise sa consigne.
+        requests.requestMatchers(HttpMethod.POST, "/api/soins/consignes/{id}/messages")
+                .hasAnyAuthority(SOINS_CREATE.code(), SOINS_PRESCRIRE.code());
         allow(requests, SOINS_PRESCRIRE, HttpMethod.GET, "/api/soins/medicaments");
-        allow(requests, SOINS_PRESCRIRE, HttpMethod.POST, "/api/soins/sejours/{id}/lignes", "/api/soins/lignes/{id}/arret");
+        allow(requests, SOINS_PRESCRIRE, HttpMethod.POST, "/api/soins/sejours/{id}/lignes", "/api/soins/lignes/{id}/arret",
+                "/api/soins/consignes", "/api/soins/consignes/{id}/annuler", "/api/soins/consignes/{id}/lue");
         allow(requests, SOINS_CREATE, HttpMethod.POST, "/api/soins/lignes/{id}/administrations", "/api/soins/administrations/{id}/annuler",
-                "/api/soins/sejours/{id}/constantes", "/api/soins/sejours/{id}/transmissions");
+                "/api/soins/sejours/{id}/constantes", "/api/soins/sejours/{id}/transmissions",
+                "/api/soins/consignes/{id}/reponse", "/api/soins/consignes/{id}/faite");
         allow(requests, MATERNITE_READ, HttpMethod.GET, "/api/maternite/tableau", "/api/maternite/referentiels", "/api/maternite/grossesses/{id}",
                 "/api/maternite/patients/{id}/grossesses", "/api/maternite/patients/{id}/pf");
         allow(requests, MATERNITE_READ, HttpMethod.GET, "/api/maternite/grossesses", "/api/maternite/grossesses/{id}/fiche",
@@ -272,6 +286,7 @@ public class Security {
                 "/api/maternite/grossesses/{id}/partographe");
         allow(requests, MATERNITE_CREATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}/ptme", "/api/maternite/grossesses/{id}/admission");
         allow(requests, LABORATOIRE_CREATE, HttpMethod.POST, "/api/maternite/grossesses/{id}/laboratoire");
+        allow(requests, LABORATOIRE_READ, HttpMethod.GET, "/api/maternite/grossesses/{id}/laboratoire");
         allow(requests, MATERNITE_UPDATE, HttpMethod.PUT, "/api/maternite/grossesses/{id}", "/api/maternite/consultations/{id}",
                 "/api/maternite/examens/{id}", "/api/maternite/accouchements/{id}", "/api/maternite/nouveau-nes/{id}",
                 "/api/maternite/surveillances/{id}", "/api/maternite/suites/{id}", "/api/maternite/pf/{id}", "/api/maternite/partographe/{id}");

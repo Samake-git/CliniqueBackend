@@ -6,6 +6,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Point d'entrée utilisé par la caisse, la pharmacie et l'hospitalisation : part de l'organisme sur un document et
@@ -21,9 +24,17 @@ public class TiersPayant {
         return prises.duDocument(source, id).map(p -> p.partPour(total)).orElse(0L);
     }
 
+    /** Prises en charge de plusieurs documents du même type, par numéro de document. */
+    public Map<Long, PriseEnCharge> parDocument(Source source, Collection<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return prises.findBySourceAndSourceIdIn(source, ids).stream().collect(Collectors.toMap(PriseEnCharge::getSourceId, p -> p));
+    }
+
     public Vue vue(Source source, Long id, long total) {
         return prises.duDocument(source, id).map(p -> new Vue(p, total)).orElse(null);
     }
+
+    public static Vue vue(PriseEnCharge prise, long total) { return prise == null ? null : new Vue(prise, total); }
 
     /** Un document présenté dans un bordereau ne change plus : son montant a été déclaré à l'organisme. */
     public void verifierModifiable(Source source, Long id) {

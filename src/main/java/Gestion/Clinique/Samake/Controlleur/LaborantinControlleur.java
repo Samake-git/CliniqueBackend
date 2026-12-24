@@ -10,6 +10,7 @@ import Gestion.Clinique.Samake.Model.TypeAnalyse;
 import Gestion.Clinique.Samake.Model.Utilisateur;
 import Gestion.Clinique.Samake.Service.AnalyseService;
 import Gestion.Clinique.Samake.Service.LaboratoireService;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.server.ResponseStatusException;
 import Gestion.Clinique.Samake.Service.CategorieAnalyseService;
@@ -74,10 +75,13 @@ public class LaborantinControlleur {
     @PutMapping("/CategorieAnalyse/modifier/{id}")
     public ResponseEntity<?> updateCategorieAnalyse(@PathVariable int id, @AuthenticationPrincipal Utilisateur moi,
                                                     @RequestBody CategorieAnalyse updatedCategorieAnalyse) {
+        paillasse(moi);
         Optional<CategorieAnalyse> existingCategorie = categorieAnalyseService.getCategorieAnalyseById(id);
         if (existingCategorie.isPresent()) {
             try {
                 return ResponseEntity.ok(categorieAnalyseService.updateCategorieAnalyse(id, updatedCategorieAnalyse));
+            } catch (ResponseStatusException | DataIntegrityViolationException e) {
+                throw e; // la vraie raison du refus, lisible à l'écran
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
@@ -95,6 +99,8 @@ public class LaborantinControlleur {
         if (existingCategorie.isPresent()) {
             try {
                 categorieAnalyseService.deleteCategorieAnalyse(id);
+            } catch (ResponseStatusException | DataIntegrityViolationException e) {
+                throw e; // la vraie raison du refus, lisible à l'écran
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
@@ -136,6 +142,8 @@ public class LaborantinControlleur {
         try {
             TypeAnalyse updated = typeAnalyseService.updateTypeAnalyse(id, updatedTypeAnalyse);
             return ResponseEntity.ok(updated);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (RuntimeException e) {
             return ResponseEntity.notFound().build();
         }
@@ -217,6 +225,8 @@ public class LaborantinControlleur {
         try {
             ResultatExamen updated = resultatExamenService.updateResultatExamen(id, updatedResultat);
             return ResponseEntity.ok(updated);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (RuntimeException e) {
             return ResponseEntity.notFound().build();
         }

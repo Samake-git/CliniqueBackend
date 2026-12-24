@@ -53,7 +53,7 @@ public class PrescriptionService {
         // Vérifier si le patient existe
         Optional<Patient> patientOpt = patientRepository.findById(prescription.getPatient().getId());
         if (!patientOpt.isPresent()) {
-            throw new IllegalArgumentException("Patient introuvable avec l'ID: " + prescription.getPatient().getId());
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Patient introuvable.");
         }
 
         // Assigner l'utilisateur connecté comme médecin et initialiser la date
@@ -90,13 +90,13 @@ public class PrescriptionService {
         if (existingPrescription.isPresent()) {
             Prescription prescription = existingPrescription.get();
             verifierModifiable(id);
-            prescription.setDatePrescription(updatedPrescription.getDatePrescription());
+            if (updatedPrescription.getDatePrescription() != null) prescription.setDatePrescription(updatedPrescription.getDatePrescription());
             prescription.setCommentaire(updatedPrescription.getCommentaire());
-            prescription.setPatient(updatedPrescription.getPatient());
-            prescription.setMedecin(updatedPrescription.getMedecin());
+            if (updatedPrescription.getPatient() != null) prescription.setPatient(updatedPrescription.getPatient());
+            // Le prescripteur reste celui qui a rédigé : une correction ne l’efface pas et n’en nomme pas un autre.
             return prescriptionRepository.save(prescription);
         } else {
-            throw new RuntimeException("Prescription introuvable avec ID: " + id);
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Prescription introuvable.");
         }
     }
 
@@ -128,7 +128,7 @@ public class PrescriptionService {
 
         // Vérifier si l'utilisateur est un patient
         if (!(utilisateur instanceof Patient)) {
-            throw new Exception("L'utilisateur connecté n'est pas un patient.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Réservé au patient connecté.");
         }
 
         // Récupérer le patient

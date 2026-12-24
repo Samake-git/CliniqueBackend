@@ -15,6 +15,11 @@ public class Ticket extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.TICKET)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
 
     @Temporal(TemporalType.TIMESTAMP)
     private Date dateCreation; // Date de création automatique
@@ -48,8 +53,22 @@ public class Ticket extends StructureEntity  {
     @JoinColumn(name = "prisencharge_user_id")
     private Utilisateur medecin; // Pris en charge par le médecin
 
+    /** Médecin demandé par le patient ou choisi par l'accueil ; il voit ce ticket en premier. */
+    @JsonIgnore
+    @ManyToOne
+    @JoinColumn(name = "medecin_demande_id")
+    private Utilisateur medecinDemande;
+
     @Temporal(TemporalType.TIMESTAMP)
     private Date prisEnChargeLe;
+
+    /** Le médecin demandé, réduit à son nom pour la file d'attente. */
+    public MedecinSouhaite getMedecinSouhaite() {
+        return medecinDemande == null ? null
+                : new MedecinSouhaite(medecinDemande.getId(), Gestion.Clinique.Samake.Personnel.MedecinsService.nom(medecinDemande));
+    }
+
+    public record MedecinSouhaite(Long id, String nom) {}
 
     /** Libellé de l'état, identique sur tous les écrans. */
     public String getEtatLibelle() { return EtatTicket.libelle(etat); }
@@ -79,7 +98,8 @@ public class Ticket extends StructureEntity  {
 
     // Constructeur pour définir la date automatiquement à "now"
     public Ticket() {
-        this.dateCreation = new Date(); // Date et heure actuelles
+        // Heure réelle d'arrivée, même si le ticket a été créé pendant une coupure et envoyé plus tard.
+        this.dateCreation = Date.from(Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant());
     }
 
 }

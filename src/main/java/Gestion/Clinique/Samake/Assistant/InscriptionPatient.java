@@ -25,13 +25,19 @@ public class InscriptionPatient {
     private final DossierPatientService dossiers;
     private final AccesPortailPatient accesPortail;
     private final Gestion.Clinique.Samake.Journal.JournalService journal;
+    private final Gestion.Clinique.Samake.HorsLigne.VisiteSeparee visites;
 
     /**
      * Inscription rapide à l'accueil : nom et téléphone seulement, pour ne pas faire attendre la file. Sexe, âge et
-     * adresse se complètent ensuite dans la fiche du patient.
+     * adresse se complètent ensuite dans la fiche du patient. Inscrit aussi sur un autre poste pendant une coupure, il garde une seule fiche.
      */
     @Transactional(timeout = 10)
     public Patient inscrireRapide(String prenom, String nom, String telephone) {
+        if (Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.rejouee()) {
+            dossiers.uneInscriptionALaFois();
+            var deja = visites.dejaInscrit(prenom, nom, telephone);
+            if (deja.isPresent()) return deja.get();
+        }
         Patient p = new Patient();
         p.setPrenom(prenom);
         p.setNom(nom);

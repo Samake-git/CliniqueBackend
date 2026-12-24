@@ -31,7 +31,10 @@ public class CaisseCentraleController {
     }
 
     @GetMapping("/file")
-    public File file(@RequestParam(defaultValue = "") String recherche) { return caisse.file(recherche); }
+    public File file(@RequestParam(defaultValue = "") String recherche, @RequestParam(defaultValue = "RECENT") CaisseCentraleService.Ordre ordre,
+                     @RequestParam(defaultValue = "") String service, @RequestParam(defaultValue = "100") int taille) {
+        return caisse.file(recherche, ordre, service, taille);
+    }
 
     @GetMapping("/patients/{id}")
     public Situation patient(@PathVariable Long id) { return caisse.situation(id); }
@@ -39,6 +42,13 @@ public class CaisseCentraleController {
     /** Pour les services (médecin, labo, pharmacie, kiné…) : ce que le patient doit encore, sans pouvoir encaisser. */
     @GetMapping("/patients/{id}/situation")
     public Situation situation(@PathVariable Long id) { return caisse.situation(id); }
+
+    /** Tous les reçus d'un patient, pour les revoir ou les imprimer en une fois. */
+    @GetMapping("/patients/{id}/recus")
+    public RecusPatient recusDuPatient(@PathVariable Long id) { return caisse.recusDuPatient(id); }
+
+    @GetMapping("/recus/patients")
+    public List<VuePatient> payeurs(@RequestParam(defaultValue = "") String recherche) { return caisse.payeurs(recherche); }
 
     @PostMapping("/patients/{id}/encaissements")
     public VueRecu encaisser(@PathVariable Long id, @RequestBody DemandeEncaissement demande, @AuthenticationPrincipal Utilisateur caissier) {

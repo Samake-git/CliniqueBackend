@@ -20,8 +20,10 @@ import java.util.List;
 @ModuleRequis(ModuleStructure.CONSULTATIONS)
 public class OrdonnanceController {
     private final OrdonnanceService ordonnances;
+    private final Gestion.Clinique.Samake.Dossier.SecretMedical secret;
 
-    public OrdonnanceController(OrdonnanceService ordonnances) {
+    public OrdonnanceController(OrdonnanceService ordonnances, Gestion.Clinique.Samake.Dossier.SecretMedical secret) {
+        this.secret = secret;
         this.ordonnances = ordonnances;
     }
 
@@ -40,6 +42,7 @@ public class OrdonnanceController {
     /** Contrôles avant enregistrement (POST pour transmettre la liste ; demande le droit de créer une ordonnance). */
     @PostMapping("/controle")
     public List<OrdonnanceService.Alerte> controle(@RequestBody Controle controle) {
+        if (controle.patientId() == null) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Choisissez le patient.");
         return ordonnances.alertes(controle.patientId(), controle.poids(), controle.medicaments());
     }
 
@@ -70,6 +73,7 @@ public class OrdonnanceController {
 
     @GetMapping("/{id}/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable int id) {
+        secret.prescription(id);
         var document = ordonnances.pdf(id, StructureContext.id());
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

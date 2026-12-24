@@ -14,8 +14,15 @@ public class Consultation extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private int id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.CONSULTATION)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
 
+    @Column(length = 4000)
     private String description;
+    @Column(length = 4000)
     private String note;
 
     @Temporal(TemporalType.TIMESTAMP)
@@ -28,6 +35,8 @@ public class Consultation extends StructureEntity  {
 
     @ManyToOne
     @JoinColumn(name = "medecin_id", nullable = false)
+    /** Le patient et les collègues n'ont pas à recevoir le téléphone, l'adresse, l'e-mail ou les droits du médecin. */
+    @com.fasterxml.jackson.annotation.JsonIncludeProperties({"id", "nom", "prenom", "specialite"})
     private Utilisateur medecin;
 
     @JsonIgnore

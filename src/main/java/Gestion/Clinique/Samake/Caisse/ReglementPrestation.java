@@ -45,7 +45,7 @@ public class ReglementPrestation extends StructureEntity {
         this.mode = mode;
         this.caissierId = caissierId;
         this.referenceExterne = referenceExterne;
-        this.datePaiement = Instant.now();
+        this.datePaiement = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     public void annuler(Long caissierId, String motif) {

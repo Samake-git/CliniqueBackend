@@ -58,8 +58,16 @@ class AbonnementWorkflowTest {
             .contentType(MediaType.APPLICATION_JSON).content("{\"montantMensuel\":" + montant + "}")).andExpect(status().isOk());
     }
 
+    private static int postes;
+
+    /** Chaque structure s'inscrit depuis son propre poste : la limite par poste a son propre test (AvantDeploiementTest). */
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder inscription() {
+        String adresse = "198.51.100." + (++postes % 250 + 1);
+        return post("/api/auth/inscription-structure").with(r -> { r.setRemoteAddr(adresse); return r; });
+    }
+
     private String inscrire(String nom, String email) throws Exception {
-        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(inscription().contentType(MediaType.APPLICATION_JSON)
             .content("{\"nom\":\"" + nom + "\",\"email\":\"" + email + "\",\"password\":\"password-test-12345\"}"))
             .andExpect(status().isCreated());
         JsonNode login = lire(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -171,6 +179,14 @@ class AbonnementWorkflowTest {
         assertEquals("REUSSI", reglement.get("statut").asText());
         LocalDate nouvelleEcheance = echeance.plusDays(1).plusMonths(3).minusDays(1);
         assertTrue(reglement.get("effet").asText().contains("prolongé"));
+        // Les écrans de la plateforme : liste, détail et anomalies ; fermés à l'administrateur de la structure.
+        String plat = "/api/plateforme/abonnements/";
+        mvc.perform(get(plat + "factures").with(user(plateforme))).andExpect(status().isOk());
+        mvc.perform(get(plat + "factures/" + renouvellement.get("id").asLong()).with(user(plateforme))).andExpect(status().isOk());
+        mvc.perform(get(plat + "anomalies").with(user(plateforme))).andExpect(status().isOk());
+        mvc.perform(get(plat + "moyens-paiement").with(user(plateforme))).andExpect(status().isOk());
+        for (String page : new String[] {"factures", "anomalies", "moyens-paiement"})
+            mvc.perform(get(plat + page).header("Authorization", admin)).andExpect(status().isForbidden());
 
         // Lendemain de l'ancienne échéance : la résiliation s'applique, le reste continue.
         dater(echeance.plusDays(1));
@@ -354,11 +370,11 @@ class AbonnementWorkflowTest {
 
     @Test
     void lInscriptionEnregistreLeTypeEtLesCoordonneesDeLEtablissement() throws Exception {
-        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(inscription().contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nom\":\"Centre Kayes\",\"email\":\"kayes@example.test\",\"password\":\"password-test-12345\","
                     + "\"typeStructure\":\"Garage\"}"))
             .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(inscription().contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nom\":\"Centre Kayes\",\"email\":\"kayes@example.test\",\"password\":\"password-test-12345\","
                     + "\"typeStructure\":\"Centre de santé\",\"telephone\":\" +223 70 00 00 00 \",\"adresse\":\"Kayes\"}"))
             .andExpect(status().isCreated());
@@ -373,7 +389,7 @@ class AbonnementWorkflowTest {
 
     @Test
     void lAdresseEMailNeTientPasCompteDesMajuscules() throws Exception {
-        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(inscription().contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nom\":\"Clinique Casse\",\"email\":\" Direction@Casse.TEST \",\"password\":\"password-test-12345\"}"))
             .andExpect(status().isCreated());
         for (String saisie : new String[]{"direction@casse.test", "Direction@Casse.TEST", " DIRECTION@casse.test "}) {
@@ -381,7 +397,7 @@ class AbonnementWorkflowTest {
                     .content("{\"email\":\"" + saisie + "\",\"password\":\"password-test-12345\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("email").value("direction@casse.test"));
         }
-        mvc.perform(post("/api/auth/inscription-structure").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(inscription().contentType(MediaType.APPLICATION_JSON)
                 .content("{\"nom\":\"Clinique Casse bis\",\"email\":\"DIRECTION@casse.test\",\"password\":\"password-test-12345\"}"))
             .andExpect(status().isConflict());
     }

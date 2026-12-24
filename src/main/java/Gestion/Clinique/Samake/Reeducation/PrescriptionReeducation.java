@@ -80,7 +80,7 @@ public class PrescriptionReeducation extends StructureEntity {
         this.prescripteurId = prescripteurId;
         this.prescripteurNom = prescripteurNom;
         this.statut = Statut.EN_ATTENTE;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     void renseigner(ProgrammeReeducation.Specialite specialite, String diagnosticCode, String diagnosticLibelle, String indication, String zone,

@@ -10,6 +10,7 @@ Scripts dans `scripts/sauvegarde/` :
 | Script | Rôle |
 |---|---|
 | `sauvegarde-postgresql.ps1` | Sauvegarde datée `keneyaso-AAAA-MM-JJ_HHmm.dump`, relue pour vérification, copie vers un second disque, suppression après 30 jours, journal `sauvegarde.log`. |
+| (même script) | Archive datée `fichiers-….zip` des logos, cachets, photos et justificatifs du dossier `images_du_projet`. |
 | `installer-sauvegarde-quotidienne.ps1` | Programme la sauvegarde chaque jour (tâche planifiée Windows). À lancer une fois, en administrateur. |
 | `essai-restauration.ps1` | Recharge la dernière sauvegarde dans une base temporaire, compte les données, puis supprime cette base. La vraie base n'est jamais touchée. |
 
@@ -55,15 +56,35 @@ Résultat attendu : `RÉUSSI : … tables, … patient(s), schéma en version �
 ## Sur un serveur avec Docker
 
 `docker-compose.yml` contient un service `sauvegarde` : chaque nuit à 02:00 (heure de Bamako), une sauvegarde
-vérifiée est écrite dans `./sauvegardes`, gardée 30 jours. Copiez ce dossier hors du serveur (rsync, rclone…).
+vérifiée de la base (`keneyaso-….dump`) et une archive des logos, cachets, photos et justificatifs
+(`fichiers-….tar.gz`) sont écrites dans `./sauvegardes`, gardées 30 jours. Copiez ce dossier hors du serveur (rsync, rclone…).
+Si le serveur était éteint à 02:00, la sauvegarde se fait dix minutes après son démarrage.
 
-## Restaurer pour de vrai (après une panne)
+Une sauvegarde tout de suite, sans attendre la nuit :
+
+```
+docker compose exec sauvegarde sh /sauvegarde-docker.sh maintenant
+```
+
+Restaurer (à lancer dans `backend`). La situation actuelle est d'abord sauvegardée, la sauvegarde est remise dans une base
+à part, et la base en place n'est remplacée que si tout a réussi :
+
+```
+bash scripts/sauvegarde/restaurer-docker.sh sauvegardes/keneyaso-….dump sauvegardes/fichiers-….tar.gz
+```
+
+Les données saisies depuis cette sauvegarde ne seront plus dans l'application : prévenez l'équipe.
+
+## Restaurer pour de vrai, sans Docker (après une panne)
 
 Application arrêtée, sur la base vide ou à remplacer :
 
 ```
 pg_restore --host=localhost --username=keneyaso --dbname=keneyaso --clean --if-exists --no-owner keneyaso-AAAA-MM-JJ_HHmm.dump
 ```
+
+Remettez ensuite les logos, cachets, photos et justificatifs : décompressez la dernière archive `fichiers-…` dans
+`images_du_projet`.
 
 Puis redémarrez l'application : Flyway voit la version du schéma enregistrée dans la sauvegarde et applique seulement
 les scripts plus récents.

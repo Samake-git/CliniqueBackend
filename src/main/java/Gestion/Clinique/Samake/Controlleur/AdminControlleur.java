@@ -2,6 +2,7 @@ package Gestion.Clinique.Samake.Controlleur;
 
 import Gestion.Clinique.Samake.Dossier.DossierPatientService;
 import Gestion.Clinique.Samake.Dossier.IdentiteClinique;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.Acces;
@@ -25,6 +26,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.HashSet;
@@ -117,6 +119,8 @@ public class AdminControlleur {
             Departement updatedDepartement = departementService.saveDepartement(existingDepartement);
 
             return ResponseEntity.ok(updatedDepartement);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
@@ -127,6 +131,8 @@ public class AdminControlleur {
         try {
             departementService.deleteDepartement(id);
             return ResponseEntity.ok("Le département a été supprimé avec succès.");
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }
@@ -160,6 +166,8 @@ public class AdminControlleur {
             String message = adminService.modifierRoleType(id, roleTypeDetails);
             ResponseDTO responseDTO = new ResponseDTO(message);
             return ResponseEntity.ok(responseDTO);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (RuntimeException e) {
             ResponseDTO responseDTO = new ResponseDTO(e.getMessage());
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(responseDTO);
@@ -175,6 +183,8 @@ public class AdminControlleur {
             String message = adminService.supprimerRoleType(id);
             ResponseDTO responseDTO = new ResponseDTO(message);
             return ResponseEntity.ok(responseDTO);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (RuntimeException e) {
             ResponseDTO responseDTO = new ResponseDTO(e.getMessage());
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(responseDTO);
@@ -262,7 +272,10 @@ public class AdminControlleur {
             if (motDePasse == null || motDePasse.isEmpty()) {
                 return ResponseEntity.badRequest().body("Le mot de passe ne peut pas être vide.");
             }
+            if (tropFaible(motDePasse)) return ResponseEntity.badRequest().body(MOT_DE_PASSE_FAIBLE);
             nouvelUtilisateur.setPassword(passwordEncoder.encode(motDePasse));
+            // L'administrateur connaît ce mot de passe : la personne choisit le sien à sa première connexion.
+            nouvelUtilisateur.setMotDePasseProvisoire(true);
 
             // Gestion de l'image
             if (photos != null && !photos.isEmpty()) {
@@ -284,8 +297,10 @@ public class AdminControlleur {
             return ResponseEntity.status(HttpStatus.CREATED).body(new UtilisateurAdminDTO(nouvelUtilisateur));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
+            return ErreursLisibles.panne("Le compte n’a pas été créé.", e);
         }
     }
 
@@ -331,6 +346,7 @@ public class AdminControlleur {
         }
 
         try {
+            if (motDePasse != null && !motDePasse.isEmpty() && tropFaible(motDePasse)) return ResponseEntity.badRequest().body(MOT_DE_PASSE_FAIBLE);
             Set<String> permissions = permissionsJson == null ? null : lirePermissions(permissionsJson);
             // Mettre à jour les propriétés de l'utilisateur
             utilisateur.setNom(nom);
@@ -352,6 +368,7 @@ public class AdminControlleur {
             // Gestion du mot de passe
             if (motDePasse != null && !motDePasse.isEmpty()) {
                 utilisateur.setPassword(passwordEncoder.encode(motDePasse));
+                utilisateur.setMotDePasseProvisoire(!id.equals(administrateur.getId()));
             }
 
             // Gestion de l'image
@@ -371,8 +388,10 @@ public class AdminControlleur {
             return ResponseEntity.ok(new UtilisateurAdminDTO(utilisateur));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification de l'utilisateur : " + e.getMessage());
+            return ErreursLisibles.panne("Le compte n’a pas été modifié.", e);
         }
     }
     // Endpoint pour afficher un admin par ID
@@ -387,6 +406,14 @@ public class AdminControlleur {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body("Admin non trouvé avec l'id : " + id);
         }
+    }
+
+    private static final String MOT_DE_PASSE_FAIBLE = "Choisissez un mot de passe d’au moins 12 caractères (72 octets au maximum).";
+
+    /** Même règle que lorsque la personne change elle-même son mot de passe. */
+    private static boolean tropFaible(String motDePasse) {
+        return motDePasse.isBlank() || motDePasse.length() < 12
+                || motDePasse.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72;
     }
 
     private boolean acceptePermissions(RoleType roleType) {
@@ -424,6 +451,20 @@ public class AdminControlleur {
         return permissions;
     }
 
+    /** Départ ou suspension d'un membre du personnel : il ne peut plus se connecter (session en cours comprise), son travail reste signé. */
+    @PutMapping("/utilisateurs/{id}/acces")
+    public ResponseEntity<?> changerAcces(@PathVariable Long id, @RequestParam boolean actif, @AuthenticationPrincipal Utilisateur administrateur) {
+        if (id.equals(administrateur.getId())) return ResponseEntity.badRequest().body("Vous ne pouvez pas désactiver votre propre compte.");
+        Utilisateur compte = utilisateurRepository.findById(id).filter(u -> !estComptePatient(u)).orElse(null);
+        if (compte == null) return ResponseEntity.notFound().build();
+        if (compte.isEnabled() != actif) {
+            compte.setCompteDesactive(actif ? null : true);
+            utilisateurRepository.save(compte);
+            journal.tracer(Gestion.Clinique.Samake.Journal.JournalService.COMPTE, id, "ACCES", actif ? "Compte réactivé" : "Compte désactivé");
+        }
+        return ResponseEntity.ok(new UtilisateurAdminDTO(compte));
+    }
+
     // Endpoint pour supprimer un admin
     @DeleteMapping("/utilisateurs/supprimer/{id}")
     public ResponseEntity<String> supprimerAdmin(@PathVariable Long id,
@@ -434,8 +475,12 @@ public class AdminControlleur {
         if (utilisateurRepository.findById(id).filter(utilisateur -> !estComptePatient(utilisateur)).isEmpty()) {
             return ResponseEntity.notFound().build();
         }
-        String message = adminService.supprimerUtilisateur(id);
-        return ResponseEntity.ok(message);
+        try {
+            return ResponseEntity.ok(adminService.supprimerUtilisateur(id));
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body("Ce compte a déjà travaillé dans l’application (tickets, consultations…) : désactivez-le au lieu de le supprimer.");
+        }
     }
 
 
@@ -505,10 +550,10 @@ public class AdminControlleur {
             adminService.envoyerEmailConfirmation(nouvelUtilisateur);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
-        } catch (org.springframework.web.server.ResponseStatusException e) {
-            throw e;
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
+            return ErreursLisibles.panne("Le compte n’a pas été créé.", e);
         }
     }
 
@@ -558,8 +603,10 @@ public class AdminControlleur {
             return ResponseEntity.ok(patientResultat);
         } catch (AccessDeniedException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification du patient : " + e.getMessage());
+            return ErreursLisibles.panne("La fiche du patient n’a pas été modifiée.", e);
         }
     }
 

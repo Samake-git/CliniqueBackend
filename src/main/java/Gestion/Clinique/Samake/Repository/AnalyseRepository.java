@@ -35,6 +35,7 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     Optional<Analyse> verrouillerPourSuivi(long suiviId);
     List<Analyse> findByPatient(Patient patient);
     List<Analyse> findByPatient_IdAndEtapeOrderByIdDesc(Long patientId, Analyse.Etape etape);
+    List<Analyse> findTop50ByPatient_IdAndEtapeIsNotNullOrderByIdDesc(Long patientId);
     List<Analyse> findByEtapeIsNull();
     List<Analyse> findByEtapeIsNullAndUser_Id(Long prescripteur);
     long countByPatient(Patient patient);
@@ -54,9 +55,31 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
     List<Analyse> findByConsultation_Ticket_IdAndEtapeOrderByIdAsc(Long ticketId, Analyse.Etape etape);
 
     List<Analyse> findByConsultation_Ticket_IdAndEtapeInOrderByIdAsc(Long ticketId, java.util.Collection<Analyse.Etape> etapes);
+
+    /** Mêmes analyses pour plusieurs visites à la fois : la file de la caisse les lit en une seule demande. */
+    @Query("select a from Analyse a join fetch a.consultation c where c.ticket.id in :tickets and a.etape in :etapes order by a.id asc")
+    List<Analyse> desVisites(@org.springframework.data.repository.query.Param("tickets") java.util.Collection<Long> tickets,
+                             @org.springframework.data.repository.query.Param("etapes") java.util.Collection<Analyse.Etape> etapes);
     List<Analyse> findByConsultation_IdAndEtapeIsNotNullOrderByIdAsc(Integer consultationId);
+    List<Analyse> findByConsultation_IdInAndEtapeIsNotNullOrderByIdAsc(java.util.Collection<Integer> consultationIds);
     List<Analyse> findByIdIn(java.util.Collection<Integer> ids);
-    List<Analyse> findByEtapeIn(java.util.Collection<Analyse.Etape> etapes);
+    /** Juste ce qu'il faut pour les compteurs et les délais : des milliers d'examens par mois, sans ouvrir leurs dossiers. */
+    record Suivi(int id, int typeId, Analyse.Etape etape, Analyse.Priorite priorite, java.time.Instant preleveLe, java.time.Instant recuLe,
+                 String codeEchantillon, Integer delaiMinutes, java.time.Instant termineLe, Long prescripteur) {
+        public java.time.Instant echeance() { return Analyse.echeance(preleveLe, recuLe, codeEchantillon, delaiMinutes); }
+        public boolean enRetard(java.time.Instant maintenant) {
+            return (etape == Analyse.Etape.PRELEVEE || etape == Analyse.Etape.A_VALIDER) && echeance() != null && maintenant.isAfter(echeance());
+        }
+    }
+
+    @Query("select new Gestion.Clinique.Samake.Repository.AnalyseRepository$Suivi(a.id, a.typeAnalyse.id, a.etape, a.priorite, a.preleveLe, a.recuLe,"
+            + " a.codeEchantillon, a.delaiMinutes, a.termineLe, a.user.id) from Analyse a where a.etape in :etapes")
+    List<Suivi> suivis(@org.springframework.data.repository.query.Param("etapes") java.util.Collection<Analyse.Etape> etapes);
+
+    @Query("select new Gestion.Clinique.Samake.Repository.AnalyseRepository$Suivi(a.id, a.typeAnalyse.id, a.etape, a.priorite, a.preleveLe, a.recuLe,"
+            + " a.codeEchantillon, a.delaiMinutes, a.termineLe, a.user.id) from Analyse a"
+            + " where a.etape = Gestion.Clinique.Samake.Model.Analyse.Etape.VALIDEE and a.termineLe > :depuis")
+    List<Suivi> suivisValides(@org.springframework.data.repository.query.Param("depuis") java.time.Instant depuis);
 
     /** Paillasse « à réceptionner » : tubes prélevés, pas encore acceptés au laboratoire. */
     @Query("select a from Analyse a where a.etape = Gestion.Clinique.Samake.Model.Analyse.Etape.PRELEVEE"
@@ -70,8 +93,8 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
 
     /** Examens d'un même tube, retrouvés par le code-barres scanné. */
     List<Analyse> findByCodeEchantillonIgnoreCaseOrderByIdAsc(String codeEchantillon);
-    List<Analyse> findByEtapeAndTermineLeAfter(Analyse.Etape etape, java.time.Instant depuis);
-
+    @Query("select a.id from Analyse a where lower(a.codeEchantillon) = lower(:code) order by a.id")
+    List<Integer> idsDuTube(String code);
     /** Examens validés sur une période : base de la liste des comptes rendus à imprimer. */
     List<Analyse> findByEtapeAndTermineLeBetweenOrderByTermineLeAsc(Analyse.Etape etape, java.time.Instant debut, java.time.Instant fin);
     Slice<Analyse> findByPrioriteAndEtapeInOrderByIdDesc(Analyse.Priorite priorite, java.util.Collection<Analyse.Etape> etapes, Pageable page);
@@ -84,7 +107,7 @@ public interface AnalyseRepository extends JpaRepository<Analyse, Integer> {
         select a from Analyse a join a.patient p join a.typeAnalyse t left join a.user auteur
         where a.etape is null and (:prescripteur is null or auteur.id = :prescripteur) and (:motif = '%%'
           or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''), ' ', coalesce(t.nom, ''), ' ',
-                          coalesce(a.appareilUtilise, ''), ' ', cast(a.id as string))) like :motif escape '\\')
+                          coalesce(a.appareilUtilise, ''), ' ', cast(a.numero as string))) like :motif escape '\\')
         """)
     Page<Analyse> rechercher(String motif, Long prescripteur, Pageable page);
 }

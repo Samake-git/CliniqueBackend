@@ -102,7 +102,7 @@ public class OrganisationLaboratoireController {
     }
 
     @GetMapping("/delais")
-    public TableauDelais delais() { return organisation.delais(); }
+    public TableauDelais delais(@AuthenticationPrincipal Utilisateur lecteur) { return organisation.delais(lecteur); }
 
     @PutMapping("/types/{id}/delais")
     public TypeAnalyse delais(@PathVariable int id, @RequestBody Delais delais) {

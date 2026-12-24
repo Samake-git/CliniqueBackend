@@ -13,6 +13,10 @@ import java.util.List;
 import java.util.Optional;
 
 interface DepenseRepository extends JpaRepository<Depense, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from Depense d where d.id = :id")
+    Optional<Depense> verrouiller(@Param("id") Long id);
+
     @Query(value = """
             select d from Depense d join fetch d.categorie c left join fetch d.fournisseur f
             where (:statut is null or d.statut = :statut) and (:categorie is null or c.id = :categorie)

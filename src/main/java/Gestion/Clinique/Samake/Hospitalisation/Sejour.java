@@ -22,6 +22,11 @@ public class Sejour extends StructureEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.SEJOUR)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "patient_id", nullable = false)
     private Patient patient;
@@ -31,8 +36,11 @@ public class Sejour extends StructureEntity {
     private Lit lit;
     @Column(nullable = false, length = 300)
     private String motif;
+    /** Nom affiché et imprimé ; garde ce qui a été saisi avant la liste des médecins, ou un médecin extérieur. */
     @Column(length = 160)
     private String medecinReferent;
+    @Column(name = "medecin_id")
+    private Long medecinId;
     @Column(name = "entree_le", nullable = false)
     private Instant entreeLe;
     private LocalDate sortiePrevue;
@@ -55,6 +63,20 @@ public class Sejour extends StructureEntity {
         this.admisPar = admisPar;
         this.entreeLe = Instant.now();
     }
+
+    public void corriger(String motif, String medecinReferent, Long medecinId, LocalDate sortiePrevue) {
+        this.motif = motif;
+        this.sortiePrevue = sortiePrevue;
+        confier(medecinReferent, medecinId);
+    }
+
+    public void confier(String medecinReferent, Long medecinId) {
+        this.medecinReferent = medecinReferent;
+        this.medecinId = medecinId;
+    }
+
+    /** Sortie prévue dépassée alors que le patient est toujours là. */
+    public boolean sortieDepassee(LocalDate jour) { return enCours() && sortiePrevue != null && sortiePrevue.isBefore(jour); }
 
     public boolean enCours() { return sortieLe == null; }
 

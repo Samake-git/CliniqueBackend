@@ -18,15 +18,6 @@ public interface GrossesseRepository extends JpaRepository<Grossesse, Long> {
 
     boolean existsByPatient_IdAndStatut(Long patient, Grossesse.Statut statut);
 
-    @Query("select g from Grossesse g join fetch g.patient where g.statut = Gestion.Clinique.Samake.Maternite.Grossesse$Statut.EN_COURS order by g.termePrevu asc, g.id asc")
-    List<Grossesse> enCours(Pageable page);
-
-    @Query("""
-            select g from Grossesse g join fetch g.patient p
-            where g.statut <> Gestion.Clinique.Samake.Maternite.Grossesse$Statut.EN_COURS and g.finLe >= :depuis
-            order by g.finLe desc, g.id desc""")
-    List<Grossesse> termineesDepuis(@Param("depuis") LocalDate depuis, Pageable page);
-
     /** Grossesses en cours, filtrées et paginées côté base (index statut + terme) : tient la charge avec des centaines de milliers de dossiers. */
     @Query(value = """
             select g from Grossesse g join fetch g.patient p
@@ -72,6 +63,20 @@ public interface GrossesseRepository extends JpaRepository<Grossesse, Long> {
     default org.springframework.data.domain.Page<Grossesse> pageTerminees(LocalDate depuis, String q, Pageable page) {
         return pageTermineesFiltre(depuis, q == null ? "" : q, page);
     }
+
+    /**
+     * Grossesses en cours, lot après lot : chaque lot reprend après la dernière grossesse lue (terme puis identifiant).
+     * Contrairement aux pages, la base ne recompte pas le total et ne relit pas les lots précédents.
+     */
+    @Query("""
+            select g from Grossesse g join fetch g.patient p
+            where g.statut = Gestion.Clinique.Samake.Maternite.Grossesse$Statut.EN_COURS
+              and g.termePrevu >= :terme and (g.termePrevu > :terme or g.id > :id)
+              and (:q = '' or lower(concat(coalesce(p.prenom, ''), ' ', coalesce(p.nom, ''))) like :q
+                   or lower(concat(coalesce(p.nom, ''), ' ', coalesce(p.prenom, ''))) like :q
+                   or lower(coalesce(p.numeroDossier, '')) like :q or coalesce(p.phone, '') like :q)
+            order by g.termePrevu asc, g.id asc""")
+    List<Grossesse> enCoursApres(@Param("terme") LocalDate terme, @Param("id") Long id, @Param("q") String q, Pageable lot);
 
     long countByStatut(Grossesse.Statut statut);
 

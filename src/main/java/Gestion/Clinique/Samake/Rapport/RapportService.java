@@ -146,6 +146,9 @@ public class RapportService {
 
     @Transactional
     public Parametres enregistrer(Parametres s) {
+        // Un envoi vide effacerait tout le paramétrage DHIS2.
+        if (s == null || s.orgUnit() == null && s.dataSet() == null && s.populationAire() == null && s.district() == null && s.correspondances() == null)
+            throw erreur(HttpStatus.BAD_REQUEST, "Aucun paramètre à enregistrer.");
         ParametresRapport p = parametres.findFirstByOrderByIdAsc().orElseGet(ParametresRapport::new);
         p.setOrgUnit(uid(s.orgUnit(), "Unité d'organisation"));
         p.setDataSet(uid(s.dataSet(), "Formulaire"));

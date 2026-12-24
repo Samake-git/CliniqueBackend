@@ -15,6 +15,8 @@ public interface PriseEnChargeRepository extends JpaRepository<PriseEnCharge, Lo
             where p.source = :source and p.sourceId = :id""")
     Optional<PriseEnCharge> duDocument(@Param("source") PriseEnCharge.Source source, @Param("id") Long id);
 
+    List<PriseEnCharge> findBySourceAndSourceIdIn(PriseEnCharge.Source source, java.util.Collection<Long> ids);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PriseEnCharge p where p.id = :id")
     Optional<PriseEnCharge> verrouiller(@Param("id") Long id);

@@ -15,6 +15,7 @@ public interface ReglementFactureRepository extends JpaRepository<ReglementFactu
     List<Encaissement> findByAnnuleLeIsNullAndDatePaiementGreaterThanEqualAndDatePaiementLessThan(
             Instant debut, Instant fin);
     List<ReglementFacture> findByFacture_IdOrderByIdAsc(Long factureId);
+    List<ReglementFacture> findByFacture_IdInOrderByIdAsc(java.util.Collection<Long> factures);
 
     /** Règlement passé par la caisse centrale (référence dérivée du reçu). */
     java.util.Optional<ReglementFacture> findFirstByReferenceSaisie(String referenceSaisie);

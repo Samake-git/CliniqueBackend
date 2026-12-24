@@ -7,6 +7,7 @@ import Gestion.Clinique.Samake.Model.BilanLaboratoire;
 import Gestion.Clinique.Samake.Model.Patient;
 import Gestion.Clinique.Samake.Model.TypeAnalyse;
 import Gestion.Clinique.Samake.Model.Utilisateur;
+import Gestion.Clinique.Samake.Repository.AnalyseRepository.Suivi;
 import Gestion.Clinique.Samake.Repository.AnalyseRepository;
 import Gestion.Clinique.Samake.Repository.BilanLaboratoireRepository;
 import Gestion.Clinique.Samake.Repository.TypeAnalyseRepository;
@@ -187,6 +188,7 @@ public class OrganisationLaboratoire {
      */
     @Transactional
     public List<Etiquette> prelever(List<Integer> ids, Long auteurId) {
+        if (ids != null && ids.size() <= 40) reserver(ids);
         List<Analyse> lot = chargerLot(ids);
         Integer consultation = null;
         for (Analyse analyse : lot) {
@@ -205,7 +207,7 @@ public class OrganisationLaboratoire {
             tubes.computeIfAbsent(cle, c -> new ArrayList<>()).add(analyse);
         }
         for (List<Analyse> tube : tubes.values()) {
-            String code = LaboratoireService.codeEchantillon(tube.get(0).getId());
+            String code = LaboratoireService.codeEchantillon(tube.get(0).getNumero());
             String echantillon = tube.get(0).getTypeAnalyse().getEchantillon();
             String nature = echantillon == null || echantillon.isBlank() ? "Échantillon" : echantillon.strip();
             for (Analyse analyse : tube) labo.prelever(analyse.getId(), code, nature, auteurId);
@@ -217,8 +219,9 @@ public class OrganisationLaboratoire {
     @Transactional
     public List<LaboratoireService.Vue> recevoir(String code, boolean accepte, String motif, Long auteurId) {
         if (code == null || code.isBlank()) throw erreur(HttpStatus.BAD_REQUEST, "Indiquez le code de l’échantillon.");
-        List<Analyse> tube = analyses.findByEtapeIn(List.of(Etape.PRELEVEE)).stream()
-                .filter(a -> code.strip().equalsIgnoreCase(a.getCodeEchantillon()) && a.getRecuLe() == null).toList();
+        reserver(analyses.idsDuTube(code.strip()));
+        List<Analyse> tube = analyses.findByCodeEchantillonIgnoreCaseOrderByIdAsc(code.strip()).stream()
+                .filter(a -> a.getEtape() == Etape.PRELEVEE && a.getRecuLe() == null).toList();
         if (tube.isEmpty()) throw erreur(HttpStatus.NOT_FOUND, "Aucun échantillon en attente de réception avec ce code.");
         return tube.stream().map(a -> labo.reception(a.getId(), accepte, motif, auteurId)).toList();
     }
@@ -250,6 +253,11 @@ public class OrganisationLaboratoire {
                     premier.getPreleveLe(), entree.getValue().stream().anyMatch(a -> a.getPriorite() == Priorite.URGENT),
                     premier.getConsultation().getId());
         }).toList();
+    }
+
+    /** Deux postes sur le même tube : le second attend, puis lit l'état laissé par le premier. Toujours dans le même ordre. */
+    private void reserver(List<Integer> ids) {
+        ids.stream().filter(Objects::nonNull).distinct().sorted().forEach(analyses::findForUpdateById);
     }
 
     private List<Analyse> chargerLot(List<Integer> ids) {
@@ -286,45 +294,42 @@ public class OrganisationLaboratoire {
     }
 
     /** Suivi des délais : examens en retard maintenant, et respect des délais sur les 30 derniers jours. */
-    public TableauDelais delais() {
+    public TableauDelais delais(Utilisateur lecteur) {
         Instant maintenant = Instant.now();
-        List<Analyse> actives = analyses.findByEtapeIn(ACTIVES);
-        List<LaboratoireService.Vue> retards = actives.stream().filter(LaboratoireService::retard)
-                .sorted(Comparator.comparing(Analyse::getEcheance)).limit(50).map(LaboratoireService.Vue::new).toList();
-        long urgentes = actives.stream().filter(a -> a.getPriorite() == Priorite.URGENT).count();
-        long aPrelever = actives.stream().filter(a -> a.getEtape() == Etape.DEMANDEE).count();
-        List<Analyse> validees = analyses.findByEtapeAndTermineLeAfter(Etape.VALIDEE, maintenant.minus(Duration.ofDays(30))).stream()
-                .filter(a -> a.getEcheance() != null && a.getTermineLe() != null).toList();
-        Map<String, List<Analyse>> parExamen = validees.stream().collect(Collectors.groupingBy(a -> a.getTypeAnalyse().getNom(),
-                TreeMap::new, Collectors.toList()));
-        List<DelaiExamen> examens = parExamen.entrySet().stream().map(e -> {
-            TypeAnalyse type = e.getValue().get(0).getTypeAnalyse();
-            return new DelaiExamen(type.getId(), e.getKey(), e.getValue().size(), mediane(e.getValue()), pourcentage(e.getValue()),
+        // Un simple demandeur (médecin, sage-femme) ne compte et ne voit que ses propres demandes.
+        Long prescripteur = LaboratoireService.prescripteurSeul(lecteur);
+        List<Suivi> actives = analyses.suivis(ACTIVES).stream().filter(a -> prescripteur == null || prescripteur.equals(a.prescripteur())).toList();
+        List<Integer> enRetard = actives.stream().filter(a -> a.enRetard(maintenant)).sorted(Comparator.comparing(Suivi::echeance)).limit(50).map(Suivi::id).toList();
+        List<LaboratoireService.Vue> retards = enRetard.isEmpty() ? List.of() : analyses.findByIdIn(enRetard).stream()
+                .sorted(Comparator.comparing(Analyse::getEcheance)).map(LaboratoireService.Vue::new).toList();
+        long urgentes = actives.stream().filter(a -> a.priorite() == Priorite.URGENT).count();
+        long aPrelever = actives.stream().filter(a -> a.etape() == Etape.DEMANDEE).count();
+        List<Suivi> validees = analyses.suivisValides(maintenant.minus(Duration.ofDays(30))).stream()
+                .filter(a -> a.echeance() != null && (prescripteur == null || prescripteur.equals(a.prescripteur()))).toList();
+        Map<Integer, List<Suivi>> parExamen = validees.stream().collect(Collectors.groupingBy(Suivi::typeId));
+        List<DelaiExamen> examens = types.findAllById(parExamen.keySet()).stream().sorted(Comparator.comparing(TypeAnalyse::getNom)).map(type -> {
+            List<Suivi> faits = parExamen.get(type.getId());
+            return new DelaiExamen(type.getId(), type.getNom(), faits.size(), mediane(faits), pourcentage(faits),
                     LaboratoireService.delai(type, Priorite.ROUTINE), LaboratoireService.delai(type, Priorite.URGENT));
         }).toList();
         // Compteurs de la paillasse, dans l'ordre du travail : prélever, réceptionner, saisir, valider, imprimer.
-        long aReceptionner = actives.stream().filter(a -> a.getEtape() == Etape.PRELEVEE && a.getCodeEchantillon() != null
-                && a.getRecuLe() == null).count();
-        long aSaisir = actives.stream().filter(a -> a.getEtape() == Etape.PRELEVEE
-                && (a.getRecuLe() != null || a.getCodeEchantillon() == null)).count();
-        long aValider = actives.stream().filter(a -> a.getEtape() == Etape.A_VALIDER).count();
-        long aImprimer = labo.comptesRendusDuJour(null).stream().filter(c -> c.imprimeLe() == null).count();
+        long aReceptionner = actives.stream().filter(a -> a.etape() == Etape.PRELEVEE && a.codeEchantillon() != null && a.recuLe() == null).count();
+        long aSaisir = actives.stream().filter(a -> a.etape() == Etape.PRELEVEE && (a.recuLe() != null || a.codeEchantillon() == null)).count();
+        long aValider = actives.stream().filter(a -> a.etape() == Etape.A_VALIDER).count();
+        long aImprimer = labo.comptesRendusDuJour(null).stream().filter(c -> c.imprimeLe() == null && labo.consultationVisible(c.consultationId(), lecteur)).count();
         return new TableauDelais(actives.size(), aPrelever, urgentes, retards.size(), retards, validees.size(),
                 pourcentage(validees), mediane(validees), examens, aReceptionner, aSaisir, aValider, aImprimer);
     }
 
-    private static Integer pourcentage(List<Analyse> validees) {
+    private static Integer pourcentage(List<Suivi> validees) {
         if (validees.isEmpty()) return null;
-        long dans = validees.stream().filter(a -> !a.getTermineLe().isAfter(a.getEcheance())).count();
+        long dans = validees.stream().filter(a -> !a.termineLe().isAfter(a.echeance())).count();
         return (int) Math.round(dans * 100.0 / validees.size());
     }
 
     /** Délai médian en minutes entre la réception (ou le prélèvement) et la validation. */
-    private static Integer mediane(List<Analyse> validees) {
-        List<Long> durees = validees.stream().map(a -> {
-            Instant debut = a.getRecuLe() != null ? a.getRecuLe() : a.getPreleveLe();
-            return Duration.between(debut, a.getTermineLe()).toMinutes();
-        }).sorted().toList();
+    private static Integer mediane(List<Suivi> validees) {
+        List<Long> durees = validees.stream().map(a -> Duration.between(a.recuLe() != null ? a.recuLe() : a.preleveLe(), a.termineLe()).toMinutes()).sorted().toList();
         if (durees.isEmpty()) return null;
         int milieu = durees.size() / 2;
         return (int) (durees.size() % 2 == 1 ? durees.get(milieu) : (durees.get(milieu - 1) + durees.get(milieu)) / 2);

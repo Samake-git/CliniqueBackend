@@ -54,7 +54,7 @@ public final class Vues {
         }
     }
 
-    public record ConsultationVue(int id, Instant date, String medecin, String description, Long ticketId,
+    public record ConsultationVue(@Gestion.Clinique.Samake.Numerotation.Numerote(Gestion.Clinique.Samake.Numerotation.GenreNumero.CONSULTATION) int id, Instant date, String medecin, String description, Long ticketId,
                                   List<String> diagnostics) {}
 
     public record CodeCim10(String code, String libelle, String chapitre) {}

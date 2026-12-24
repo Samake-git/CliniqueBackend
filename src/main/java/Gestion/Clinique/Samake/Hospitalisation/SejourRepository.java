@@ -30,6 +30,31 @@ public interface SejourRepository extends JpaRepository<Sejour, Long> {
             where s.patient.id = :patient order by s.entreeLe desc, s.id desc""")
     List<Sejour> duPatient(@Param("patient") Long patient);
 
+    /** Sommes seulement (sans charger les dossiers) : de quoi trouver les séjours qui ne sont pas soldés. */
+    @Query("select p.sejour.id, p.debut, p.fin, p.sejour.sortieLe, p.tarifNuitee from Placement p where p.sejour.sortieLe is not null order by p.id")
+    List<Object[]> placementsDesSejoursFinis();
+
+    @Query("select a.sejour.id, sum(a.quantite * a.prixUnitaire) from ActeSejour a where a.annuleLe is null and a.sejour.sortieLe is not null group by a.sejour.id")
+    List<Object[]> actesDesSejoursFinis();
+
+    @Query("select r.sejour.id, sum(r.montant) from ReglementSejour r where r.annuleLe is null and r.sejour.sortieLe is not null group by r.sejour.id")
+    List<Object[]> encaisseDesSejoursFinis();
+
+    /** Sans la fiche du patient : la joindre obligerait la base à parcourir tous les patients de la structure. */
+    @Query("""
+            select s from Sejour s join fetch s.lit l join fetch l.chambre c join fetch c.unite
+            where s.id in :ids or s.sortieLe is null order by s.id""")
+    List<Sejour> enCoursEt(@Param("ids") Collection<Long> ids);
+
+    @Query("select s from Sejour s join fetch s.patient join fetch s.lit l join fetch l.chambre c join fetch c.unite where s.id in :ids")
+    List<Sejour> avecPatient(@Param("ids") Collection<Long> ids);
+
+    /** Séjour en cours du patient (un seul en pratique). */
+    @Query("""
+            select s from Sejour s join fetch s.lit l join fetch l.chambre c join fetch c.unite
+            where s.patient.id = :patient and s.sortieLe is null order by s.entreeLe desc""")
+    List<Sejour> enCoursDuPatient(@Param("patient") Long patient);
+
     @Query("select s from Sejour s join fetch s.patient join fetch s.lit where s.sortieLe is null and s.lit.id in :lits")
     List<Sejour> enCoursSurLits(@Param("lits") Collection<Long> lits);
 

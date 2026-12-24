@@ -25,7 +25,6 @@ public class RapportMensuel extends StructureEntity {
     /** AAAA-MM. */
     @Column(nullable = false, length = 7)
     private String mois;
-    @Lob
     @Column(nullable = false, columnDefinition = "TEXT")
     private String contenu;
     @Column(name = "valide_le", nullable = false)

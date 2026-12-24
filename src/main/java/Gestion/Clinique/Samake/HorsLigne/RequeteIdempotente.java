@@ -13,6 +13,7 @@ import java.time.Instant;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RequeteIdempotente {
+    private static final int CORPS_MAX = 512 * 1024;
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -26,7 +27,6 @@ public class RequeteIdempotente {
     private int statut;
     @Column(name = "type_contenu", length = 120)
     private String typeContenu;
-    @Lob
     @Column(columnDefinition = "TEXT")
     private String corps;
     @Column(name = "cree_le", nullable = false)
@@ -38,7 +38,7 @@ public class RequeteIdempotente {
         this.chemin = chemin;
         this.statut = statut;
         this.typeContenu = typeContenu;
-        this.corps = corps;
+        this.corps = corps == null || corps.length() > CORPS_MAX ? null : corps;
         this.creeLe = Instant.now();
     }
 }

@@ -23,6 +23,7 @@ public class ResultatExamen extends StructureEntity  {
     private String norme;
     @Column(length = 120)
     private String contexteReference;
+    @Column(length = 1000)
     private String commentaire;
     private Integer versionRapport;
     @Enumerated(EnumType.STRING)

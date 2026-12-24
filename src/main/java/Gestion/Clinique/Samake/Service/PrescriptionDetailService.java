@@ -35,7 +35,7 @@ public class PrescriptionDetailService {
         // Vérifier si la prescription existe
         Optional<Prescription> prescriptionOpt = prescriptionRepository.findForUpdateById(prescriptionDetail.getPrescription().getId());
         if (!prescriptionOpt.isPresent()) {
-            throw new IllegalArgumentException("Prescription introuvable avec l'ID: " + prescriptionDetail.getPrescription().getId());
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Prescription introuvable.");
         }
         verifierModifiable(prescriptionOpt.get().getId());
 
@@ -80,7 +80,7 @@ public class PrescriptionDetailService {
             Posologie.completer(detail, null);
             return prescriptionDetailRepository.save(detail);
         } else {
-            throw new RuntimeException("Détail de prescription introuvable avec ID: " + id);
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Médicament introuvable sur cette ordonnance.");
         }
     }
 

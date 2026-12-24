@@ -57,7 +57,7 @@ public class SurveillancePostPartum extends StructureEntity {
         this.grossesse = grossesse;
         this.auteur = auteur;
         this.auteurNom = auteurNom;
-        this.creeLe = Instant.now();
+        this.creeLe = Gestion.Clinique.Samake.HorsLigne.SaisieHorsLigne.maintenant();
     }
 
     void renseigner(Instant faiteLe, int minutesApres, Integer systolique, Integer diastolique, Integer pouls, Double temperature, Globe globe,

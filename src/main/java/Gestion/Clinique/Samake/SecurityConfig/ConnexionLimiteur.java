@@ -21,10 +21,17 @@ public class ConnexionLimiteur {
         compteurs.values().removeIf(t -> !t.expire().isAfter(maintenant));
         compter(espace + ":source:" + adresse, "plateforme".equals(espace) ? 20 : 120, maintenant);
         compter(cleCompte(espace, adresse, identifiant), 8, maintenant);
+        // Toutes adresses confondues : changer d'adresse ne donne pas des essais sans fin sur le même compte.
+        if (!"reinitialisation".equals(espace)) compter(cleCompte(espace, "*", identifiant), 60, maintenant);
     }
 
     public synchronized void reussite(String espace, String adresse, String identifiant) {
         compteurs.remove(cleCompte(espace, adresse, identifiant));
+        compteurs.remove(cleCompte(espace, "*", identifiant));
+        // Chez les opérateurs mobiles, des centaines de cliniques sortent par la même adresse : seuls les échecs comptent contre elle,
+        // sinon la rentrée de 8 h bloquerait tout le monde.
+        compteurs.computeIfPresent(espace + ":source:" + adresse,
+                (cle, t) -> t.nombre() <= 1 ? null : new Tentatives(t.expire(), t.nombre() - 1));
     }
 
     private static String cleCompte(String espace, String adresse, String identifiant) {

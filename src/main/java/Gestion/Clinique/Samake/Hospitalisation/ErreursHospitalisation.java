@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Renvoie aux écrans d’hospitalisation des messages d'erreur lisibles ({@code detail}). */
+@org.springframework.core.annotation.Order(0)
 @RestControllerAdvice(assignableTypes = HospitalisationController.class)
 public class ErreursHospitalisation {
     @ExceptionHandler(ResponseStatusException.class)

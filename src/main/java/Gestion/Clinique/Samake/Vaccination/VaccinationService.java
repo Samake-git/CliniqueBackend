@@ -221,7 +221,7 @@ public class VaccinationService {
 
     @Transactional
     public Carnet enregistrer(Long patientId, SaisieDose s, Utilisateur auteur) {
-        Patient p = patient(patientId);
+        Patient p = verrouiller(patientId);
         if (p.getDateNaissance() == null)
             throw erreur(HttpStatus.BAD_REQUEST, "Renseignez d'abord la date de naissance de l'enfant dans sa fiche patient.");
         if (s == null || s.code() == null) throw erreur(HttpStatus.BAD_REQUEST, "Choisissez le vaccin.");
@@ -286,6 +286,8 @@ public class VaccinationService {
     @Transactional
     public Carnet annuler(Long doseId, String motif) {
         DoseVaccin d = doses.findById(doseId).orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Dose introuvable."));
+        verrouiller(d.getPatientId());
+        em.refresh(d);
         if (d.getAnnuleLe() != null) return carnet(d.getPatientId());
         String m = motif == null ? "" : motif.strip();
         if (m.length() < 5) throw erreur(HttpStatus.BAD_REQUEST, "Indiquez le motif de l'annulation (5 caractères au moins).");
@@ -323,7 +325,7 @@ public class VaccinationService {
 
     public record LigneSuivi(Enfant enfant, List<String> doses, List<String> codes, long retardJours, LocalDate prevueLe, int faites,
                              boolean completementVaccine, RelanceVue derniereRelance) {}
-    public record Suivi(int enfants, int enRetard, int aFaire, int semaine, int perdus, int sortis, int complets, List<LigneSuivi> lignes) {}
+    public record Suivi(int enfants, int enRetard, int aFaire, int semaine, int perdus, int sortis, int complets, List<LigneSuivi> lignes, int trouves) {}
 
     @Transactional
     public Suivi suivi(Filtre filtre, String recherche) {
@@ -377,7 +379,7 @@ public class VaccinationService {
         }
         lignes.sort(Comparator.comparingLong(LigneSuivi::retardJours).reversed()
             .thenComparing(l -> l.prevueLe() == null ? LocalDate.MAX : l.prevueLe()).thenComparing(l -> l.enfant().nom()));
-        return new Suivi(enfants.size(), retard, aFaire, semaine, perdus, sortis, complets, lignes.size() > 500 ? lignes.subList(0, 500) : lignes);
+        return new Suivi(enfants.size(), retard, aFaire, semaine, perdus, sortis, complets, lignes.size() > 500 ? lignes.subList(0, 500) : lignes, lignes.size());
     }
 
     // ================================================================ Chiffres du mois (rapport PEV)
@@ -449,6 +451,13 @@ public class VaccinationService {
     private static long moins12(Map<String, long[]> compte, String code) { return compte.containsKey(code) ? compte.get(code)[0] : 0; }
 
     // ================================================================ Outils
+
+    /** Le carnet d'un enfant se remplit une saisie à la fois : deux postes ne notent pas la même dose en double. */
+    private Patient verrouiller(Long id) {
+        return em.createQuery("select p from Patient p where p.id = :id", Patient.class).setParameter("id", id)
+            .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE).getResultStream().findFirst()
+            .orElseThrow(() -> erreur(HttpStatus.NOT_FOUND, "Enfant introuvable."));
+    }
 
     private Patient patient(Long id) {
         return em.createQuery("select p from Patient p where p.id = :id", Patient.class).setParameter("id", id).getResultStream().findFirst()

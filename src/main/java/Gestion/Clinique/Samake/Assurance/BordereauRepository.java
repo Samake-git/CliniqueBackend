@@ -17,5 +17,7 @@ public interface BordereauRepository extends JpaRepository<Bordereau, Long> {
     @Query("select b from Bordereau b join fetch b.organisme order by b.creeLe desc, b.id desc")
     List<Bordereau> tous();
 
-    long countByNumeroStartingWith(String prefixe);
+    /** Le plus grand numéro déjà donné : compter les bordereaux redonnerait un numéro pris dès qu'un ancien est abandonné. */
+    @Query("select max(b.numero) from Bordereau b where b.numero like concat(:prefixe, '%')")
+    String dernierNumero(@Param("prefixe") String prefixe);
 }

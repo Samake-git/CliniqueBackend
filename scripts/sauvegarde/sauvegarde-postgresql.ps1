@@ -23,7 +23,9 @@ param(
     [string]$Hote = "localhost",
     [int]$Port = 5432,
     [string]$Utilisateur = "keneyaso",
-    [string]$BinPostgres = ""
+    [string]$BinPostgres = "",
+    # Logos, cachets, photos et justificatifs : ils ne sont pas dans la base.
+    [string]$Fichiers = (Join-Path $PSScriptRoot "..\..\images_du_projet")
 )
 
 $ErrorActionPreference = "Stop"
@@ -66,9 +68,17 @@ try {
         Write-Journal "Copie de sécurité déposée dans $CopieVers"
     }
 
+    if ($Fichiers -and (Test-Path $Fichiers) -and (Get-ChildItem $Fichiers | Select-Object -First 1)) {
+        $archive = Join-Path $Dossier ("fichiers-{0}.zip" -f (Get-Date -Format "yyyy-MM-dd_HHmm"))
+        Compress-Archive -Path (Join-Path $Fichiers "*") -DestinationPath $archive -Force
+        if ($CopieVers) { Copy-Item -Path $archive -Destination $CopieVers -Force }
+        Write-Journal "Logos, cachets, photos et justificatifs sauvegardés : $archive"
+    } else { Write-Journal "Aucun fichier (logo, cachet, photo) à sauvegarder dans $Fichiers" }
+
     $limite = (Get-Date).AddDays(-$JoursConservation)
     foreach ($emplacement in @($Dossier, $CopieVers) | Where-Object { $_ }) {
-        Get-ChildItem -Path $emplacement -Filter "$Base-*.dump" -ErrorAction SilentlyContinue |
+        Get-ChildItem -Path $emplacement -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like "$Base-*.dump" -or $_.Name -like "fichiers-????-??-??_????.zip" } |
             Where-Object { $_.LastWriteTime -lt $limite } |
             ForEach-Object { Remove-Item $_.FullName -Force; Write-Journal "Ancienne sauvegarde supprimée : $($_.Name)" }
     }

@@ -28,7 +28,7 @@ public class UtilisateurService implements UserDetailsService {
             comptes = jdbc.queryForList("select email, tenant_id from utilisateur where lower(username) = lower(?)", saisie);
             String chiffres = AccesPortailPatient.chiffres(saisie);
             if (comptes.isEmpty() && chiffres.length() >= 6 && !chiffres.equals(saisie)) {
-                comptes = jdbc.queryForList("select email, tenant_id from utilisateur where username = ?", chiffres);
+                comptes = jdbc.queryForList("select email, tenant_id from utilisateur where lower(username) = ?", chiffres);
             }
         }
         if (comptes.size() != 1 || comptes.get(0).get("tenant_id") == null) {

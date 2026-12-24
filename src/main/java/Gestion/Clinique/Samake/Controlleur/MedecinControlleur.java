@@ -2,6 +2,7 @@ package Gestion.Clinique.Samake.Controlleur;
 
 import Gestion.Clinique.Samake.Dossier.DossierPatientService;
 import Gestion.Clinique.Samake.Dossier.IdentiteClinique;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import Gestion.Clinique.Samake.DTO.PageResultat;
 import Gestion.Clinique.Samake.config.Acces;
@@ -21,6 +22,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,6 +33,8 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/medecin")
 public class MedecinControlleur {
+    @Autowired
+    private Gestion.Clinique.Samake.Dossier.SecretMedical secret;
     @Autowired
     private AccesPortailPatient accesPortail;
     @Autowired
@@ -47,9 +51,6 @@ public class MedecinControlleur {
 
     @Autowired
     private TicketService ticketService;
-
-    @Autowired
-    private RendezVousService rendezVousService;
 
     @Autowired
     private PrescriptionDetailService prescriptionDetailService;
@@ -86,8 +87,6 @@ public class MedecinControlleur {
     private DossierPatientService dossiersPatients;
 
     @Autowired
-    private EmploiDuTempsService emploiDuTempsService;
-    @Autowired
     private Gestion.Clinique.Samake.Repository.AnalyseRepository analyseRepository;
     @Autowired
     private Gestion.Clinique.Samake.Repository.PrescriptionRepository prescriptionRepository;
@@ -102,7 +101,7 @@ public class MedecinControlleur {
                                                                          @RequestParam(defaultValue = "0") int page,
                                                                          @RequestParam(defaultValue = "25") int taille) {
         return Gestion.Clinique.Samake.DTO.PageResultat.de(utilisateurRepository.rechercherPatients(
-            Gestion.Clinique.Samake.DTO.PageResultat.motif(q),
+            Gestion.Clinique.Samake.DTO.PageResultat.motif(q), q.chars().anyMatch(Character::isDigit),
             Gestion.Clinique.Samake.DTO.PageResultat.demande(page, taille, org.springframework.data.domain.Sort.by("id").descending())));
     }
 
@@ -159,6 +158,8 @@ public class MedecinControlleur {
         try {
             MotifConsultation motif = motifConsultationService.getMotifById(id);
             return new ResponseEntity<>(motif, HttpStatus.OK);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
@@ -229,9 +230,12 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PutMapping("/Consultation/modifier/{id}")
     public ResponseEntity<?> modifierConsultation(@PathVariable int id, @RequestBody Consultation updatedConsultation) {
+        secret.consultation(id);
         try {
             Consultation consultationModifiee = consultationService.modifierConsultation(id, updatedConsultation);
             return ResponseEntity.ok(consultationModifiee);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
@@ -241,9 +245,12 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @DeleteMapping("/Consultation/supprimer/{id}")
     public ResponseEntity<?> supprimerConsultation(@PathVariable int id) {
+        secret.consultation(id);
         try {
             consultationService.supprimerConsultation(id);
             return ResponseEntity.ok("Consultation supprimée avec succès.");
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return ResponseEntity.status(404).body(e.getMessage());
         }
@@ -254,14 +261,17 @@ public class MedecinControlleur {
     public PageResultat<Consultation> pageConsultation(@RequestParam(defaultValue = "") String q,
                                              @RequestParam(defaultValue = "0") int page,
                                              @RequestParam(defaultValue = "25") int taille) {
-        return PageResultat.de(consultationRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+        var demande = PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"));
+        String motif = PageResultat.motif(q);
+        return PageResultat.de("%%".equals(motif) ? consultationRepository.dernieres(secret.lecteur(), secret.soignant(), demande)
+                : consultationRepository.rechercher(motif, secret.lecteur(), secret.soignant(), demande));
     }
 
     // Afficher toutes les consultations
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Consultation/affichertous")
     public ResponseEntity<List<Consultation>> getAllConsultations() {
-        List<Consultation> consultations = consultationService.getAllConsultations();
+        List<Consultation> consultations = consultationRepository.dernieres(secret.lecteur(), secret.soignant(), org.springframework.data.domain.Pageable.unpaged()).getContent();
         return ResponseEntity.ok(consultations);
     }
 
@@ -269,9 +279,12 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/Consultation/afficher/{id}")
     public ResponseEntity<?> getConsultationById(@PathVariable int id) {
+        secret.consultation(id);
         try {
             Consultation consultation = consultationService.getConsultationById(id);
             return ResponseEntity.ok(consultation);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return ResponseEntity.status(404).body(e.getMessage());
         }
@@ -290,6 +303,8 @@ public class MedecinControlleur {
         } catch (IllegalArgumentException e) {
             // Si le patient n'existe pas, renvoyer un message clair
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             // Pour toute autre exception, renvoyer un message générique
             return ResponseEntity.badRequest().body("Erreur lors de la création de la prescription.");
@@ -302,20 +317,21 @@ public class MedecinControlleur {
     public PageResultat<Prescription> pagePrescription(@RequestParam(defaultValue = "") String q,
                                              @RequestParam(defaultValue = "0") int page,
                                              @RequestParam(defaultValue = "25") int taille) {
-        return PageResultat.de(prescriptionRepository.rechercher(PageResultat.motif(q), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
+        return PageResultat.de(prescriptionRepository.rechercher(PageResultat.motif(q), secret.lecteur(), secret.soignant(), PageResultat.demande(page, taille, Sort.by(Sort.Direction.DESC, "id"))));
     }
 
     // Récupérer toutes les prescriptions
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/prescriptions/afficherTous")
     public ResponseEntity<List<Prescription>> getAllPrescriptions() {
-        return ResponseEntity.ok(prescriptionService.getAllPrescriptions());
+        return ResponseEntity.ok(prescriptionRepository.rechercher("%%", secret.lecteur(), secret.soignant(), org.springframework.data.domain.Pageable.unpaged()).getContent());
     }
 
     // Récupérer une prescription par ID
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/prescriptions/afficher/{id}")
     public ResponseEntity<Prescription> getPrescriptionById(@PathVariable Integer id) {
+        secret.prescription(id);
         return prescriptionService.getPrescriptionById(id)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
@@ -325,9 +341,12 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PutMapping("/prescriptions/modifier/{id}")
     public ResponseEntity<Prescription> updatePrescription(@PathVariable Integer id, @RequestBody Prescription updatedPrescription) {
+        secret.prescription(id);
         try {
             Prescription prescription = prescriptionService.updatePrescription(id, updatedPrescription);
             return ResponseEntity.ok(prescription);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (RuntimeException e) {
             return ResponseEntity.notFound().build();
         }
@@ -339,6 +358,7 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @DeleteMapping("/prescriptions/supprimer/{id}")
     public ResponseEntity<Void> deletePrescription(@PathVariable int id) {
+        secret.prescription(id);
         try {
             prescriptionService.deletePrescription(id);
             return ResponseEntity.noContent().build();
@@ -350,6 +370,7 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping("/prescriptionDetail/prescription/{prescriptionId}")
     public ResponseEntity<List<PrescriptionDetail>> getPrescriptionDetailsByPrescriptionId(@PathVariable Integer prescriptionId) {
+        secret.prescription(prescriptionId);
         List<PrescriptionDetail> details = prescriptionDetailService.getPrescriptionDetailsByPrescriptionId(prescriptionId);
         return ResponseEntity.ok(details);
     }
@@ -360,6 +381,8 @@ public class MedecinControlleur {
     @PostMapping(path = "/prescriptionDetail/ajouter")
     public ResponseEntity<PrescriptionDetail> createPrescriptionDetail(@RequestBody PrescriptionDetail prescriptionDetail,
                                                                        @RequestParam(required = false) Integer prescriptionId) {
+        secret.prescription(prescriptionId != null ? prescriptionId
+                : prescriptionDetail.getPrescription() == null ? null : prescriptionDetail.getPrescription().getId());
         try {
             // La référence vers l'ordonnance n'est pas lue dans le corps (@JsonBackReference) : elle passe en paramètre.
             if (prescriptionId != null) {
@@ -371,6 +394,8 @@ public class MedecinControlleur {
             return ResponseEntity.ok(createdDetail);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(null); // Pour des erreurs spécifiques
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(null);
         }
@@ -381,7 +406,10 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @GetMapping(path = "/prescriptionDetail/afficherTous")
     public ResponseEntity<List<PrescriptionDetail>> getAllPrescriptionDetails() {
-        List<PrescriptionDetail> details = prescriptionDetailService.getAllPrescriptionDetails();
+        var visibles = prescriptionRepository.rechercher("%%", secret.lecteur(), secret.soignant(), org.springframework.data.domain.Pageable.unpaged())
+                .stream().map(Prescription::getId).collect(java.util.stream.Collectors.toSet());
+        List<PrescriptionDetail> details = prescriptionDetailService.getAllPrescriptionDetails().stream()
+                .filter(d -> d.getPrescription() != null && visibles.contains(d.getPrescription().getId())).toList();
         return ResponseEntity.ok(details);
     }
 
@@ -391,9 +419,12 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @PutMapping("/prescriptionDetail/modifier/{id}")
     public ResponseEntity<PrescriptionDetail> updatePrescriptionDetail(@PathVariable Integer id, @RequestBody PrescriptionDetail updatedDetail) {
+        secret.ligne(id);
         try {
             PrescriptionDetail detail = prescriptionDetailService.updatePrescriptionDetail(id, updatedDetail);
             return ResponseEntity.ok(detail);
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (RuntimeException e) {
             return ResponseEntity.notFound().build();
         }
@@ -403,6 +434,7 @@ public class MedecinControlleur {
     @ModuleRequis(ModuleStructure.CONSULTATIONS)
     @DeleteMapping("/prescriptionDetail/supprimer/{id}")
     public ResponseEntity<Void> deletePrescriptionDetail(@PathVariable Integer id) {
+        secret.ligne(id);
         prescriptionDetailService.deletePrescriptionDetail(id);
         return ResponseEntity.ok().build();
     }
@@ -463,108 +495,12 @@ public class MedecinControlleur {
         return ResponseEntity.noContent().build();
     }
 
-    // Endpoint pour emplois du temps
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @PostMapping("/EmploisDuTemps/ajouter")
-    public EmploiDuTemps ajouterDisponibilite(@RequestBody EmploiDuTemps emploiDuTemps) throws Exception {
-
-        if (emploiDuTemps.getJour().isBefore(LocalDate.now())) {
-            throw new IllegalArgumentException("Le jour ne peut pas être dans le passé");
-        }
-
-        if (!emploiDuTemps.isValidDisponibility()) {
-            throw new IllegalArgumentException("L'heure de début doit être avant l'heure de fin");
-        }
-
-        return emploiDuTempsService.ajouterDisponibilite(emploiDuTemps);
+    /** Nouveau patient reçu pendant une coupure, sans passer par le poste de l'accueil : prénom, nom et téléphone. */
+    @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
+    @PostMapping("/patients/rapide")
+    public ResponseEntity<Gestion.Clinique.Samake.DTO.PatientAccueil> inscrireRapide(@RequestBody Gestion.Clinique.Samake.DTO.PatientRapideRequest demande) {
+        return ResponseEntity.status(201).body(ticketService.inscrireRapide(demande));
     }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @PutMapping("/EmploisDuTemps/modifier/{id}")
-    public EmploiDuTemps modifierDisponibilite(@PathVariable Long id, @RequestBody EmploiDuTemps emploiDuTempsDetails) {
-        return emploiDuTempsService.modifierDisponibilite(id, emploiDuTempsDetails);
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @DeleteMapping("/EmploisDuTemps/supprimer/{id}")
-    public void supprimerDisponibilite(@PathVariable Long id) {
-        emploiDuTempsService.supprimerDisponibilite(id);
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @GetMapping("/EmploisDuTemps/afficher")
-    public List<EmploiDuTemps> afficherDisponibilites() {
-        return emploiDuTempsService.afficherDisponibilites();
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @GetMapping("/EmploisDuTemps/afficher/jour")
-    public List<EmploiDuTemps> afficherDisponibilitesParJour(@RequestParam LocalDate jour) {
-        return emploiDuTempsService.afficherDisponibilitesParJour(jour);
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @GetMapping("/EmploisDuTemps/mes-disponibilites")
-    public List<EmploiDuTemps> getMesDisponibilites() throws Exception {
-        return emploiDuTempsService.afficherDisponibilitesParCreateur();
-    }
-
-    // Reservez une heures de disponibilite
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @PostMapping("/EmploisDuTemps/reserver/{id}")
-    public EmploiDuTemps reserverCreneau(@PathVariable Long id, @RequestParam String rendezVous) {
-        return emploiDuTempsService.reserverCreneau(id, rendezVous);
-    }
-    // LIberer une heures de disponibilite
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @PostMapping("/EmploisDuTemps/liberer/{id}")
-    public EmploiDuTemps libererCreneau(@PathVariable Long id) {
-        return emploiDuTempsService.libererCreneau(id);
-    }
-
-
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @DeleteMapping("/rendezvous/annuler/{id}")
-    public ResponseEntity<Void> annulerRendezVous(@PathVariable Long id) {
-        try {
-            rendezVousService.annulerRendezVous(id);
-            return ResponseEntity.noContent().build();
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
-        }
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @PutMapping("/rendezvous/valider/{id}")
-    public ResponseEntity<RendezVous> validerRendezVous(@PathVariable Long id) {
-        try {
-            RendezVous rendezVous = rendezVousService.validerRendezVous(id);
-            return ResponseEntity.ok(rendezVous);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
-        }
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @GetMapping(path = "/rendezvous/afficherTous")
-    public ResponseEntity<List<RendezVous>> obtenirTousRendezVous() {
-        List<RendezVous> rendezVousList = rendezVousService.obtenirTousRendezVous();
-        return ResponseEntity.ok(rendezVousList);
-    }
-
-    @ModuleRequis(ModuleStructure.RENDEZ_VOUS)
-    @GetMapping("/rendezvous/emploiDuTemps/{emploiDuTempsId}")
-    public ResponseEntity<List<RendezVous>> obtenirRendezVousParEmploiDuTemps(@PathVariable Long emploiDuTempsId) {
-        try {
-            List<RendezVous> rendezVous = rendezVousService.obtenirRendezVousParEmploiDuTemps(emploiDuTempsId);
-            return ResponseEntity.ok(rendezVous);
-        } catch (Exception e) {
-            return ResponseEntity.status(404).body(null); // ou un autre code d'erreur approprié
-        }
-    }
-
 
     // Endpoint pour ajouter Un Patient
 
@@ -585,20 +521,9 @@ public class MedecinControlleur {
             @RequestParam(value = "photos", required = false) MultipartFile photos,
             @RequestParam(value = "ethenie", required = false) String ethenie,
             @RequestParam(value = "confirmerDoublon", required = false, defaultValue = "false") boolean confirmerDoublon) {
-        // Même nom, même prénom et même téléphone ou même date de naissance : sans doute une fiche qui existe déjà.
         if (!confirmerDoublon) {
-            String chiffres = phone == null ? "" : phone.replaceAll("\\D", "");
-            String tel = chiffres.length() > 8 ? chiffres.substring(chiffres.length() - 8) : chiffres;
-            var existant = patientsDoublons.memeNomPrenom(nom, prenom).stream().filter(p -> {
-                String autre = p.getPhone() == null ? "" : p.getPhone().replaceAll("\\D", "");
-                autre = autre.length() > 8 ? autre.substring(autre.length() - 8) : autre;
-                return (!tel.isEmpty() && tel.equals(autre))
-                        || (identite.dateNaissance() != null && identite.dateNaissance().equals(p.getDateNaissance()));
-            }).findFirst();
-            if (existant.isPresent())
-                return ResponseEntity.status(HttpStatus.CONFLICT).body("DOUBLON|Ce patient semble déjà enregistré : " + existant.get().getPrenom() + " "
-                        + existant.get().getNom() + (existant.get().getNumeroDossier() != null ? " (dossier " + existant.get().getNumeroDossier() + ")" : "")
-                        + ". Ouvrez sa fiche, ou confirmez s'il s'agit bien d'une autre personne.");
+            var existant = doublon(nom, prenom, phone, identite);
+            if (existant.isPresent()) return existant.get();
         }
         // L'e-mail est facultatif (beaucoup de patients n'en ont pas) ; l'identifiant par défaut est le téléphone.
         email = email == null || email.isBlank() ? null : email.trim();
@@ -657,11 +582,28 @@ public class MedecinControlleur {
             return ResponseEntity.status(HttpStatus.CREATED).body(nouvelUtilisateur);
         } catch (org.springframework.web.server.ResponseStatusException e) {
             throw e;
+        } catch (DataIntegrityViolationException e) {
+            // Deux postes ont enregistré la même personne au même instant : le second reçoit le même avertissement que d'habitude.
+            return doublon(nom, prenom, phone, identite).orElseThrow(() -> e);
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la création de l'utilisateur : " + e.getMessage());
+            return ErreursLisibles.panne("La fiche du patient n’a pas été créée.", e);
         }
     }
 
+
+    /** Même nom, même prénom et même téléphone ou même date de naissance : sans doute une fiche qui existe déjà. */
+    private java.util.Optional<ResponseEntity<?>> doublon(String nom, String prenom, String phone, IdentiteClinique identite) {
+        String chiffres = phone == null ? "" : phone.replaceAll("\\D", "");
+        String tel = chiffres.length() > 8 ? chiffres.substring(chiffres.length() - 8) : chiffres;
+        return patientsDoublons.memeNomPrenom(nom, prenom).stream().filter(p -> {
+            String autre = p.getPhone() == null ? "" : p.getPhone().replaceAll("\\D", "");
+            autre = autre.length() > 8 ? autre.substring(autre.length() - 8) : autre;
+            return (!tel.isEmpty() && tel.equals(autre))
+                    || (identite.dateNaissance() != null && identite.dateNaissance().equals(p.getDateNaissance()));
+        }).findFirst().<ResponseEntity<?>>map(p -> ResponseEntity.status(HttpStatus.CONFLICT).body("DOUBLON|Ce patient semble déjà enregistré : " + p.getPrenom() + " "
+                + p.getNom() + (p.getNumeroDossier() != null ? " (dossier " + p.getNumeroDossier() + ")" : "")
+                + ". Ouvrez sa fiche, ou confirmez s'il s'agit bien d'une autre personne."));
+    }
 
     @Acces(Acces.Perimetre.ABONNEMENT_ACTIF)
     @PutMapping(path = "/patients/modifier/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -709,8 +651,10 @@ public class MedecinControlleur {
             return ResponseEntity.ok(patientResultat);
         } catch (AccessDeniedException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
+        } catch (ResponseStatusException | DataIntegrityViolationException e) {
+            throw e; // la vraie raison du refus, lisible à l'écran
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur lors de la modification du patient : " + e.getMessage());
+            return ErreursLisibles.panne("La fiche du patient n’a pas été modifiée.", e);
         }
     }
 

@@ -20,6 +20,11 @@ public class Analyse extends StructureEntity  {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private int id;
+    /** Numéro propre à la structure : c’est lui qu’on montre et qu’on imprime, jamais l’identifiant. */
+    @Gestion.Clinique.Samake.Numerotation.NumeroStructure(Gestion.Clinique.Samake.Numerotation.GenreNumero.ANALYSE)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "numero", nullable = false, updatable = false)
+    private Long numero;
     private String appareilUtilise;
     @Temporal(TemporalType.DATE)
     private Date dateAnalyse;
@@ -111,7 +116,9 @@ public class Analyse extends StructureEntity  {
      * Échéance de rendu : réception de l’échantillon + délai cible. Sans échantillon suivi (pas de code), le délai
      * court depuis le prélèvement ; un tube prélevé mais pas encore reçu n’a pas encore d’échéance.
      */
-    public Instant getEcheance() {
+    public Instant getEcheance() { return echeance(preleveLe, recuLe, codeEchantillon, delaiMinutes); }
+
+    public static Instant echeance(Instant preleveLe, Instant recuLe, String codeEchantillon, Integer delaiMinutes) {
         Instant debut = recuLe != null ? recuLe : codeEchantillon == null ? preleveLe : null;
         return debut == null || delaiMinutes == null ? null : debut.plusSeconds(delaiMinutes * 60L);
     }

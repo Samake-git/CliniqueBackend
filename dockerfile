@@ -7,6 +7,11 @@ WORKDIR /samake
 # Copier les fichiers de votre application dans le conteneur
 COPY  /target/Samake-0.0.1-SNAPSHOT.jar /samake/Samake-0.0.1-SNAPSHOT.jar
 
+# Compte sans privilèges : une faille dans l'application ne donne pas la main sur le conteneur.
+# Le dossier des logos, cachets et photos lui appartient (volume « fichiers » de docker-compose.yml).
+RUN useradd --system --no-create-home keneyaso && mkdir -p /samake/images_du_projet && chown -R keneyaso /samake
+USER keneyaso
+
 # Exposer le port sur lequel l'application Spring Boot fonctionnera
 EXPOSE 8080
 

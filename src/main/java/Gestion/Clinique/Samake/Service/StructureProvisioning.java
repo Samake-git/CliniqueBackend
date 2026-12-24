@@ -40,7 +40,8 @@ public class StructureProvisioning {
         if (demande.nom() == null || demande.nom().isBlank() || demande.nom().length() > 180
                 || demande.email() == null || !demande.email().trim().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
                 || demande.password() == null || demande.password().length() < 12 || demande.password().length() > 72
-                || demande.modules() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                || demande.modules() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Indiquez le nom de la structure, une adresse e-mail valide et un mot de passe de 12 à 72 caractères.");
         String email = demande.email().trim().toLowerCase(java.util.Locale.ROOT);
         var role = roles.findByNom("ADMIN").orElseThrow();
         var manager = factory.createEntityManager();
